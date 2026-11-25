@@ -7,7 +7,10 @@
    缺失从宽(防模型整体漏字段时全量误杀)、无效 ref 无从核验从宽;
  - summary_fingerprint 摘要继承指纹 —— top-N (标题,URL) 序列完全相等才允许
    继承上一期 ai_summary_v2(同数据不换皮重写、省一次调用);顺序/标题/URL
-   任一变化都不得继承,超出 top-N 的尾部变化不影响(摘要输入只看 top-N)。
+   任一变化都不得继承,超出 top-N 的尾部变化不影响(摘要输入只看 top-N);
+ - summary_inheritable 继承判定 —— 五道闸(上期快照存在 / 上期有摘要 / prompt
+   版本相同 / 指纹一致 / 快照年龄在 INHERIT_MAX_AGE_MINUTES 内)逐个拦截,年龄闸
+   含端点、缺 fetched_at_ms 按超龄(指纹不含指标,跨批继承会带过期数字)。
 """
 
 import pytest
@@ -238,6 +241,71 @@ def test_fingerprint_顺序标题URL变化均不等():
 def test_fingerprint_空与非列表():
     assert asm.summary_fingerprint("hackernews", []) == ()
     assert asm.summary_fingerprint("hackernews", None) == ()
+
+
+# ===== summary_inheritable:摘要继承判定(fetch_data 与 replay_summary 的唯一判定点) =====
+
+_NOW_MS = 1_800_000_000_000
+_INHERIT_ITEMS = [_hn("t1", "https://x.dev/1"), _hn("t2", "https://x.dev/2")]
+
+
+def _prev_snapshot():
+    """可继承的上一期快照:带摘要、版本与当前一致、落盘于 30 分钟前。"""
+    return {
+        "source": "hackernews",
+        "items": [dict(o, score=1) for o in _INHERIT_ITEMS],  # 指纹不含指标:得分变了不影响
+        "ai_summary_v2": [{"title": "旧标题", "desc": "旧描述", "url": "https://x.dev/1"}],
+        "summary_prompt_version": asm.PROMPT_VERSION,
+        "fetched_at_ms": _NOW_MS - 30 * 60 * 1000,
+    }
+
+
+def test_summary_inheritable_五道闸逐个拦截():
+    ok, why = asm.summary_inheritable(_prev_snapshot(), "hackernews", _INHERIT_ITEMS, _NOW_MS)
+    assert (ok, why) == (True, "")
+
+    prev = _prev_snapshot()
+    assert asm.summary_inheritable(None, "hackernews", _INHERIT_ITEMS, _NOW_MS) == (False, "no_prev")
+    assert asm.summary_inheritable(
+        {**prev, "ai_summary_v2": []}, "hackernews", _INHERIT_ITEMS, _NOW_MS) == (False, "no_summary")
+    assert asm.summary_inheritable(
+        {k: v for k, v in prev.items() if k != "ai_summary_v2"},
+        "hackernews", _INHERIT_ITEMS, _NOW_MS) == (False, "no_summary")
+    # 版本闸:上期版本落后 / 领先 / 缺字段,一律不继承(防新旧写作风格混排)
+    for bad_version in (asm.PROMPT_VERSION + 1, asm.PROMPT_VERSION - 1, None):
+        snap = {**prev, "summary_prompt_version": bad_version}
+        if bad_version is None:
+            del snap["summary_prompt_version"]
+        assert asm.summary_inheritable(
+            snap, "hackernews", _INHERIT_ITEMS, _NOW_MS) == (False, "version"), bad_version
+    changed = [_hn("t2", "https://x.dev/2"), _hn("t1", "https://x.dev/1")]
+    assert asm.summary_inheritable(
+        prev, "hackernews", changed, _NOW_MS) == (False, "fingerprint")
+
+
+def test_summary_inheritable_年龄闸含端点_缺字段按超龄():
+    # 指纹不含指标,跨批继承会带过期的得分/star 数字:上一期快照必须够新
+    prev = _prev_snapshot()
+    limit_ms = asm.INHERIT_MAX_AGE_MINUTES * 60 * 1000
+    assert 0 < asm.INHERIT_MAX_AGE_MINUTES <= 180  # 时限须远小于任何排期间隔
+    edge = {**prev, "fetched_at_ms": _NOW_MS - limit_ms}
+    assert asm.summary_inheritable(edge, "hackernews", _INHERIT_ITEMS, _NOW_MS) == (True, "")
+    over = {**prev, "fetched_at_ms": _NOW_MS - limit_ms - 60 * 1000}
+    assert asm.summary_inheritable(over, "hackernews", _INHERIT_ITEMS, _NOW_MS) == (False, "age")
+    # 缺 fetched_at_ms(0 / 负数 / 时钟倒挂)无从判断年龄 → 拦
+    for bad_ms in (0, -1, _NOW_MS + 60 * 1000):
+        stale = {**prev, "fetched_at_ms": bad_ms}
+        assert asm.summary_inheritable(
+            stale, "hackernews", _INHERIT_ITEMS, _NOW_MS) == (False, "age"), bad_ms
+
+
+def test_summary_inheritable_年龄闸挡住排期间隔的真实场景():
+    # 一天一批(间隔约 24h)与晚班→早班(约 10h)两种真实排期都必须重新摘要
+    prev = _prev_snapshot()
+    for gap_hours in (10, 24, 77):
+        aged = {**prev, "fetched_at_ms": _NOW_MS - gap_hours * 3600 * 1000}
+        assert asm.summary_inheritable(
+            aged, "hackernews", _INHERIT_ITEMS, _NOW_MS) == (False, "age"), gap_hours
 
 
 # ===== SYSTEM_PROMPTS 组合完整性(2026-10 组合化后钉住) =====

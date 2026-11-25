@@ -8,8 +8,8 @@ replay_overview.py 同范式):
   - 旧 = 快照内嵌的 ai_summary_v2(当期产物);新 = 以同一份 items 重跑
     summarize_source(回放评的是「生成质量」,继承语义不在此评);
   - titleEcho 覆盖率/错绑数由 summarize_source 的核验日志随行输出;
-  - 指纹对照:该快照与更早一笔的 top-N 指纹是否一致(一致则正式流水线会走
-    「摘要继承」不重跑 AI——帮助判断「这一期为什么新旧摘要长得一样」)。
+  - 继承判定对照:该快照与更早一笔能否通过摘要继承判定(指纹一致、prompt 版本相同、
+    间隔在继承时限内才会继承,不重跑 AI——帮助判断「这一期为什么新旧摘要长得一样」)。
 
 用法(在 scripts/ 下,需 AI_NEWS_HUB_AI_* 环境变量;缺配置只打印提示退出 0):
   .venv/bin/python replay_summary.py --repo ../repo --source hackernews
@@ -93,20 +93,19 @@ def main():
     print(f"[REPLAY] 重放 {args.source} {date} {time_str}"
           f"(items {len(items)} 条,旧摘要 {len(old_cards)} 条)…")
 
-    # 指纹对照:与更早一笔一致时,正式流水线走「摘要继承」不重跑 —— 新旧摘要
-    # 长得一样不等于回放无意义,但解读时要区分「继承」与「重跑仍相似」
+    # 继承判定对照:与更早一笔指纹一致、版本相同且间隔在继承时限内时,正式流水线走
+    # 「摘要继承」不重跑 —— 新旧摘要长得一样不等于回放无意义,但解读时要区分
+    # 「继承」与「重跑仍相似」。判定与流水线同用 summary_inheritable(以本笔快照的
+    # 时刻当"现在",还原当时那一批的继承判定)。
     earlier = [s for s in snaps if (s[0], s[1]) < (date, time_str)]
     if earlier:
         with open(earlier[-1][2], "r", encoding="utf-8") as f:
             prev_snap = json.load(f)
-        prev_items = prev_snap.get("items") or []
-        # 继承的真实条件 = 指纹一致 且 prompt 版本相同(快照顶层 summary_prompt_version)
-        same = (prev_snap.get("summary_prompt_version") == ai_summary.PROMPT_VERSION
-                and ai_summary.summary_fingerprint(args.source, items)
-                == ai_summary.summary_fingerprint(args.source, prev_items))
-        note = ("一致且 prompt 版本相同(正式流水线会继承,不重跑 AI)" if same
-                else "不一致或 prompt 版本不同(会重新生成)")
-        print(f"[REPLAY] 与上一笔({earlier[-1][0]} {earlier[-1][1]})的 top-N 指纹:{note}")
+        inheritable, blocked_by = ai_summary.summary_inheritable(
+            prev_snap, args.source, items, snap.get("fetched_at_ms") or 0)
+        note = ("指纹一致、版本相同且间隔在继承时限内(正式流水线会继承,不重跑 AI)"
+                if inheritable else f"未通过继承判定({blocked_by}),正式流水线会重新生成")
+        print(f"[REPLAY] 与上一笔({earlier[-1][0]} {earlier[-1][1]})的继承判定:{note}")
 
     _print_cards("旧摘要(快照产物)", old_cards)
     new_cards = ai_summary.summarize_source(args.source, items)

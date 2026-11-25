@@ -24,7 +24,9 @@
   }
 
 设计要点(初版逐行搬自 OverviewRepository.kt,后经准确性 + 编辑质量两轮优化):
-  - 输入 8 源快照(SOURCE_KEYS,与 App 端一致),每源取前 ITEMS_PER_SOURCE=8 条;
+  - 输入 8 源快照(SOURCE_KEYS,与 App 端一致),每源取前 ITEMS_PER_SOURCE=8 条
+    新鲜条目(发布日期早于数据日期 7 天的在切片前滤掉、不占名额;2026-11 起 ——
+    此前时效闸只管回填,AI 自选的过期条目全凭模型自觉,一个月里 34 条过期 Top10);
     AI 候选上限 14 条(>10,给数据侧同事件去重留余量);
     每源字段提取(title/url/metrics/blurb/日期/原始热度)委托各源适配层
     sources/<name>.overview_fields 与 raw_heat(2026-10 收口,字段口径与抓取器同文件);
@@ -33,7 +35,8 @@
     无指标源(rundown-ai/stormzhang-ai/openai-anthropic-news)无真实指标,按列表序号
     线性给到 10-70%(上限压低,避免位置档位压过有指标源的真实高热度条目);
   - 日期显示:与数据日期同年显示 MM-dd,跨年显示完整 yyyy-MM-dd(防旧文看似新鲜);
-    rundown-ai 列表页无文章日期,其日期为抓取兜底,输入中标注「抓取日期」;
+    rundown-ai 的 DOM 兜底快照无文章日期,其日期为抓取兜底,输入中标注「抓取日期」
+    (RSS 主路径每条带真实 publishedAt,不标);
   - 数据日期 = 全源快照最大 fetched_at_ms 的北京日期;
     breaking 时效窗口 = 数据日期及其前一天(每日批次制,晚间跑批时前一日大事对未及阅读的用户仍是突发);
   - 调 OpenAI 兼容 /v1/chat/completions,温度 0.3,read 超时放宽到 120s(输出长);
@@ -45,9 +48,9 @@
     裸产品名标题,泛词锚点表防止「两条都提到 OpenAI 的不同新闻」误杀);③ 重合度
     (交集 ≥3 且 Jaccard ≥0.25)。原「token<3 豁免」已移除——豁免曾让裸产品名标题
     完全绕过判重;
-  - 去重后不足 MAX_TOP 时从输入池按归一化热度降序回填(单源 ≤3、7 天时效硬闸、
-    同套 URL/标题去重),保证常规批次恒输出 10 条;回填条目无 AI 点评(comment 留
-    空,App 端空串不渲染)、恒非 breaking;
+  - 去重后不足 MAX_TOP 时从输入池按归一化热度降序回填(单源 ≤3、同套 URL/标题
+    去重;7 天时效闸已在候选池切片前统一生效),保证常规批次恒输出 10 条;回填条目
+    无 AI 点评(comment 留空,App 端空串不渲染)、恒非 breaking;
   - 增量批次(2026-09 编辑质量轮):fetch_data.py 把上一期 latest_overview 传入,
     上一期 digest + Top10 注入 prompt(上一期数据日期与本批同日 → 晚报身份,否则
     早报),AI 被要求「已报道事件无新进展不再选、有进展换角度写」;数据侧对与上一期
@@ -113,7 +116,7 @@ MAX_TOP = 10               # 热点列表总条数上限
 TITLE_DUP_THRESHOLD = 0.5  # 标题 Jaccard 去重阈值(纯英文同事件高重合兜底)
 OVERLAP_MIN_SHARED = 3     # 重合度规则:标题 token 交集下限
 OVERLAP_MIN_JACCARD = 0.25 # 重合度规则:Jaccard 下限(跨语言同事件实测 0.32~0.5)
-FRESH_WINDOW_DAYS = 7      # 回填时效硬闸,与 prompt 选条规则同口径
+FRESH_WINDOW_DAYS = 7      # 时效硬闸窗口(天):候选池切片前与回填同一口径,与 prompt 选条规则一致
 
 # 有指标源(热度档位来自真实指标;breaking 硬校验要求佐证含至少一个)。
 # 与 SYSTEM_PROMPT「热度档位」一节的有指标源清单保持同口径;值收口在各源
@@ -215,13 +218,20 @@ SYSTEM_PROMPT = """你是「AI News Hub」日刊的主编。输入是多个资�
 
 # ===== 快照读取 =====
 
-def _load_snapshots(out_dir):
+def _load_snapshots(out_dir, batch_ms=None):
     """
-    扫描 out_dir 下各源最新快照(本次落盘的),返回 {source: snapshot_dict}。
+    扫描 out_dir 下各源最新快照,返回 {source: snapshot_dict}。
 
     每源目录 <out_dir>/<source>/<YYYY-MM-DD>/ 下取字典序最大的 <HH-MM>-data.json
     (对齐 fetch_data.py 的落盘命名:北京时间,文件名按时间排序即最新)。
     缺失/解析失败的源跳过(单源失败不阻断)。
+
+    batch_ms:本批运行时刻(毫秒;同一批所有快照的 fetched_at_ms 都是它)。传了就只认
+    fetched_at_ms 与之相等的快照,其余打告警并按缺失处理 —— 本地 out/ 目录会被多次
+    运行复用,不校验的话某源这一批抓取失败时,上一次(可能是几天前)留下的快照会被
+    当成「本批最新」顶上:过期条目混进当天 Top10,missingSources 却报空
+    (2026-10-24~11-23 审计:6 个本地批、27 个 Top10 条目来自旧快照,最旧滞后 13 天)。
+    不传 = 旧口径(每源取最新一笔),回放工具 replay_overview 物化历史槽位时用。
     """
     snapshots = {}
     for source in SOURCE_KEYS:
@@ -240,30 +250,82 @@ def _load_snapshots(out_dir):
         if not candidates:
             continue
         candidates.sort(key=lambda x: (x[0], x[1]))
+        newest = candidates[-1]
         try:
-            with open(candidates[-1][2], "r", encoding="utf-8") as f:
+            with open(newest[2], "r", encoding="utf-8") as f:
                 snap = json.load(f)
-            if isinstance(snap, dict):
-                snapshots[source] = snap
         except Exception as e:
             print(f"[OVERVIEW] 读 {source} 快照失败:{type(e).__name__}: {e}", file=sys.stderr)
+            continue
+        if not isinstance(snap, dict):
+            continue
+        if batch_ms is not None and snap.get("fetched_at_ms") != batch_ms:
+            print(f"[OVERVIEW] {source} 最新快照不属于本批"
+                  f"({newest[0]}/{newest[1].removesuffix('-data.json')}),按缺失处理",
+                  file=sys.stderr)
+            continue
+        snapshots[source] = snap
     return snapshots
 
 
 # ===== extract_items(搬自 OverviewRepository.kt extractItems;每源字段分支
-# 已收口到 sources/<name>.overview_fields / raw_heat,此处只做切片、空标题
-# 过滤与第二遍归一化) =====
+# 已收口到 sources/<name>.overview_fields / raw_heat,此处只做时效过滤、切片、
+# 空标题过滤与第二遍归一化) =====
 
-def _extract_items(source, snapshot, limit=ITEMS_PER_SOURCE):
+def _fresh_floor(data_today):
+    """时效闸下限日期(数据日期往前 FRESH_WINDOW_DAYS 天,含)。
+
+    data_today 为空或非法返回空串 —— 调用方据此不过滤(宁可多给候选,不因
+    日期算不出来而清空候选池)。候选池切片(_extract_items)与回填(_backfill_items)
+    共用,两处口径只此一份。
     """
-    从快照 items 提取前 [limit] 条,返回 [(index, title, url, metrics, blurb, date_key, heat_pct), ...]。
-    热度归一化:每源原始热度按该源 top-[limit] 内的最大值算百分比;无指标源按列表序号线性递减。
+    try:
+        return (datetime.strptime(data_today, "%Y-%m-%d")
+                - timedelta(days=FRESH_WINDOW_DAYS)).strftime("%Y-%m-%d")
+    except (TypeError, ValueError):
+        return ""
+
+
+def _is_stale(date_key, floor_date):
+    """条目是否过期:发布日期早于下限。无下限或条目无日期(无法判断)一律不算过期。"""
+    return bool(floor_date and date_key and date_key < floor_date)
+
+
+def _count_stale(source, snapshot, data_today):
+    """统计某源快照里会被时效闸滤掉的条目数(只给批次日志做观测,不影响选条)。"""
+    floor_date = _fresh_floor(data_today)
+    if not floor_date:
+        return 0
+    mod = SOURCE_MODULES.get(source)
+    items = snapshot.get("items") or []
+    if mod is None or not isinstance(items, list):
+        return 0
+    fallback_date_key = _beijing_date_key_of_ms(snapshot.get("fetched_at_ms", 0))
+    return sum(
+        1 for o in items if isinstance(o, dict)
+        and _is_stale(mod.overview_fields(o, fallback_date_key)[4], floor_date)
+    )
+
+
+def _extract_items(source, snapshot, limit=ITEMS_PER_SOURCE, data_today=""):
+    """
+    从快照 items 提取前 [limit] 条新鲜条目,返回
+    [(index, title, url, metrics, blurb, date_key, heat_pct), ...]。
+
+    index 是条目在快照 items 里的**原始下标**,不是返回列表的位置 —— 过期 / 空标题
+    条目被跳过后两者会错开,消费方(ref 回填)必须按 index 取,不能按列表位置取。
+    时效过滤在切片之前生效:发布日期早于数据日期 7 天的条目直接跳过、不占名额,
+    名额让给列表后面更新的条目;无日期的条目保留。2026-11 起生效 —— 此前时效闸
+    只管回填,AI 自选条目没有数据侧闸,过期条目照样进 prompt(且 HF Papers 这类
+    「老论文持续受关注」的源,列表前 10 里常只有 1 篇是 7 天内发布的)。
+    data_today 为空时不做过滤(单测 / 旧调用方,行为同旧版)。
+    热度归一化:每源原始热度按入选的 top-[limit] 内最大值算百分比;无指标源按列表序号线性递减。
     """
     items = snapshot.get("items") or []
     if not isinstance(items, list):
         return []
-    n = min(limit, len(items))
     fallback_date_key = _beijing_date_key_of_ms(snapshot.get("fetched_at_ms", 0))
+    floor_date = _fresh_floor(data_today)
 
     # 第一遍:抽取原始字段 + 原始热度(委托各源适配层,未知源无分支返回空)
     mod = SOURCE_MODULES.get(source)
@@ -271,15 +333,18 @@ def _extract_items(source, snapshot, limit=ITEMS_PER_SOURCE):
     if mod is None or meta is None:
         return []
     raws = []  # 每项: (index, title, url, metrics, blurb, date_key, raw_heat)
-    for i in range(n):
-        o = items[i]
+    for i, o in enumerate(items):
+        if len(raws) >= limit:
+            break
         if not isinstance(o, dict):
             continue
         title, url, metrics, blurb, date_key = mod.overview_fields(o, fallback_date_key)
-        raw_heat = mod.raw_heat(o) if meta["has_metrics"] else 0.0
         # 标题空的丢弃
         if not title.strip():
             continue
+        if _is_stale(date_key, floor_date):
+            continue
+        raw_heat = mod.raw_heat(o) if meta["has_metrics"] else 0.0
         raws.append((i, title, url, metrics, blurb, date_key, raw_heat))
 
     if not raws:
@@ -321,18 +386,29 @@ def _read_ai_summary(snapshot):
     return (str(legacy).strip() if legacy else "")
 
 
+def _item_has_own_date(snapshot, index):
+    """快照第 index 条是否自带 publishedAt(只对日期靠抓取日兜底的源有意义)。"""
+    items = snapshot.get("items") or []
+    if not isinstance(items, list) or not 0 <= index < len(items):
+        return False
+    o = items[index]
+    return bool(str(o.get("publishedAt") or "").strip()) if isinstance(o, dict) else False
+
+
 def _build_section(source, snapshot, data_today=""):
     """
     单源输入段:标题行 + AI 要点(上下文)+ 编号条目(标题/简介/热度/指标/日期)。
     日期显示:与数据日期同年显示 MM-dd;跨年显示完整 yyyy-MM-dd(防上一年旧文看似新鲜);
-    rundown-ai 条目优先用真实 publishedAt;旧快照无此字段的用抓取兜底,标注「抓取日期」。
+    rundown-ai 条目优先用真实 publishedAt;DOM 兜底快照无此字段的用抓取兜底,标注「抓取日期」。
     """
     sb = [f"## {source}({SOURCE_TITLES.get(source, source)})"]
     ai_summary = _read_ai_summary(snapshot)
     if ai_summary:
         sb.append(f"AI 要点:{ai_summary}")
     sb.append("条目:")
-    for (index, title, url, metrics, blurb, date_key, heat_pct) in _extract_items(source, snapshot):
+    fetch_date_key = _beijing_date_key_of_ms(snapshot.get("fetched_at_ms", 0))
+    for (index, title, url, metrics, blurb, date_key, heat_pct) in _extract_items(
+            source, snapshot, data_today=data_today):
         line = f"[{index}] {title}"
         if blurb:
             line += f" — {blurb[:60]}"
@@ -342,11 +418,11 @@ def _build_section(source, snapshot, data_today=""):
             line += f" | {metrics}"
         if len(date_key) >= 10:
             date_text = date_key[5:] if date_key[:4] == data_today[:4] else date_key
-            # rundown-ai 旧快照无 publishedAt,日期为抓取兜底,标注「抓取日期」;
-            # 带真实 publishedAt 的条目正常参与时效判断(同日发布撞抓取日的极少数
-            # 条目会降级为保守处理,可接受)
-            if source == "rundown-ai" and date_key == _beijing_date_key_of_ms(
-                    snapshot.get("fetched_at_ms", 0)):
+            # rundown-ai 的 DOM 兜底快照无 publishedAt,日期为抓取兜底,标注「抓取日期」;
+            # 带真实 publishedAt 的条目(RSS 主路径)即使恰与抓取日同一天,也是真实发布日,
+            # 不标 —— 标了等于告诉模型这条的日期不可信,当天发布的刊会被压低
+            if (source == "rundown-ai" and date_key == fetch_date_key
+                    and not _item_has_own_date(snapshot, index)):
                 date_text += "(抓取日期)"
             line += f" | {date_text}"
         sb.append(line)
@@ -524,11 +600,12 @@ def _is_carryover(url, title, source, prev_state):
     return any(_dup_across_sources(tokens, source, ps, pt) for ps, pt in prev_titles)
 
 
-def _valid_support_sources(o, snapshots, extracted):
+def _valid_support_sources(o, snapshots, by_index):
     """
     解析 AI 输出的 supportRefs(同事件佐证 ref 列表),逐个按主 ref 同口径核验
-    (格式 / 源存在 / 序号未越界),返回通过核验的源 key 集合(编造的 ref 静默丢弃,
-    由佐证不足引发的降级兜住)。仅 breaking 硬校验用,不落盘进 latest_overview。
+    (格式 / 源存在 / 该下标的条目在候选池里),返回通过核验的源 key 集合(编造的 ref
+    静默丢弃,由佐证不足引发的降级兜住)。仅 breaking 硬校验用,不落盘进 latest_overview。
+    by_index:{源: {原始下标: 候选条目}}(由 _parse_result 从各源候选列表建好)。
     """
     refs = o.get("supportRefs")
     if not isinstance(refs, list):
@@ -544,8 +621,7 @@ def _valid_support_sources(o, snapshots, extracted):
             index = int(ref[cut + 1:].strip())
         except ValueError:
             continue
-        items = extracted.get(src) or []
-        if src in snapshots and 0 <= index < len(items):
+        if src in snapshots and index in by_index.get(src, {}):
             out.add(src)
     return out
 
@@ -568,12 +644,8 @@ def _backfill_items(result, extracted, used_positions, urls_seen, title_history,
     (增量批次的回填名额留给新鲜条目)。回填条目 comment 留空(App 端空串不
     渲染)、恒非 breaking。
     """
-    if not data_today:
-        return []
-    try:
-        floor_date = (datetime.strptime(data_today, "%Y-%m-%d")
-                      - timedelta(days=FRESH_WINDOW_DAYS)).strftime("%Y-%m-%d")
-    except ValueError:
+    floor_date = _fresh_floor(data_today)
+    if not floor_date:
         return []
     source_counts = Counter(e["source"] for e in result)
     pool = []
@@ -590,8 +662,9 @@ def _backfill_items(result, extracted, used_positions, urls_seen, title_history,
             break
         if source_counts[src] >= 3:
             continue
-        # 时效硬闸:日期早于数据日期 7 天以上的不入池(与 prompt 选条规则同口径)
-        if date_key and date_key < floor_date:
+        # 时效硬闸:日期早于数据日期 7 天以上的不入池(候选池切片前已按同一口径
+        # 过滤,这里是回填路径的兜底,与 prompt 选条规则同口径)
+        if _is_stale(date_key, floor_date):
             continue
         if url in urls_seen or not _title_not_duplicate(title, title_history, src):
             continue
@@ -619,12 +692,18 @@ def _parse_result(ai_data, snapshots, breaking_dates, data_today="", previous_it
     时从输入池按热度回填 + 增量批次 carryover 软降位。
     breaking_dates: 允许标 breaking 的北京日期集合(数据日期及其前一天——每日
     批次制下,前一日的大事对多数用户仍是新闻)。
-    data_today: 数据日期(北京 yyyy-MM-dd),回填时效过滤的基准。
+    data_today: 数据日期(北京 yyyy-MM-dd),候选池时效过滤(切片前)与回填的基准;
+      为空时不过滤。
     previous_items: 上一期 latest_overview 的 items(增量批次注入;None 为首期)。
     返回 [{source, title, url, metrics, comment, breaking, breakingReason}, ...]。
     """
-    # 每源条目只抽取一次:ref 回填与回填候选共用同一份(含归一化热度档位)
-    extracted = {src: _extract_items(src, snapshots[src]) for src in snapshots}
+    # 每源条目只抽取一次:ref 回填与回填候选共用同一份(含归一化热度档位);
+    # 时效过滤口径与 prompt 组装(_build_section)一致,否则 [序号] 对不上
+    extracted = {src: _extract_items(src, snapshots[src], data_today=data_today)
+                 for src in snapshots}
+    # ref 序号是条目在快照 items 里的原始下标,不是 extracted 的列表位置:过期 /
+    # 空标题条目被跳过后两者错开,按位置取会错位一条(点评写到隔壁条目上)
+    by_index = {src: {item[0]: item for item in lst} for src, lst in extracted.items()}
     prev_state = _carryover_state(previous_items)
 
     raw_items = ai_data.get("items") or []
@@ -652,10 +731,9 @@ def _parse_result(ai_data, snapshots, breaking_dates, data_today="", previous_it
         snapshot = snapshots.get(source)
         if not snapshot:
             continue
-        items = extracted.get(source) or []
-        if index < 0 or index >= len(items):
+        item = by_index.get(source, {}).get(index)
+        if item is None:  # 序号越界,或该条目已被时效闸 / 空标题过滤出候选池
             continue
-        item = items[index]
         _, title, url, metrics, _, date_key, _ = item
         if not url.strip():
             continue
@@ -675,7 +753,7 @@ def _parse_result(ai_data, snapshots, breaking_dates, data_today="", previous_it
         # 核验);③ reason 黑话(内部字段名不得上屏)。任一不满足强制降级。
         ai_breaking = bool(o.get("breaking"))
         effective_date = date_key if date_key else _beijing_date_key_of_ms(snapshot.get("fetched_at_ms", 0))
-        support_sources = {source} | _valid_support_sources(o, snapshots, extracted)
+        support_sources = {source} | _valid_support_sources(o, snapshots, by_index)
         reason_raw = (o.get("breakingReason") or "").strip()
         is_breaking = (ai_breaking
                        and bool(effective_date) and effective_date in breaking_dates
@@ -743,30 +821,47 @@ def _parse_result(ai_data, snapshots, breaking_dates, data_today="", previous_it
 
 # ===== 入口 =====
 
-def generate_overview(out_dir, now, previous_overview=None):
+def generate_overview(out_dir, now, previous_overview=None, batch_ms=None):
     """
     读本次 out_dir 下 8 源快照,生成今日总览。成功返回 dict(写入 index.json latest_overview),
     失败返回 None(调用方从 previous_index 继承上次的 latest_overview)。
 
     now: datetime(北京时间,带 tzinfo),用于 generatedAt。
     previous_overview: 上一期 latest_overview dict(增量批次注入:上一期 digest +
-    Top10 进 prompt 做增量研判,数据侧对同事件条目软降位);None = 首期/上期缺失,
-    行为与旧版一致。残缺(无 digest 且无 items)时自动当首期处理。
+      Top10 进 prompt 做增量研判,数据侧对同事件条目软降位);None = 首期/上期缺失,
+      行为与旧版一致。残缺(无 digest 且无 items)时自动当首期处理。
+    batch_ms: 本批运行时刻(毫秒)。fetch_data 传入后只认 fetched_at_ms 与之相等的
+      快照(见 _load_snapshots),本批抓取失败的源如实进 missingSources;不传 = 每源
+      取目录里最新一笔(回放工具物化历史槽位用)。
     """
     if not config_ready():
         missing = [k for k in (ENV_BASE_URL, ENV_MODEL, ENV_API_KEY) if not os.getenv(k)]
         print(f"[OVERVIEW] 跳过总览生成:缺少环境变量 {missing}", file=sys.stderr)
         return None
 
-    snapshots = _load_snapshots(out_dir)
+    snapshots = _load_snapshots(out_dir, batch_ms=batch_ms)
     if len(snapshots) < MIN_SOURCES:
         print(f"[OVERVIEW] 跳过总览生成:可用源 {len(snapshots)} < {MIN_SOURCES}",
               file=sys.stderr)
         return None
 
     # 数据日期 = 全源快照最大 fetched_at_ms 的北京日期
+    # (传了 batch_ms 时各源相等;回放口径下物化的各源快照时刻可能不同,取最大)
     data_date_ms = max((s.get("fetched_at_ms", 0) or 0) for s in snapshots.values())
     data_today = _beijing_date_key_of_ms(data_date_ms)
+    # 时效过滤观测:各源被 7 天闸滤掉多少条(只打日志,不影响选条)。某源长期被
+    # 滤掉大半,说明它的「当下受关注」和「新发布」不是一回事,需人工复核窗口
+    stale_total = 0
+    stale_detail = []
+    for src, snap in snapshots.items():
+        n_stale = _count_stale(src, snap, data_today)
+        if n_stale:
+            stale_total += n_stale
+            n_items = len(snap.get("items") or [])
+            stale_detail.append(f"{src} {n_stale}/{n_items}")
+    if stale_total:
+        print(f"[OVERVIEW] 时效过滤(早于数据日期 {FRESH_WINDOW_DAYS} 天的条目不进候选池):"
+              + "、".join(stale_detail))
     # breaking 时效窗口:数据日期及其前一天(每日批次制,前一日大事对未及阅读的用户仍是突发)
     data_yesterday = _beijing_date_key_of_ms(data_date_ms - 86400000)
     breaking_dates = {d for d in (data_today, data_yesterday) if d}

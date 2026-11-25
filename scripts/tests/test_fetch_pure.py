@@ -1,8 +1,10 @@
 """各源抓取器的纯函数回归(零网络零落盘)。
 
-覆盖:parse_count(sources/github_trending)/ rundown 三件套(sources/rundown_ai:
-RSC 提取、RSC→items、DOM 兜底)/ 厂商新闻日期解析四件套(sources/openai_anthropic_news)/
-索引结构清洗 / _retain_recent 历史合并矩阵(仍在 fetch_data 的索引层)。
+覆盖:parse_count(sources/github_trending)/ rundown RSS 主路径与 DOM 卡片
+(sources/rundown_ai:RSS 解析、pubDate 换算、DOM 卡片字段)/ 厂商新闻日期解析与
+Anthropic 列表页通用抽取(sources/openai_anthropic_news)/ 索引结构清洗 /
+_retain_recent 历史合并矩阵(仍在 fetch_data 的索引层)。抓取器编排层(RSS 失败退
+兜底、子源失败语义、Claude Blog 卡片)在 test_sources_fetch。
 _retain_recent 是 history.json 与 overview_history.json 继承语义的唯一实现点,
 矩阵钉死后拆分阶段不许漂移。
 """
@@ -28,70 +30,90 @@ def test_parse_count_非纯数字归零():
     assert gh.parse_count("12.5") == 0
 
 
-# ===== rundown:RSC flight payload 提取 =====
+# ===== rundown:RSS 主路径(https://www.therundown.ai/feed,标准 RSS 2.0) =====
 
-# 模拟 /articles 页 <script> 里的 next_f push:articles 数组整体被 JS 转义
-RSC_HTML = (
-    'self.__next_f.push([1,"1:[\\"$\\",\\"$L2\\"]"]);'
-    'self.__next_f.push([1,"c:\\"articles\\":[{'
-    '\\"slug\\":\\"first-post\\",\\"title\\":\\"First\\",'
-    '\\"subtitle\\":\\"PLUS: bonus line\\",'
-    '\\"authors\\":[\\"Ann Lee\\",\\"Bob Wu\\",\\"Cal Ra\\"],'
-    '\\"thumbnailUrl\\":\\"https://img.example/1.jpg\\",'
-    '\\"publishDate\\":\\"2026-08-29T01:30:00.000Z\\"}]"]);'
-    'self.__next_f.push([1,"d:\\"articles\\":[{'
-    '\\"slug\\":\\"second-post\\",\\"title\\":\\"Second\\",'
-    '\\"subtitle\\":\\"plain\\",\\"authors\\":[],'
-    '\\"thumbnailUrl\\":\\"\\",\\"publishDate\\":\\"not-a-date\\"}]"]);'
-    'self.__next_f.push([1,"e:\\"articles\\":[{\\"slug\\":\\"first-post\\",'
-    '\\"title\\":\\"重复 slug 应被去重\\"}]"]);'
-)
-
-
-def test_extract_rundown_rsc_多段合并保留字典项():
-    articles = rundown._extract_rundown_rsc_articles(RSC_HTML)
-    slugs = [a["slug"] for a in articles]
-    # 三段各 1 篇,合并为 3(去重发生在 items_from_rsc,提取层不去重)
-    assert slugs == ["first-post", "second-post", "first-post"]
-
-
-def test_extract_rundown_rsc_无锚点或坏段返回空():
-    assert rundown._extract_rundown_rsc_articles("<html>无 payload</html>") == []
-    # 括号不配平的段被跳过,不抛错
-    bad = 'x \\"articles\\":[{\\"slug\\":\\"unterminated\\"'
-    assert rundown._extract_rundown_rsc_articles(bad) == []
+# 每条含 title / link / pubDate / description(PLUS 副标题)/ category;顺序刻意打乱,
+# 并混入重复 slug、无链接条目与坏日期,验证排序 / 去重 / 容错。编排层(RSS 失败退
+# DOM 兜底、卡片补封面)的用例在 test_sources_fetch。
+RUNDOWN_RSS = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+<title>The Rundown AI</title><link>https://www.therundown.ai</link>
+<item><title>Older issue</title>
+<link>https://www.therundown.ai/articles/older-issue?utm_source=x</link>
+<pubDate>Fri, 20 Nov 2026 10:00:00 GMT</pubDate>
+<description>PLUS: Use AI to find a job</description><category>ai</category></item>
+<item><title>Newest issue</title>
+<link>https://www.therundown.ai/articles/newest-issue</link>
+<pubDate>Tue, 24 Nov 2026 11:00:00 GMT</pubDate>
+<description>plus: Go beyond the browser</description></item>
+<item><title>Bad date issue</title>
+<link>https://www.therundown.ai/articles/bad-date-issue</link>
+<pubDate>not a date</pubDate><description>plain subtitle</description></item>
+<item><title>重复 slug 应被去重</title>
+<link>https://www.therundown.ai/articles/newest-issue</link>
+<pubDate>Wed, 25 Nov 2026 11:00:00 GMT</pubDate></item>
+<item><title>无链接条目跳过</title></item>
+</channel></rss>"""
 
 
-def test_rundown_items_from_rsc_去重_plus_剥离_时区换算():
-    items = rundown._rundown_items_from_rsc(RSC_HTML)
-    assert len(items) == 2  # 重复 slug 的第三段被去重
+def test_rundown_items_from_rss_排序去重_plus剥离_时区换算():
+    items = rundown._rundown_items_from_rss(RUNDOWN_RSS)
+    # 5 条输入 → 3 条:重复 slug 与无链接条目被跳过(App 列表以 slug 为 key,重复会崩)
+    assert [o["slug"] for o in items] == ["newest-issue", "older-issue", "bad-date-issue"]
 
-    first = items[0]
-    assert first["slug"] == "first-post"
-    assert first["rank"] == 1
-    assert first["url"] == "https://www.therundown.ai/articles/first-post"
-    assert first["subtitle"] == "bonus line"  # 「PLUS: 」前缀剥掉
-    assert first["authors"] == "Ann Lee, +2"
-    assert first["coverUrl"] == "https://img.example/1.jpg"
-    # publishDate UTC → 北京时间:01:30Z = 09:30 CST
-    assert first["publishedAt"] == "2026-08-29 09:30"
+    newest = items[0]
+    assert newest["rank"] == 1
+    assert newest["url"] == "https://www.therundown.ai/articles/newest-issue"
+    assert newest["subtitle"] == "Go beyond the browser"  # 「plus: 」前缀不分大小写剥掉
+    # pubDate RFC 822 → 北京时间:11:00 GMT = 19:00 CST
+    assert newest["publishedAt"] == "2026-11-24 19:00"
+    # RSS 不带作者与封面:留空串而不是 None(App 端 optString 会把 null 读成 "null"),
+    # 由 fetch_rundown_ai 用 /articles 卡片补全
+    assert newest["authors"] == "" and newest["coverUrl"] == ""
 
-    second = items[1]
-    assert second["authors"] == ""  # 空作者组 → 空串
-    assert second["publishedAt"] == ""  # 坏日期解析失败留空,不抛错
-    assert second["rank"] == 2
+    older = items[1]
+    assert older["rank"] == 2
+    assert older["url"] == "https://www.therundown.ai/articles/older-issue"  # 去掉跟踪参数
+    assert older["publishedAt"] == "2026-11-20 18:00"
 
-
-def test_rundown_authors_str_压成首作者加_n():
-    assert rundown._rundown_authors_str(["Zach Mink"]) == "Zach Mink"
-    assert rundown._rundown_authors_str(["Zach Mink", "A", "B", "C"]) == "Zach Mink, +3"
-    assert rundown._rundown_authors_str([]) == ""
-    assert rundown._rundown_authors_str(["  ", "Ann"]) == "Ann"  # 空白名被滤掉
-    assert rundown._rundown_authors_str("not-a-list") == "not-a-list"  # 非数组原样
-    assert rundown._rundown_authors_str(123) == ""
+    bad = items[2]
+    assert bad["publishedAt"] == ""  # 坏日期解析失败留空,不抛错
+    assert bad["subtitle"] == "plain subtitle"  # 无 PLUS 前缀的 description 原样
+    assert bad["rank"] == 3  # 无日期条目沉底
 
 
-# ===== rundown:DOM 兜底 =====
+def test_rundown_items_from_rss_截到上限并重新编号():
+    def _issue(i):
+        day = 1 + i % 28  # 30 条铺在 1~28 号(头尾各重复两个日期)
+        return (f"<item><title>Issue {i}</title>"
+                f"<link>https://www.therundown.ai/articles/issue-{i}</link>"
+                f"<pubDate>Sat, {day} Nov 2026 11:00:00 GMT</pubDate></item>")
+
+    xml = "<rss><channel>" + "".join(_issue(i) for i in range(30)) + "</channel></rss>"
+    items = rundown._rundown_items_from_rss(xml)
+    assert len(items) == rundown.RUNDOWN_MAX_ITEMS
+    assert [o["rank"] for o in items] == list(range(1, rundown.RUNDOWN_MAX_ITEMS + 1))
+    # 留下的是最新的那些(28 号 … 9 号),最旧的 8 个日期被截掉
+    assert items[0]["slug"] == "issue-27" and items[-1]["slug"] == "issue-8"
+
+
+def test_rundown_items_from_rss_非feed内容与空输入返回空():
+    # RSS 地址返回 HTML(源站改版 / 拦截页)、空正文、或条目全部无链接:不抛错,
+    # 返回空列表交调用方退 DOM 兜底
+    assert rundown._rundown_items_from_rss("<html><body>not a feed</body></html>") == []
+    assert rundown._rundown_items_from_rss("") == []
+    no_link = "<rss><channel><item><title>无链接</title></item></channel></rss>"
+    assert rundown._rundown_items_from_rss(no_link) == []
+
+
+def test_rundown_pub_date_to_cst_容错():
+    assert rundown._pub_date_to_cst("Mon, 23 Nov 2026 15:30:13 GMT") == "2026-11-23 23:30"
+    assert rundown._pub_date_to_cst("") == ""
+    assert rundown._pub_date_to_cst(None) == ""
+    assert rundown._pub_date_to_cst("not a date") == ""
+
+
+# ===== rundown:/articles DOM 卡片(RSS 正常时补作者封面,失败时整段兜底) =====
 
 def test_rundown_items_from_dom_卡片字段与去重():
     from bs4 import BeautifulSoup
@@ -115,7 +137,7 @@ def test_rundown_items_from_dom_卡片字段与去重():
     assert item["subtitle"] == "dom sub"
     assert item["authors"] == "Ann"
     assert item["coverUrl"] == "https://beehiiv-images-production.s3/pic.jpg"
-    assert item["publishedAt"] == ""  # DOM 兜底路径天然无日期
+    assert item["publishedAt"] == ""  # DOM 卡片路径天然无日期
     assert item["rank"] == 1
 
 
@@ -139,6 +161,152 @@ def test_parse_engineering_date_两级回退():
     assert vendor._parse_engineering_date("2026-05-25") == "2026-05-25"  # ISO 直通
     assert vendor._parse_engineering_date("") == ""
     assert vendor._parse_engineering_date("3 days ago") == ""
+
+
+# ===== 厂商新闻:Anthropic 列表页通用抽取(2026-11 改版后的结构) =====
+#
+# 2026-10 改版后 /news、/engineering、claude.com/blog 三个子源解析出 0 条且不报错,
+# Anthropic 侧断供一个月(窗口内 244 条全是 OpenAI)。内联 HTML 取自 2026-11-23 存档
+# 页面裁剪:class 名保留当期的哈希前缀,断言只依赖结构 —— 解析器不许认哈希 class。
+
+def _soup(html):
+    from bs4 import BeautifulSoup
+
+    return BeautifulSoup(html, "lxml")
+
+
+ANTHROPIC_NEWS_HTML = """
+<li class="bxgyUW_row" data-listing-row="row-ipo">
+  <div class="bxgyUW_summary">
+    <div class="bxgyUW_title"><a class="bxgyUW_title-link" href="/news/ipo-close"><span>
+      <h3 class="font-medium">Anthropic announces closing of IPO</h3></span></a></div>
+    <div class="bxgyUW_description"><a class="bxgyUW_above-link" href="/news/ipo-close" tabindex="-1">
+      <span><p>Today Anthropic announced the closing of its IPO.</p></span></a></div>
+    <div class="bxgyUW_category"><a class="wN10Da_link bxgyUW_category-link" href="/news/announcements">Announcements</a></div>
+    <div class="bxgyUW_date"><time>Nov 20, 2026</time></div>
+  </div>
+  <div class="bxgyUW_details" inert="" aria-hidden="true">
+    <a class="bxgyUW_details-title" href="/news/ipo-close"><h3>Anthropic announces closing of IPO</h3></a>
+  </div>
+</li>
+<li class="bxgyUW_row" data-listing-row="row-model">
+  <div class="bxgyUW_summary">
+    <div class="bxgyUW_title"><a class="bxgyUW_title-link" href="/claude-fable-and-mythos-5-2"><span>
+      <h3 class="font-medium">Introducing Claude Fable 5.2</h3></span></a></div>
+    <div class="bxgyUW_description"><a class="bxgyUW_above-link" href="/claude-fable-and-mythos-5-2">
+      <span><p>Our most capable models for daunting technical work.</p></span></a></div>
+    <div class="bxgyUW_category"><a class="wN10Da_link" href="/news/announcements">Announcements</a></div>
+    <div class="bxgyUW_date"><time>Nov 9, 2026</time></div>
+  </div>
+</li>
+<article class="W1FydW_featured">
+  <header class="nUeDbq_header"><p><a class="wN10Da_link" href="/news/announcements">Announcements</a></p>
+    <time>Nov 9, 2026</time></header>
+  <a class="W1FydW_tileLink" href="/claude-fable-and-mythos-5-2">
+    <h2 class="W1FydW_featuredTitle" data-component="Headline">Introducing Claude Fable 5.2</h2>
+    <p class="W1FydW_featuredSummary" data-component="Body">Our most capable models for daunting technical work.</p>
+  </a>
+</article>
+<article class="W1FydW_tile">
+  <header class="nUeDbq_header"><p><a class="wN10Da_link" href="/news/science">Science</a></p>
+    <time>Oct 27, 2026</time></header>
+  <a class="W1FydW_mediaLink" href="/research/early-progress-drug-development"><img alt="x" src="https://assets.claude.com/a.jpg"></a>
+  <a class="W1FydW_tileLink" href="/research/early-progress-drug-development">
+    <h3 class="W1FydW_tileTitle" data-component="Headline">Early progress on accelerating drug development</h3>
+    <p class="W1FydW_summary" data-component="Body">How Claude accelerates research.</p>
+  </a>
+</article>
+<nav><h3><a href="/company">Company</a></h3>
+  <a tabindex="-1" href="/research/team/alignment">Alignment team</a></nav>
+"""
+
+ANTHROPIC_ENGINEERING_HTML = """
+<div class="_5NNTzG_carousel-info-body">
+  <header class="nUeDbq_header"><p><a class="wN10Da_link" href="/engineering">Engineering</a></p>
+    <time class="_5NNTzG_carousel-info-date">Nov 6, 2026</time></header>
+  <a class="_5NNTzG_carousel-info-link" href="/research/components-of-agent-memory">
+    <h2 class="_5NNTzG_carousel-info-title" data-component="Headline">The components of agent memory</h2>
+  </a>
+  <p class="_5NNTzG_carousel-info-description" data-component="Body">For Claude to learn from experience, it has to decide what is worth remembering.</p>
+</div>
+<article class="nUeDbq_article" data-listing-row="article-safety">
+  <header class="nUeDbq_header"><time>Nov 13, 2026</time></header>
+  <figure class="nUeDbq_imageWrapper"><img alt="" src="https://assets.claude.com/b.jpg"></figure>
+  <div class="nUeDbq_meta"><h3 class="nUeDbq_metaTitle" data-component="Headline">
+    <a class="nUeDbq_metaTitleLink" href="/research/building-strong-safety-evaluations">Building strong safety evaluations</a></h3></div>
+</article>
+<article class="nUeDbq_article" data-listing-row="article-memory">
+  <header class="nUeDbq_header"><time>Nov 6, 2026</time></header>
+  <div class="nUeDbq_meta"><h3 data-component="Headline">
+    <a href="/research/components-of-agent-memory">The components of agent memory</a></h3></div>
+</article>
+<div class="team-strip"><a tabindex="-1" href="/research/team/alignment"><span>Alignment</span></a></div>
+"""
+
+
+def test_vendor_news_列表行_卡片_非news链接_去重():
+    items = vendor._items_from_listing(_soup(ANTHROPIC_NEWS_HTML), vendor._claude_date_to_iso)
+    by_url = {it["url"]: it for it in items}
+    base = "https://www.anthropic.com"
+
+    # 列表行:标题 / 描述 / 分类 / 日期齐全(隐藏的 details 副本不干扰)
+    ipo = by_url[f"{base}/news/ipo-close"]
+    assert ipo["title"] == "Anthropic announces closing of IPO"
+    assert ipo["summary"] == "Today Anthropic announced the closing of its IPO."
+    assert ipo["category"] == "Announcements"
+    assert ipo["publishedAt"] == "2026-11-20"
+    assert ipo["vendor"] == "Anthropic"
+    # 文章链接不再统一带 /news/ 前缀:顶级 slug 与 /research/… 也要能收
+    assert f"{base}/claude-fable-and-mythos-5-2" in by_url
+    research = by_url[f"{base}/research/early-progress-drug-development"]
+    assert research["category"] == "Science"
+    assert research["summary"] == "How Claude accelerates research."
+    assert research["publishedAt"] == "2026-10-27"
+    # 同一篇在列表行与精选卡各出现一次 → 按 URL 去重
+    assert len(items) == 3
+    # 分类页(/news/announcements)与团队页(/research/team/…)不是文章;页脚栏目名没有 time 不算卡片
+    assert not any("announcements" in u or "/research/team/" in u or "/company" in u for u in by_url)
+
+
+def test_vendor_news_同篇两处出现时互补缺失字段():
+    # 列表行有描述但没有分类、卡片有分类:合并后两者都有
+    html = (
+        '<li data-listing-row="r"><a href="/news/x"><span><h3>Title X</h3></span></a>'
+        '<div><a href="/news/x"><span><p>Row description.</p></span></a></div>'
+        "<time>Nov 20, 2026</time></li>"
+        '<article><header><p><a href="/news/product">Product</a></p><time>Nov 20, 2026</time></header>'
+        '<a href="/news/x"><h3>Title X</h3></a></article>'
+    )
+    items = vendor._items_from_listing(_soup(html), vendor._claude_date_to_iso)
+    assert len(items) == 1
+    assert (items[0]["summary"], items[0]["category"]) == ("Row description.", "Product")
+
+
+def test_vendor_engineering_轮播带描述_列表行无描述_团队页排除():
+    items = vendor._items_from_listing(
+        _soup(ANTHROPIC_ENGINEERING_HTML), vendor._parse_engineering_date,
+        default_category="Engineering")
+    by_url = {it["url"]: it for it in items}
+    base = "https://www.anthropic.com"
+
+    memory = by_url[f"{base}/research/components-of-agent-memory"]
+    assert memory["summary"].startswith("For Claude to learn from experience")
+    assert memory["category"] == "Engineering"
+    assert memory["publishedAt"] == "2026-11-06"
+    # 列表行只有标题与日期(标题在 <a> 里面,与 /news 卡片相反):分类用子源默认值
+    safety = by_url[f"{base}/research/building-strong-safety-evaluations"]
+    assert safety["title"] == "Building strong safety evaluations"
+    assert safety["summary"] == "" and safety["category"] == "Engineering"
+    assert safety["publishedAt"] == "2026-11-13"
+    assert len(items) == 2  # 轮播与列表行里的同一篇合并;团队页不计
+
+
+def test_vendor_listing_改版后的无卡片页面解析出0条不抛错():
+    # HTTP 200 但结构全变(或返回维护页):返回空列表,由合并层按「子源失败」处理
+    assert vendor._items_from_listing(_soup("<html><body>We will be right back</body></html>"),
+                                      vendor._claude_date_to_iso) == []
+    stray = "<div><time>Nov 20, 2026</time><h3><a href='/news/x'>T</a></h3></div>"
+    assert len(vendor._items_from_listing(_soup(stray), vendor._claude_date_to_iso)) == 1
 
 
 # ===== 上游索引结构清洗(拉到的旧索引可能是任意 JSON) =====

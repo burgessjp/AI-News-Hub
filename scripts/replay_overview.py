@@ -82,8 +82,9 @@ def _materialize_inputs(repo_dir, date, time_str):
 
     生成时 overview_summary._load_snapshots 看到的是当时各源最新一笔;直接指向
     数据仓会取到全局最新(历史批次串数据)。这里按 (date, HH-MM) ≤ 回放槽位
-    过滤后取各源最大一笔,与当刻口径一致。返回临时目录路径(调用方无需清理,
-    symlink 悬空无害,系统临时目录自清)。
+    过滤后取各源最大一笔,与当刻口径一致。回放不传 batch_ms(物化目录里每源只有
+    一笔,走的是「每源取最新」的旧口径;正式流水线才按 fetched_at_ms 只认本批)。
+    返回临时目录路径(调用方无需清理,symlink 悬空无害,系统临时目录自清)。
     """
     tmp = tempfile.mkdtemp(prefix="replay-overview-")
     for source in SOURCE_KEYS:

@@ -4,8 +4,9 @@ OpenAI RSS + Anthropic /news + Claude Blog + Anthropic Engineering 分别抓取
 合并,任一子源失败不阻断其余(全部失败才抛异常触发源级重试)。
 items 字段:rank / title / url / summary / vendor(OpenAI|Anthropic)/ category /
 publishedAt(OpenAI 为 ISO 带时区,Anthropic 三家为纯日期)。
-meta:{feedTitle};时间窗口硬过滤 VENDOR_NEWS_MAX_AGE_DAYS 天,窗口内可无新文
-→ 正常返回空列表(在 sources.EMPTY_OK_SOURCES 豁免);抓取器契约见 sources/__init__.py。
+meta:{feedTitle, subsourceStatus(各子源 ok / error,落进快照顶层供排查)};时间窗口
+硬过滤 VENDOR_NEWS_MAX_AGE_DAYS 天,窗口内可无新文 → 正常返回空列表(在
+sources.EMPTY_OK_SOURCES 豁免);抓取器契约见 sources/__init__.py。
 """
 
 import re
@@ -35,6 +36,17 @@ VENDOR_NEWS_MAX = 20
 # 也按日期比较。过滤后整源可能为空(尤其 Claude Blog/Engineering 是月级更新),此时不抛
 # 异常,正常返回空列表,index 继承兜底让 App 拿到上次成功快照。
 VENDOR_NEWS_MAX_AGE_DAYS = 2
+
+# 子源解析下限:列表页 / RSS 解析出的条目数(时间窗口过滤之前)低于它即按失败处理。
+# 这几个页面恒有内容,解析出 0 条只可能是源站改版后选择器失效 —— 2026-10-21 起
+# Anthropic 三个子源整整一个月返回 0 条且不报错(「空列表不算失败」+ min_items=0
+# 豁免),窗口内 244 条全是 OpenAI;期间 5 个全空快照还盖掉了 index.latest。
+_SUBSOURCE_MIN_ITEMS = 1
+
+_HTML_HEADERS = {
+    "Accept": "text/html,application/xhtml+xml",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 
 # Anthropic 列表页日期格式(Jul 22, 2026)
 _ANTHROPIC_DATE_RE = re.compile(r"^([A-Z][a-z]{2})\s+(\d{1,2}),\s*(\d{4})$")
@@ -111,57 +123,130 @@ def _fetch_openai_rss_items():
     return items
 
 
+# ===== Anthropic 列表页通用抽取(/news 与 /engineering 同栈,2026-11 改版后的结构) =====
+#
+# 2026-10 改版(实测 2026-11-23 存档页)后三种卡片并存:
+#   - /news 列表行    li[data-listing-row]:标题 h3 + 链接 + 描述 p + 分类链接 + time
+#   - /news 精选/平铺  article:header(time + 分类链接)+ 标题 h2/h3 + data-component="Body"
+#   - /engineering    article[data-listing-row](time + 标题 h3 > a,无摘要)与顶部轮播
+#                     (标题 h2 + data-component="Body" 描述,与列表行重复)
+# 文章链接不再统一带 /news/ 前缀(顶级 slug、/research/<slug>),所以不能再按
+# a[href^="/news/"] 抓;构建期哈希 class(W1FydW_ / nUeDbq_)每次发版都变,不认。
+# 只认稳定属性(data-listing-row / data-component)与结构(卡片 = 含 time 且只含
+# 一个标题的容器)。
+
+def _card_box_of(heading):
+    """
+    标题所在的卡片容器:向上找第一个「含 <time> 且只含这一个标题」的祖先。
+
+    以结构划卡片边界 —— 卡片 header 里有 <time>,而一个卡片只放一个标题;找不到
+    (标题不在任何带时间的卡片里,如页脚栏目名)返回 None。
+    """
+    for parent in heading.parents:
+        if parent.name in ("body", "html", "[document]"):
+            return None
+        if parent.find("time") is not None and len(parent.find_all(["h2", "h3", "h4"])) == 1:
+            return parent
+    return None
+
+
+def _listing_card_fields(box):
+    """
+    从一张卡片 / 列表行里取 (href, title, summary, category, date_text)。
+
+    不是文章(无标题或无链接)返回 None。summary / category / date_text 取不到为空串,
+    由子源决定默认值;调用方不要依赖哈希 class。
+    """
+    time_el = box.find("time")
+    heading = box.find(["h2", "h3"])
+    if heading is None:
+        return None
+    title = heading.get_text(strip=True)
+    link = heading.find_parent("a") or heading.find("a")
+    href = (link.get("href") or "").strip() if link else ""
+    if not title or not href:
+        return None
+    # 分类:盒内既不包裹标题 / 摘要、也不是标题链接的那个带文字的链接(卡片 header 的
+    # <p><a>Category</a></p>、列表行的分类列);拿不到留空
+    category = ""
+    for a in box.find_all("a"):
+        if a is link or a.find(["h2", "h3", "h4", "p"]) is not None:
+            continue
+        text = a.get_text(strip=True)
+        if text and text != title:
+            category = text
+            break
+    # 摘要:卡片走 data-component="Body";列表行的描述是盒内第一个不含链接的 <p>
+    summary = ""
+    body = box.find(attrs={"data-component": "Body"})
+    if body is not None:
+        summary = body.get_text(strip=True)
+    else:
+        for p in box.find_all("p"):
+            text = p.get_text(strip=True)
+            if text and p.find("a") is None:
+                summary = text
+                break
+    return href, title, summary, category, (time_el.get_text(strip=True) if time_el else "")
+
+
+def _items_from_listing(soup, parse_date, default_category=""):
+    """
+    Anthropic 列表页(/news、/engineering)通用抽取 → item dict 列表(未编号)。
+
+    列表行按 data-listing-row 取;卡片按「标题所在的带时间容器」取(轮播 / 精选卡
+    没有该属性)。同一篇文章会同时出现在轮播和列表里:按 URL 去重,摘要 / 分类 /
+    日期哪边有取哪边。/research/team/… 是团队介绍页不是文章,排除。
+    parse_date: 日期文本 → publishedAt 的解析函数(两家日期格式不同)。
+    """
+    boxes, seen_boxes = [], set()
+    for row in soup.select("li[data-listing-row]"):
+        boxes.append(row)
+        seen_boxes.add(id(row))
+    for heading in soup.find_all(["h2", "h3"]):
+        box = _card_box_of(heading)
+        if box is not None and id(box) not in seen_boxes:
+            seen_boxes.add(id(box))
+            boxes.append(box)
+
+    items, index_of = [], {}
+    for box in boxes:
+        fields = _listing_card_fields(box)
+        if fields is None:
+            continue
+        href, title, summary, category, date_s = fields
+        if "/research/team/" in href:
+            continue
+        url = href if href.startswith("http") else f"https://www.anthropic.com{href}"
+        entry = {
+            "title": title,
+            "url": url,
+            "summary": summary,
+            "vendor": "Anthropic",
+            "category": category or default_category,
+            "publishedAt": parse_date(date_s),
+        }
+        if url in index_of:
+            # 同一篇文章的另一处出现:补齐这一处缺的字段
+            kept = items[index_of[url]]
+            for key in ("summary", "category", "publishedAt"):
+                if not kept[key] and entry[key]:
+                    kept[key] = entry[key]
+            continue
+        index_of[url] = len(items)
+        items.append(entry)
+    return items
+
+
 def _fetch_anthropic_html_items():
     """抓 Anthropic 新闻列表页 HTML,返回 item dict 列表(未编号)。
 
-    页面 SSR 渲染,两种卡片格式(均在一个 <a href="/news/..."> 锚点内):
-      - 大卡(featured):「Category | Date | Title | Summary」4 段
-      - 列表项:         「Date | Category | Title」3 段(无 summary)
-    解析策略:按日期正则定位 date 段,而非依赖 Next.js 动态 class(不稳定)。
-    失败抛异常,交由重试机制处理。
+    页面结构见本节注释;列表行带描述与分类,精选卡只作补充。解析出 0 条视为
+    源站改版,由 fetch_openai_anthropic_news 按子源失败处理。失败抛异常。
     """
-    html = fetch_text(
-        ANTHROPIC_NEWS_URL,
-        extra_headers={
-            "Accept": "text/html,application/xhtml+xml",
-            "Accept-Language": "en-US,en;q=0.9",
-        },
-    )
+    html = fetch_text(ANTHROPIC_NEWS_URL, extra_headers=_HTML_HEADERS)
     soup = BeautifulSoup(html, "lxml")
-    items = []
-    for el in soup.select('a[href^="/news/"]'):
-        href = (el.get("href") or "").strip().split("?")[0].split("#")[0]
-        # 跳过落地页自身(/news)与无 slug 的导航项
-        slug = href.removeprefix("/news/").strip("/")
-        if not slug or slug == "hard-questions":
-            continue
-
-        parts = [p.strip() for p in el.get_text(" | ", strip=True).split("|")]
-        cat = date_s = title = summary = ""
-        # 列表项:Date | Category | Title [ | Summary? ]
-        if len(parts) >= 3 and _ANTHROPIC_DATE_RE.match(parts[0]):
-            date_s, cat = parts[0], parts[1]
-            title = parts[2]
-            summary = " | ".join(parts[3:]) if len(parts) > 3 else ""
-        # 大卡:Category | Date | Title | Summary
-        elif len(parts) >= 4 and _ANTHROPIC_DATE_RE.match(parts[1]):
-            cat, date_s = parts[0], parts[1]
-            title = parts[2]
-            summary = " | ".join(parts[3:])
-        else:
-            continue
-
-        if not title:
-            continue
-        items.append({
-            "title": title,
-            "url": f"https://www.anthropic.com{href}",
-            "summary": summary,
-            "vendor": "Anthropic",
-            "category": cat,
-            "publishedAt": _anthropic_date_to_iso(date_s),
-        })
-    return items
+    return _items_from_listing(soup, _claude_date_to_iso)
 
 
 def _claude_date_to_iso(s):
@@ -180,136 +265,71 @@ def _claude_date_to_iso(s):
 
 
 def _fetch_claude_blog_items():
-    """抓 Claude Blog 列表页(claude.com/blog,Webflow CMS),返回 item dict 列表(未编号)。
+    """抓 Claude Blog 列表页(claude.com/blog),返回 item dict 列表(未编号)。
 
     Claude Blog 是 Anthropic 旗下 Claude 产品的官方公告入口(区别于 anthropic.com/news 的
-    公司级新闻),覆盖 artifacts / agents / 工具更新等产品向内容。主列表卡片选择器
-    .blog_cms_item(实测 30 张,覆盖近期与历史全部文章;另有 .marquee_cms_blog_list_item
-    是顶部 featured 区,只覆盖部分,不要用)。每张含 <a href="/blog/...">(标题取自其
-    data-cta-copy 属性,最可靠)+ .u-text-style-caption 日期 + .w-dyn-item 分类。卡片不带摘要。
+    公司级新闻),覆盖 artifacts / agents / 工具更新等产品向内容。2026-11 实测该地址是
+    「Articles」资源索引:每张卡是一个 a[href^="/resources/articles/"],内有 h3 标题、
+    日期(缩写/全月名)、摘要 <p>,以及标题后的话题标签(Claude Code / MCP …)。
 
-    日期格式有两种:近期文章用缩写月(Jul 24, 2026),历史文章用全月名(June 18, 2026),
-    _claude_date_to_iso 两种都支持。
-
-    vendor 用 'Anthropic'(Claude 是 Anthropic 旗下产品,保持厂商归属一致),用 category
-    'Claude' 区分子频道——这样 App 端 vendor 枚举与 ai_summary 的 system prompt 均无需改动。
-    失败抛异常,交由重试机制处理。
+    解析:标题取 h3;日期用 _CLAUDE_DATE_RE 在卡片的「|」分段里定位(不依赖哈希
+    class);摘要取第一个不是日期的 <p>;摘要之后的话题标签并入 category,没有则用
+    'Claude' —— vendor 保持 'Anthropic',App 端 vendor 枚举与 ai_summary 的 prompt
+    均无需改动。解析出 0 条按子源失败处理;HTTP 失败抛异常。
     """
-    html = fetch_text(
-        CLAUDE_BLOG_URL,
-        extra_headers={
-            "Accept": "text/html,application/xhtml+xml",
-            "Accept-Language": "en-US,en;q=0.9",
-        },
-    )
+    html = fetch_text(CLAUDE_BLOG_URL, extra_headers=_HTML_HEADERS)
     soup = BeautifulSoup(html, "lxml")
     items = []
     seen_slugs = set()
-    for card in soup.select(".blog_cms_item"):
-        a = card.select_one('a[href^="/blog/"]')
-        if not a:
-            continue
-        href = (a.get("href") or "").strip().split("?")[0].split("#")[0]
-        slug = href.removeprefix("/blog/").strip("/")
+    for card in soup.select('a[href^="/resources/articles/"]'):
+        href = (card.get("href") or "").strip().split("?")[0].split("#")[0]
+        slug = href.removeprefix("/resources/articles/").strip("/")
         if not slug or slug in seen_slugs:
             continue
-        seen_slugs.add(slug)
 
-        # 标题优先取 a 标签的 data-cta-copy 属性(Webflow 为分析埋点埋的完整标题,最可靠),
-        # 回退到 .card_blog_title 的文本(部分卡片可能没有该属性)。
-        title = (a.get("data-cta-copy") or "").strip()
+        parts = [p.strip() for p in card.get_text("|", strip=True).split("|") if p.strip()]
+        date_s = next((p for p in parts if _CLAUDE_DATE_RE.match(p)), "")
+        title_el = card.find(["h2", "h3"])
+        title = title_el.get_text(strip=True) if title_el else ""
         if not title:
-            t_el = card.select_one(".card_blog_title")
-            title = t_el.get_text(strip=True) if t_el else ""
+            # 兜底(卡片没有标题标签):按「类型 | 日期 | 标题 | 摘要」的分段定位
+            anchor = parts.index(date_s) if date_s else 0
+            title = parts[anchor + 1] if len(parts) > anchor + 1 else ""
         if not title:
             continue
+        summary_el = next(
+            (p for p in card.find_all("p")
+             if p.get_text(strip=True) and not _CLAUDE_DATE_RE.match(p.get_text(strip=True))),
+            None)
+        summary = summary_el.get_text(strip=True) if summary_el else ""
 
-        # 日期在 .u-text-style-caption(如 'Jul 24, 2026' / 'June 18, 2026')
-        date_el = card.select_one(".u-text-style-caption")
-        date_s = date_el.get_text(strip=True) if date_el else ""
+        # 话题标签 = 分段里排在标题 / 摘要之后的短片段
+        positions = [parts.index(x) for x in (title, summary) if x and x in parts]
+        tags = [p for p in parts[max(positions) + 1:] if len(p) <= 40] if positions else []
 
-        # 分类在卡片末尾的 .w-dyn-item(如 'Enterprise AI' / 'Claude Code'),作为 category 补充
-        cat_els = card.select(".w-dyn-item")
-        category = cat_els[-1].get_text(strip=True) if cat_els else ""
-
+        seen_slugs.add(slug)
         items.append({
             "title": title,
             "url": f"https://claude.com{href}",
-            "summary": "",  # Webflow 列表卡片不带摘要
+            "summary": summary,  # 部分卡片(如纯产品公告)没有摘要
             "vendor": "Anthropic",
-            "category": category or "Claude",
+            "category": " / ".join(tags) if tags else "Claude",
             "publishedAt": _claude_date_to_iso(date_s),
         })
     return items
 
 
 def _fetch_anthropic_engineering_items():
-    """抓 Anthropic Engineering 列表页(anthropic.com/engineering,Next.js SSR + Sanity),
-    返回 item dict 列表(未编号)。
+    """抓 Anthropic Engineering 列表页(anthropic.com/engineering),返回 item dict 列表(未编号)。
 
     工程博客,覆盖架构/部署/容器化等技术深度文章,与 anthropic.com/news 的产品新闻互补。
-    与 /news 同栈(Next.js App Router + Sanity CMS),HTML 卡片锚点 a[href^='/engineering/']。
-    实测页面有两种卡片:
-      - featured 大卡(首位):'Featured | <标题> | <摘要>' 三段,首段是字面量 'Featured'
-      - 普通列表项:'<标题> | <日期>' 两段,日期为 Anthropic 缩写月(Apr 23, 2026)
-
-    解析策略:按段数区分。featured 卡(parts[0]=='Featured')取 parts[1] 当标题、parts[2]
-    当摘要;普通卡取 parts[0] 当标题、用日期正则在 parts 里找日期。
-
-    日期复用 _ANTHROPIC_DATE_RE(Anthropic 缩写月格式)。vendor 'Anthropic',
-    category 'Engineering' 区分子频道。失败抛异常,交由重试机制处理。
+    2026-11 实测页面结构:顶部轮播(标题 + 描述)+ 列表 article[data-listing-row]
+    (只有标题与日期,全部链到 /research/<slug>);抽取见 _items_from_listing。
+    category 固定 'Engineering'。解析出 0 条按子源失败处理;HTTP 失败抛异常。
     """
-    html = fetch_text(
-        ANTHROPIC_ENGINEERING_URL,
-        extra_headers={
-            "Accept": "text/html,application/xhtml+xml",
-            "Accept-Language": "en-US,en;q=0.9",
-        },
-    )
+    html = fetch_text(ANTHROPIC_ENGINEERING_URL, extra_headers=_HTML_HEADERS)
     soup = BeautifulSoup(html, "lxml")
-    items = []
-    seen_slugs = set()
-    for el in soup.select('a[href^="/engineering/"]'):
-        href = (el.get("href") or "").strip().split("?")[0].split("#")[0]
-        slug = href.removeprefix("/engineering/").strip("/")
-        # 跳过落地页自身与无 slug 的导航项
-        if not slug or slug in seen_slugs:
-            continue
-        seen_slugs.add(slug)
-
-        parts = [p.strip() for p in el.get_text(" | ", strip=True).split("|") if p.strip()]
-        title = summary = date_s = ""
-        if parts and parts[0].lower() == "featured":
-            # featured 大卡:'Featured | <标题> | <摘要>'
-            title = parts[1] if len(parts) > 1 else ""
-            summary = parts[2] if len(parts) > 2 else ""
-        else:
-            # 普通列表项:标题 + 日期(日期可能在末段)
-            # 找到日期段,其余段拼回当标题
-            date_idx = -1
-            for i, p in enumerate(parts):
-                if _ANTHROPIC_DATE_RE.match(p) or _looks_like_iso_date(p):
-                    date_idx = i
-                    break
-            if date_idx >= 0:
-                date_s = parts[date_idx]
-                title = " | ".join(parts[:date_idx]) if date_idx > 0 else (parts[0] if parts else "")
-            else:
-                # 没找到日期,整段拼回当标题
-                title = " | ".join(parts)
-
-        if not title:
-            continue
-
-        items.append({
-            "title": title,
-            "url": f"https://www.anthropic.com{href}",
-            "summary": summary,
-            "vendor": "Anthropic",
-            "category": "Engineering",
-            "publishedAt": _parse_engineering_date(date_s),
-        })
-    return items
+    return _items_from_listing(soup, _parse_engineering_date, default_category="Engineering")
 
 
 def _looks_like_iso_date(s):
@@ -331,6 +351,15 @@ def _parse_engineering_date(s):
     return s if _looks_like_iso_date(s) else ""
 
 
+# 四个子源:标签 / 抓取函数(合并层的失败语义与 meta.subsourceStatus 都按这份清单走)
+_SUB_SOURCES = (
+    ("OpenAI", _fetch_openai_rss_items),
+    ("Anthropic", _fetch_anthropic_html_items),
+    ("Claude Blog", _fetch_claude_blog_items),
+    ("Anthropic Eng", _fetch_anthropic_engineering_items),
+)
+
+
 def fetch_openai_anthropic_news():
     """
     合并源:OpenAI RSS + Anthropic /news + Claude Blog + Anthropic Engineering 四子源。
@@ -338,30 +367,39 @@ def fetch_openai_anthropic_news():
 
     四家无官方聚合 feed,此处分别抓取后合并;任一失败不影响其他家(各自独立 try,
     失败的记 stderr 警告后跳过,全部失败才抛异常触发源级重试)。
+    「失败」含解析出 0 条(_SUBSOURCE_MIN_ITEMS):这些列表页恒有内容,空结果只可能是
+    改版后选择器失效 —— 此前空结果静默当成「窗口内无新文」,Anthropic 侧断供一个月无人知。
 
     vendor 保持二元 {OpenAI, Anthropic}:Claude Blog / Engineering 都是 Anthropic 旗下,
-    用 category 'Claude' / 'Engineering' 区分子频道——这样 App 端 vendor 枚举与
-    ai_summary 的 system prompt 均无需改动。
+    用 category 区分子频道——这样 App 端 vendor 枚举与 ai_summary 的 system prompt 均无需改动。
 
     合并后按 publishedAt 倒序、取最新 20 条,统一编号 rank(对齐用户确认的上限)。
     时间窗口:只保留最近 VENDOR_NEWS_MAX_AGE_DAYS 天(用户确认硬过滤 2 天)的条目,
     无 publishedAt 或超期的丢弃——对齐用户「只看最新动态」的诉求。过滤后整源可能
-    为空(尤其 Claude Blog/Engineering 月级更新),此时正常返回空列表,index 继承兜底。
+    为空(尤其 Claude Blog/Engineering 月级更新),此时正常返回空列表,index 继承兜底;
+    但「有子源失败 且 过滤后为空」按整源失败处理(抛异常走重试,最终由 index 继承上一次
+    latest)——否则一次改版会让 App 的这个源直接显示成空页。
+
+    meta.subsourceStatus 记录各子源 ok / error 原因(write_snapshot 拍扁进快照顶层)。
 
     字段命名 camelCase,对齐 App 端 model 与总览页 ItemView 映射:
       rank / title / url / summary / vendor / category / publishedAt
     """
     merged = []
     errors = []
-    for label, fetcher in (("OpenAI",        _fetch_openai_rss_items),
-                           ("Anthropic",     _fetch_anthropic_html_items),
-                           ("Claude Blog",   _fetch_claude_blog_items),
-                           ("Anthropic Eng", _fetch_anthropic_engineering_items)):
+    status = {}
+    for label, fetcher in _SUB_SOURCES:
         try:
-            merged.extend(fetcher())
+            items = fetcher()
+            if len(items) < _SUBSOURCE_MIN_ITEMS:
+                raise RuntimeError("列表页解析出 0 条(疑似源站改版,选择器失效)")
+            merged.extend(items)
+            status[label] = "ok"
         except Exception as e:  # 单家失败不阻断其他家
-            print(f"[WARN] {label} 抓取失败,跳过:{type(e).__name__}: {e}", file=sys.stderr)
+            reason = f"{type(e).__name__}: {e}"
+            print(f"[WARN] {label} 抓取或解析失败,跳过:{reason}", file=sys.stderr)
             errors.append(label)
+            status[label] = f"error: {reason[:200]}"
 
     if not merged:
         # 全部失败 → 抛异常让 fetch_with_retry 重试(最终落盘走 index 继承兜底)
@@ -370,14 +408,16 @@ def fetch_openai_anthropic_news():
     # 去重:key = vendor|slug,防跨子源 slug 撞库(如 Claude Blog 与 Anthropic /news 可能共享
     # 同一文章的 slug);同 vendor 内重复 slug 也合并。用 vendor 前缀而非纯 slug 是为了
     # 极端情况下不同厂商撞通用 slug(如 'introducing-codex')不被误判重复。
-    seen_keys = set()
+    # App 列表以 url 为 key,重复会崩,所以 url 本身也去重。
+    seen_keys, seen_urls = set(), set()
     deduped = []
     for it in merged:
         slug = it["url"].rstrip("/").rsplit("/", 1)[-1]
         key = f'{it.get("vendor", "")}|{slug}'
-        if key in seen_keys:
+        if key in seen_keys or it["url"] in seen_urls:
             continue
         seen_keys.add(key)
+        seen_urls.add(it["url"])
         deduped.append(it)
 
     # 时间窗口过滤:只保留最近 VENDOR_NEWS_MAX_AGE_DAYS 天的条目。
@@ -394,13 +434,15 @@ def fetch_openai_anthropic_news():
     if dropped > 0:
         print(f"[INFO] openai-anthropic-news 丢弃 {dropped} 条超过 {VENDOR_NEWS_MAX_AGE_DAYS} 天的旧条目",
               file=sys.stderr)
-    deduped = filtered
+    if not filtered and errors:
+        raise RuntimeError(
+            f"窗口内无新条目,且子源失败:{', '.join(errors)}(按整源失败处理,不由空快照覆盖 latest)")
 
     # 按 publishedAt 倒序(过滤后全有日期,直接比较即可)
-    deduped.sort(key=lambda x: x.get("publishedAt") or "", reverse=True)
+    filtered.sort(key=lambda x: x.get("publishedAt") or "", reverse=True)
 
     # 取最新 20 条,统一编号 rank
-    top = deduped[:VENDOR_NEWS_MAX]
+    top = filtered[:VENDOR_NEWS_MAX]
     items = []
     for idx, it in enumerate(top):
         items.append({
@@ -412,7 +454,7 @@ def fetch_openai_anthropic_news():
             "category": it.get("category", ""),
             "publishedAt": it.get("publishedAt", ""),
         })
-    return items, {"feedTitle": "OpenAI x Anthropic 官方动态"}
+    return items, {"feedTitle": "OpenAI x Anthropic 官方动态", "subsourceStatus": status}
 
 
 # ===== 源身份与下游适配配置(2026-10 收口:fetch_data/ai_summary/

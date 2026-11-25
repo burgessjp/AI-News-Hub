@@ -66,7 +66,8 @@ SECTION_MIN, SECTION_MAX = 3, 6            # 主题板块数
 ITEMS_PER_SECTION_MIN, ITEMS_PER_SECTION_MAX = 3, 6  # 每板块条目数
 TITLE_MAX_CHARS = 12         # 板块标题上限
 DIGEST_MAX_CHARS = 400       # 总综述上限(校验从宽到 ×1.5,同 overview 哲学)
-SUMMARY_MAX_CHARS = 200      # 板块短评上限(超长截断不丢板块)
+SUMMARY_MAX_CHARS = 200      # 板块短评上限(超长按句界截断不丢板块,见 _truncate_summary)
+SUMMARY_TRIM_TOLERANCE = 60  # 短评超长时句界截断的搜索余量(在前 上限+余量 字内找句末)
 MAX_CANDIDATES = 84          # 候选池硬顶(7 天 × Top10 去重后 ≈60-70,纯防御)
 WEEKLY_RETENTION_ISSUES = 52  # weekly_history.json 指针保留期数(一年)
 TIMEOUT = (15, 120)          # 对齐 overview_summary(输出长,read 放宽)
@@ -299,6 +300,34 @@ def _build_prompts(week_input):
 
 # ===== 校验与组装 =====
 
+# 句末标点与紧跟其后的闭括号类字符:短评超长时在句界截断用
+_SENTENCE_ENDS = "。！？"
+_CLOSERS = "”’」』）)"
+
+
+def _truncate_summary(summary):
+    """
+    板块短评超长时按句界截断,返回处理后的短评。
+
+    不超过 SUMMARY_MAX_CHARS 原样返回。超长时在前 SUMMARY_MAX_CHARS +
+    SUMMARY_TRIM_TOLERANCE 字内找最后一个句末标点(。！？),连同其后的闭引号 /
+    闭括号一起保留,在其后截断 —— 整句保留不丢事实,长度落在 (上限, 上限+余量] 内。
+    prompt 里的 200 字上限实测约三分之一的情况被模型超出(2026-10~11 五期 53 条
+    板块短评里 19 条超长),此前按字符硬切,这 19 条都不以句末标点收尾。
+    找不到句末,或句界太靠前(截完不足上限一半,即第一句就超长)时退回硬切到上限:
+    去掉尾部悬空的逗号顿号并补省略号,让读者看得出被截断。
+    """
+    if len(summary) <= SUMMARY_MAX_CHARS:
+        return summary
+    window = summary[:SUMMARY_MAX_CHARS + SUMMARY_TRIM_TOLERANCE]
+    cut = max(window.rfind(mark) for mark in _SENTENCE_ENDS) + 1
+    if cut >= SUMMARY_MAX_CHARS // 2:
+        while cut < len(window) and window[cut] in _CLOSERS:
+            cut += 1
+        return window[:cut].strip()
+    return summary[:SUMMARY_MAX_CHARS].rstrip("，、；：,;: ") + "…"
+
+
 def _validate_and_build(ai_data, week_input, now):
     """
     校验 AI 输出并组装周刊 dict;不达标抛 RuntimeError(由 write_weekly 的
@@ -307,7 +336,7 @@ def _validate_and_build(ai_data, week_input, now):
     丢弃规则(逐级从严):
       - digest 空 / 超长(> 上限 ×1.5 从宽)→ 整体失败;
       - 板块 title 空 / 超 12 字、summary 空 → 整板块丢弃;
-      - summary 超长 → 截断到上限(保板块);
+      - summary 超长 → 按句界截断(保板块,见 _truncate_summary);
       - ref 不在候选池 / 全刊已用过 → 逐条丢弃;
       - 板块存活条目 < 3 → 整板块丢弃;存活板块 < 3 → 整体失败。
     回填:条目对象逐字段取自候选池原条目(AI 只负责选,不负责写条目)。
@@ -335,7 +364,7 @@ def _validate_and_build(ai_data, week_input, now):
         if not summary:
             continue
         if len(summary) > SUMMARY_MAX_CHARS:
-            summary = summary[:SUMMARY_MAX_CHARS]
+            summary = _truncate_summary(summary)
         refs = o.get("refs")
         if not isinstance(refs, list):
             continue

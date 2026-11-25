@@ -30,9 +30,11 @@ AI 不输出 URL),替代旧的纯文本 `ai_summary`(已停用,App 端兼容回�
     (prefix, title, tail) 锚点单点推导(2026-10 收口,见 _emit)—— 模型常把
     行内连续片段当标题照抄(oai "[OpenAI] " 前缀、producthunt "（↑283" 统计尾,
     均生产实锤);
-  - summary_fingerprint:top-N (标题,URL) 指纹,供 fetch_data 做「摘要继承」——
-    与上一期快照完全一致时直接沿用其 ai_summary_v2,不重跑 AI(2026-09 数据仓
-    实测:同日两批 6/8 源指纹一致,命中率 54%~84%,重写只是换皮 + 白花调用费)。继承另要求 prompt 版本相同,见 PROMPT_VERSION。
+  - summary_fingerprint / summary_inheritable:top-N (标题,URL) 指纹 + 继承判定,
+    供 fetch_data 做「摘要继承」—— 上一期快照与本次条目完全一致、prompt 版本相同
+    且快照年龄在 INHERIT_MAX_AGE_MINUTES 内时直接沿用其 ai_summary_v2,不重跑 AI。
+    继承只保留「流水线失败后立刻重跑」的省调用价值:指纹不含指标,而 desc 常引用
+    随时段涨落的数字,跨批继承会带过期指标(见 INHERIT_MAX_AGE_MINUTES 注释)。
   - 防幻觉与答案前置(2026-09-30,借鉴 aihot.news 开源仓库):desc 第一句 30-70 字
     自含「谁做了什么、关键结果」,不铺背景,后补 1-2 个最重要要点;所有 prompt 附带
     防幻觉规则(数字/版本须能在输入行找到、相对时间照抄不补全年份、不强化语气)与
@@ -77,11 +79,19 @@ SOURCE_TOP_N = {k: m["top_n"] for k, m in SOURCE_META.items()}
 
 
 # 分源摘要 prompt 版本号:任何 SYSTEM_PROMPT 的语义性修改(规则/字段规格/口味)须 +1。
-# 摘要继承按「top-N 指纹一致 且 上一期快照记录的版本与当前相同」放行(fetch_data 比对
-# 快照顶层 summary_prompt_version 字段,patch_ai_summary_v2 写入)—— prompt 升级后
-# 旧摘要不再被继承,避免新旧写作风格在同批快照间混排。字段对 App 是纯增量,可忽略。
+# 摘要继承要求上一期快照记录的版本与当前相同(fetch_data 比对快照顶层
+# summary_prompt_version 字段,patch_ai_summary_v2 写入)—— prompt 升级后旧摘要不再被
+# 继承,避免新旧写作风格在同批快照间混排。字段对 App 是纯增量,可忽略。
 # v2 = 2026-09-30 防幻觉与答案前置规则(借鉴 AIHOT);v1 = titleEcho 轮的隐式版本。
 PROMPT_VERSION = 2
+
+# 摘要继承的快照年龄上限(分钟):上一期快照 fetched_at_ms 距本次运行超过它即不继承。
+# 指纹刻意不含指标,而 desc 常引用「今日新增 star」「得分」这类随时段涨落的数字,
+# 跨批继承必然带过期指标 —— 2026-10-24~11-23 数据仓审计:GitHub 的 21 个继承批里
+# 18 个来自间隔 <20h 的相邻批次,继承条目 83% 的「今日新增 star」与快照不符,最长
+# 一批摘要连续约 77h 逐字不变、与同批总览综述自相矛盾。2h 只覆盖「流水线失败后
+# 立刻重跑」(指标近似不变),任何排期间隔(数小时到一天)一律重新摘要。
+INHERIT_MAX_AGE_MINUTES = 120
 
 # ===== system prompt(2026-10 组合化) =====
 #
@@ -423,15 +433,44 @@ def _item_title(source, item):
 def summary_fingerprint(source, items):
     """摘要继承指纹:top SOURCE_TOP_N 条的 (标题,URL) 序列。
 
-    相等 = AI 看到的条目集合与顺序都没变,重跑摘要只会换皮重写 → 调用方
-    (fetch_data)直接继承上一期 ai_summary_v2,省一次 AI 调用。刻意不含得分等
-    指标:指标随时段涨落,含进去指纹永远不等,继承永不生效;继承的 desc 里
-    偶有的旧指标数字属可接受误差(App 端指标位另有实时数据)。
+    相等 = AI 看到的条目集合与顺序都没变。刻意不含得分等指标:指标随时段涨落,
+    含进去指纹几乎永远不等、继承永不生效 —— 指标过期的问题不靠指纹解决,由
+    summary_inheritable 的快照年龄闸兜住(继承只在上一期快照
+    INHERIT_MAX_AGE_MINUTES 内放行,此时指标近似不变)。
     """
     if not isinstance(items, list):
         return ()
     return tuple((_item_title(source, o), _item_url(source, o))
                  for o in items[:SOURCE_TOP_N.get(source, 15)])
+
+
+def summary_inheritable(prev, source, items, now_ms):
+    """
+    上一期快照的 ai_summary_v2 能否沿用(摘要继承的唯一判定点),返回 (可否, 拦截原因)。
+
+    依次判定,任一不满足即拦(拦截原因为空串才可继承):
+      - no_prev:     上一期快照不是 dict(首跑 / 拉取失败);
+      - no_summary:  上期无 ai_summary_v2(上次摘要失败)或为空列表;
+      - version:     上期 summary_prompt_version 与当前 PROMPT_VERSION 不同
+                     (prompt 升级后旧摘要不继承,防新旧风格混排);
+      - fingerprint: top-N (标题,URL) 指纹不一致(条目或顺序变了,重写才有意义);
+      - age:         快照年龄 now_ms - fetched_at_ms 不在
+                     [0, INHERIT_MAX_AGE_MINUTES] 内(缺 fetched_at_ms 视为超龄)。
+    fetch_data.main 与 replay_summary 共用本函数,判定只此一份。
+    """
+    if not isinstance(prev, dict):
+        return False, "no_prev"
+    prev_summary = prev.get("ai_summary_v2")
+    if not (isinstance(prev_summary, list) and prev_summary):
+        return False, "no_summary"
+    if prev.get("summary_prompt_version") != PROMPT_VERSION:
+        return False, "version"
+    if summary_fingerprint(source, items) != summary_fingerprint(source, prev.get("items") or []):
+        return False, "fingerprint"
+    age_minutes = (now_ms - (prev.get("fetched_at_ms") or 0)) / 60000.0
+    if not 0 <= age_minutes <= INHERIT_MAX_AGE_MINUTES:
+        return False, "age"
+    return True, ""
 
 
 def _parse_ref(obj, upper):

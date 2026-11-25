@@ -57,7 +57,7 @@ news-hub-data 分支/
 ├── producthunt/                         ← 需 PRODUCT_HUNT_KEY;token 失效时可能指向旧日期
 │   └── 2026-07-15/
 │       └── 08-00-data.json
-├── rundown-ai/                          ← The Rundown AI 文章列表(/articles 列表页,无 token)
+├── rundown-ai/                          ← The Rundown AI 文章列表(官方 RSS /feed 为主,/articles 卡片补封面与兜底;无 token)
 │   └── 2026-07-15/
 │       └── 08-00-data.json
 └── aihot-featured/                      ← AIHot 精选(第三方服务 aihot.news /api/v1/items?mode=selected&limit=20,公开 API,无 token)
@@ -220,11 +220,13 @@ print(hn['items'][0]['title'])
 |------|------|
 | `generatedAt` | 流水线生成时刻,Unix 毫秒时间戳 |
 | `dataFetchedAt` | 输入快照里最大的 `fetched_at_ms`(「数据截至」) |
-| `missingSources` | 本次生成时未能加载的源 key 数组(页脚标注用) |
+| `missingSources` | 本批没有落盘快照的源 key 数组(抓取失败,或本地 `out/` 里只剩上一次的旧快照——2026-11 起总览只认本批快照;页脚标注用) |
 | `digest` | 跨源「今日综述」(3-4 句简体中文,AI 生成;长度上限演变:初版 ≤120 字 → 2026-09-26 收紧 3-4 句/≤180 → 2026-10-01 放宽 ≤300 字符,现产出 262-295 字)。可能为空串(AI 未返回/旧数据无此字段),消费方空串不渲染 |
 | `items` | 今日热点 Top10,breaking 条目排最前。每项含 `source`/`title`/`url`/`metrics`(从快照回填的最终值) + `comment`(AI 短评;长度演变:初版一句话 ≤40 字 → 2026-10-29 放宽 80~160 字、2~4 句、首句给结论) + `breaking` + `breakingReason`(仅 breaking=true 有,同步放宽至 80~160 字) |
 
 **与单源 `ai_summary_v2` 的区别**:`ai_summary_v2` 是各源快照内的分源要点(8 个独立摘要);`latest_overview` 是跨 8 源的综合研判(1 个总榜),AI 会按跨源归一化热度档位排序、合并同事件、标 breaking。
+
+**候选时效**:每源只取发布在数据日期前 7 天内的前 8 条进候选池(2026-11 起在切片前过滤,过期条目不占名额;无发布日期的条目保留),所以 `items` 里不会出现发布超过 7 天的条目。
 
 **失败保留**:本次总览 AI 生成失败时,`latest_overview` 继承上一次的值(同 `latest` 指针的失败保留机制),避免一次失败导致 App 端总览空掉。字段完全缺失时,App 走「今日总览尚未生成」空态。
 
@@ -386,7 +388,7 @@ print(hn['items'][0]['title'])
 | `issueNo` | 期号,自纪元周 2026-09-21 起确定性推算(`(weekStart-纪元)/7+1`) |
 | `generatedAt` | 流水线生成时刻,Unix 毫秒时间戳 |
 | `digest` | 本周总综述(3-5 句简体中文,AI 生成;空串消费方不渲染) |
-| `sections` | 主题板块 3-6 个,每板块 `title`(≤12 字)+ `summary`(≤200 字短评,空串不渲染)+ `items`(3-6 条精选条目,全刊 URL 唯一) |
+| `sections` | 主题板块 3-6 个,每板块 `title`(≤12 字)+ `summary`(≤200 字短评;AI 超长时流水线按句界截断——在前 260 字内找最后一个句末标点、保整句,无句界才硬切并补省略号,2026-11 起;空串不渲染)+ `items`(3-6 条精选条目,全刊 URL 唯一) |
 | `items[].daysSeen` | 该条目本周在 overview Top10 的在榜天数(持续主线信号,≥2 优先入选) |
 | `items[].date` | 条目所在 overview 归档日(「哪天上的榜」) |
 
@@ -496,7 +498,8 @@ App「语音速报」的预生成神经语音:流水线(`scripts/tts_broadcast.p
 | `count` | `items` 数组长度 |
 | `items` | 该源的条目数组,结构因源而异(见下) |
 | `ai_summary_v2` | 本次数据的简体中文 AI 要点,JSON 数组(6-10 个对象,每个含 `title` 加粗导语 + `desc` 2-3 句正文 + `url` 对应原始条目链接)。`url` 由数据侧按 AI 返回的条目编号回填(AI 不输出 URL);编号无效时为空串,消费方应把空串条目按只读处理(App 端即不可点)。8 个稳定源都有(hackernews / github-trending / openai-anthropic-news / huggingface-papers / stormzhang-ai / producthunt / rundown-ai / aihot-featured);AI 调用失败时该字段缺省。**新快照只写 `ai_summary_v2`**;旧快照仅有 `ai_summary`(纯文本 `• **标题**：描述` 串),App 兼容回退 |
-| `summary_prompt_version` | 分源摘要 prompt 版本号(2026-10-01 起,additive)。流水线「摘要继承」的版本闸——仅当上一期快照该值与当前版本一致才沿用旧摘要,不一致则该源全量重写;消费方可忽略 |
+| `summary_prompt_version` | 分源摘要 prompt 版本号(2026-10-01 起,additive)。流水线「摘要继承」的版本闸——仅当上一期快照该值与当前版本一致、且该快照 `fetched_at_ms` 距本次运行不超过 2 小时(2026-11 起的年龄闸 `INHERIT_MAX_AGE_MINUTES`:指纹不含指标,跨批继承会带过期的 star/得分数字)才沿用旧摘要,否则该源全量重写;消费方可忽略 |
+| (源专属 meta) | 抓取器随 items 返回的 meta 被流水线拍扁进快照顶层,仅对应源有:stormzhang-ai 的 `pageDate`;openai-anthropic-news 的 `feedTitle` 与 `subsourceStatus`(2026-11 起,各子源 ok / error 原因);rundown-ai 的 `listSource`(2026-11 起,`rss` 主路径 / `dom-fallback` 兜底)。消费方可忽略 |
 
 部分源会有额外顶层字段(如 stormzhang-ai 带 `pageDate`)。
 
@@ -591,18 +594,34 @@ Product Hunt 当日(Product of the Day 语义)按 upvote 排序的热门产品,�
 
 ### rundown-ai(The Rundown AI 近况 newsletter)
 
-The Rundown AI(beehiiv 托管的头部英文 AI 日更 newsletter)文章列表,抓 2026-08 改版后的主列表页 `https://www.therundown.ai/articles`(首页只剩 5 张精选卡,不再抓首页)。解析双路径:主路径从页面 `<script>` 的 RSC flight payload 提取全量文章数组(约 48 篇,含 publishDate/副标题/作者/封面);兜底解析 DOM 卡片 `a[href^="/articles/"]`(仅首屏约 8 张,无副标题无日期,`publishedAt` 为空串)。每篇:主标题(主事件)+ PLUS 副标题(次要工具/技巧)+ 作者段(压缩为「首作者, +N」)+ 封面图。无 token、无 CF 挑战,robots.txt 对 `/articles` 无限制。快照带真实发布时间(`publishedAt`);旧 `/p/<slug>` 链接 301 跳转仍可打开,历史快照不受影响。
+The Rundown AI(beehiiv 托管的头部英文 AI 日更 newsletter)文章列表。**主路径抓官方 RSS `https://www.therundown.ai/feed`**(标准 RSS 2.0,一次约 50 条 / 5 周,每条带 `title` / `link` / `pubDate` / `description` 即 PLUS 副标题;无 token,robots.txt 未禁),按发布时间倒序截最新 20 条。`/articles` 列表页的 DOM 卡片只用来按 slug 补 `authors` / `coverUrl`(RSS 不带作者与封面;该页 2026-11 起是每页 8 张的分页列表,页面里已无内嵌文章数据),抓取失败仅告警。RSS 失败或解析出 0 条时,退回 `/articles` 首屏卡片当兜底列表(约 8 张、无日期),此时条数低于健康哨兵下限 15 会触发源健康告警;快照顶层 `listSource` 记录实际来源(`rss` / `dom-fallback`)。每篇:主标题(主事件)+ PLUS 副标题(次要工具/技巧)+ 作者段 + 封面图。旧 `/p/<slug>` 链接 301 跳转仍可打开,历史快照不受影响。
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `rank` | int | 排名(1 起,由首页卡片顺序决定) |
+| `rank` | int | 排名(1 起;RSS 路径按发布时间倒序,DOM 兜底按页面卡片顺序) |
 | `slug` | string | 文章 slug,用于拼 URL;同时作翻译状态 key |
 | `url` | string | 文章完整地址 `https://www.therundown.ai/articles/<slug>`(旧 `/p/` 链接 301 仍可打开) |
 | `title` | string | 主标题(当日主事件) |
-| `subtitle` | string | PLUS 副标题(次要工具/技巧);可能为空 |
-| `authors` | string | 作者段,如 `Zach Mink, +4`(+4 表示还有 4 位合著者);原样展示 |
-| `coverUrl` | string | 封面图 URL(beehiiv cdn-cgi 图,排除作者头像);无则为空 |
-| `publishedAt` | string | 发布时刻,北京时间 `yyyy-MM-dd HH:mm`(RSC 主路径取 publishDate;DOM 兜底路径为空串;旧快照无此字段,消费端按可选字段处理。流水线总览时效判断优先用真实 publishedAt,旧快照回退抓取日期并标「抓取日期」) |
+| `subtitle` | string | PLUS 副标题(次要工具/技巧;RSS 路径取 `description` 并剥掉 `PLUS:` 前缀);可能为空 |
+| `authors` | string | 作者段,如 `Zach Mink, +4`(+4 表示还有 4 位合著者);原样展示。RSS 路径只有出现在 `/articles` 首屏卡片的条目才有,其余为空串 |
+| `coverUrl` | string | 封面图 URL(beehiiv 图,排除作者头像);RSS 路径只有出现在 `/articles` 首屏卡片的条目才有,无则为空 |
+| `publishedAt` | string | 发布时刻,北京时间 `yyyy-MM-dd HH:mm`(RSS 路径每条都有,解析失败留空;DOM 兜底路径为空串;消费端按可选字段处理。流水线总览时效判断优先用真实 publishedAt,无日期的条目回退抓取日期并在输入里标「抓取日期」) |
+
+### openai-anthropic-news(OpenAI × Anthropic 官方动态)
+
+四个子源合并:OpenAI 官方 RSS(`openai.com/news/rss.xml`)+ Anthropic 新闻列表(`anthropic.com/news`)+ Claude Blog(`claude.com/blog`)+ Anthropic Engineering(`anthropic.com/engineering`)。只保留发布在最近 2 天(北京时间,`VENDOR_NEWS_MAX_AGE_DAYS`)的条目,合并去重后按发布时间倒序取最新 20 条;窗口内无新文时 `items` 为空数组(合法,该源在 `EMPTY_OK` 豁免内)。
+
+子源健康(2026-11 起):任一子源 HTTP 失败**或解析出 0 条**都按失败处理——告警并记入快照顶层 `subsourceStatus`(如 `{"OpenAI": "ok", "Claude Blog": "error: …"}`);四个子源全败、或有子源失败且窗口内无新条目时,整源按失败处理(`index.json` 的 latest 指针继承上一次,不落 0 条快照)。背景:站点 2026-10 改版后三个 Anthropic 子源的旧解析器返回 0 条且不报错,10-21 ~ 11-23 窗口内 244 条全是 OpenAI;现行解析器只认稳定属性与结构(`li[data-listing-row]`、含 `<time>` 的卡片容器),不依赖每次发版都变的哈希 class。
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `rank` | int | 排名(1 起,合并后按发布时间倒序) |
+| `title` | string | 标题(英文原文) |
+| `url` | string | 文章地址(OpenAI / anthropic.com / claude.com 官方页;全源唯一) |
+| `summary` | string | 英文摘要;列表页不提供摘要的条目(如 Engineering 列表行)为空串 |
+| `vendor` | string | `OpenAI` 或 `Anthropic` |
+| `category` | string | OpenAI 取 RSS `category`;Anthropic 新闻取站点分类(Announcements / Product / Policy …);Claude Blog 为文章话题标签(如 `Claude Platform`),无标签时为 `Claude`;Engineering 固定 `Engineering` |
+| `publishedAt` | string | 发布时间:OpenAI 为 ISO 带时区(如 `2026-07-18T04:47:25.000Z`),Anthropic 三家为纯日期(如 `2026-07-24`) |
 
 ### aihot-featured(AIHot 精选 TOP20,第三方源)
 

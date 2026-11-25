@@ -155,7 +155,8 @@ def patch_ai_summary_v2(file_path, ai_summary_v2):
     ai_summary_v2 为 None/空时跳过(保持无摘要时的结构兼容)。
     同时写入快照顶层 summary_prompt_version(= ai_summary.PROMPT_VERSION):摘要
     继承要求上一期快照记录的版本与当前相同,prompt 升级后旧摘要不再被继承
-    (防止新旧写作风格混排);该字段对 App 是纯增量,端侧可忽略。
+    (防止新旧写作风格混排);该字段对 App 是纯增量,端侧可忽略。继承的完整判定
+    (版本闸 / 指纹 / 快照年龄上限)单点在 ai_summary.summary_inheritable。
     """
     if not ai_summary_v2:
         return
@@ -597,6 +598,9 @@ def main():
 
     os.makedirs(args.out_dir, exist_ok=True)
     now = now_cst()
+    # 本批运行时刻(毫秒):同一批所有快照的 fetched_at_ms 都是它(write_snapshot 用同一个
+    # now),总览据此只认本批落盘的快照
+    run_ms = int(now.timestamp() * 1000)
 
     if args.only:
         wanted = [s.strip() for s in args.only.split(",") if s.strip()]
@@ -685,11 +689,13 @@ def main():
     # 内部自带 3 次重试且无共享可变状态,线程安全。并发度限 4 控制对 AI 服务的压力。
     #
     # 摘要继承(2026-09):该源 top-N (标题,URL) 指纹与上一期快照完全一致且上期带
-    # ai_summary_v2 时直接沿用,不重跑 AI —— 数据仓实测同日两批 6/8 源指纹一致
-    # (54%~84%),重跑只是换皮重写 + 白花调用费。上一期快照按 previous latest 指针
-    # 从数据仓拉取(懒加载,每源至多一次),任何失败都退回正常摘要。继承另要求上期
-    # 快照的 summary_prompt_version 与当前 ai_summary.PROMPT_VERSION 相同 —— prompt
-    # 升级后旧摘要不继承,一次性全量重写(首次上线版本闸的批次会多花 ≤8 次调用)。
+    # ai_summary_v2 时直接沿用,不重跑 AI —— 流水线失败后立刻重跑时 8 源指纹全同,
+    # 重跑只是白花调用费。2026-11 起加年龄闸:上一期快照须在 ai_summary.
+    # INHERIT_MAX_AGE_MINUTES(2h)内才可继承(指纹不含指标,跨批继承会带过期的
+    # star/得分数字,审计数字见该常量注释),排期间隔下一律重新摘要。上一期快照按
+    # previous latest 指针从数据仓拉取(懒加载,每源至多一次),任何失败都退回正常摘要。
+    # 判定单点在 ai_summary.summary_inheritable(版本闸 / 指纹 / 年龄),回放工具
+    # replay_summary 共用同一函数。
     if do_summary and pending_summary:
         prev_snapshots = {}  # name → 上一期快照 dict | None
 
@@ -704,14 +710,17 @@ def main():
         to_summarize = []
         for name, items, file_path in pending_summary:
             prev = _prev_snapshot_of(name)
-            prev_summary = prev.get("ai_summary_v2") if isinstance(prev, dict) else None
-            if (isinstance(prev_summary, list) and prev_summary
-                    and prev.get("summary_prompt_version") == ai_summary.PROMPT_VERSION
-                    and ai_summary.summary_fingerprint(name, items)
-                    == ai_summary.summary_fingerprint(name, prev.get("items") or [])):
-                patch_ai_summary_v2(file_path, prev_summary)
-                print(f"[AI]   {name:<20} 头部条目未变,继承上一期摘要(省一次 AI 调用)")
+            inheritable, blocked_by = ai_summary.summary_inheritable(prev, name, items, run_ms)
+            if inheritable:
+                patch_ai_summary_v2(file_path, prev["ai_summary_v2"])
+                print(f"[AI]   {name:<20} 上一期快照在继承时限内且头部条目未变,"
+                      f"继承摘要(省一次 AI 调用)")
             else:
+                # 只有「指纹没变、却被年龄闸拦下」才值得出声:指纹不符是每批常态,不刷屏
+                if blocked_by == "age" and isinstance(prev, dict):
+                    age_hours = (run_ms - (prev.get("fetched_at_ms") or 0)) / 3600000.0
+                    print(f"[AI]   {name:<20} 头部条目未变,但上一期快照已 {age_hours:.1f}h 前"
+                          f"(继承时限 {ai_summary.INHERIT_MAX_AGE_MINUTES // 60}h),重新摘要")
                 to_summarize.append((name, items, file_path))
 
         if to_summarize:
@@ -733,10 +742,13 @@ def main():
 
     # 今日总览:跨源综合分析(失败仅 warn,不阻断推送;失败时 write_index 继承 previous_overview)。
     # previous_overview 传入做增量批次:上一期 digest + Top10 注入 prompt,数据侧对
-    # 同事件条目软降位(见 overview_summary 模块头「增量批次」)
+    # 同事件条目软降位(见 overview_summary 模块头「增量批次」)。batch_ms = 本批运行
+    # 时刻:总览只认本批落盘的快照 —— out/ 目录跨次复用时,本批抓取失败的源不再被
+    # 上一次留下的旧快照顶上(见 overview_summary._load_snapshots)。
     overview = None
     if do_summary:
-        overview = overview_summary.generate_overview(args.out_dir, now, previous_overview)
+        overview = overview_summary.generate_overview(args.out_dir, now, previous_overview,
+                                                       batch_ms=run_ms)
     else:
         print("[OVERVIEW] --no-summary 模式,跳过总览生成", file=sys.stderr)
 

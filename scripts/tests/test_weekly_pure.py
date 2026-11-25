@@ -295,6 +295,49 @@ def test_validate_and_build_板块title超长或summary空被丢弃(tmp_path):
         wd._validate_and_build(ai, got, datetime(2026, 10, 19, 8, 0, tzinfo=BEIJING_TZ))
 
 
+# ===== _truncate_summary:板块短评超长按句界截断 =====
+
+def test_truncate_summary_未超长原样():
+    short = "短评。" * 20  # 80 字
+    assert wd._truncate_summary(short) is short
+    exact = "字" * wd.SUMMARY_MAX_CHARS  # 恰好等于上限:不截
+    assert wd._truncate_summary(exact) == exact
+
+
+def test_truncate_summary_超长按句界截断保整句():
+    # 4 句各 70 字(69 字 + 句号):前 3 句共 210 字已超上限 200
+    sentence = "甲" * 69 + "。"
+    got = wd._truncate_summary(sentence * 3 + "乙" * 69 + "。")
+    # 在前 上限+余量 字内找最后一个句末 → 保留 3 句整句,不把第 4 句切成半句
+    assert got == sentence * 3
+    assert wd.SUMMARY_MAX_CHARS < len(got) <= wd.SUMMARY_MAX_CHARS + wd.SUMMARY_TRIM_TOLERANCE
+    # 句末标点后的闭引号跟着保留,不留悬空的前引号
+    quoted = "「" + "丙" * 205 + "。」" + "丁" * 60 + "。"
+    assert wd._truncate_summary(quoted) == "「" + "丙" * 205 + "。」"
+
+
+def test_truncate_summary_无句界或句界太靠前_退回硬切补省略号():
+    # 无句末标点:硬切到上限,尾字符不是悬空标点 → 只补省略号
+    plain = "甲" * 150 + "，" + "乙" * 80
+    assert wd._truncate_summary(plain) == "甲" * 150 + "，" + "乙" * 49 + "…"
+    # 硬切恰好切在逗号上:去掉悬空逗号再补省略号
+    dangling = "甲" * 199 + "，" + "乙" * 40
+    assert wd._truncate_summary(dangling) == "甲" * 199 + "…"
+    # 第一句就超长(句界在 91 字处,截完不足上限一半):不只剩一句,退回硬切
+    topheavy = "甲" * 90 + "。" + "乙" * 200
+    assert wd._truncate_summary(topheavy) == "甲" * 90 + "。" + "乙" * 109 + "…"
+
+
+def test_validate_and_build_板块短评超长按句界截断_板块保留(tmp_path):
+    got = _full_week_input(tmp_path)
+    ai = _ai_ok(got["pool"])
+    sentence = "甲" * 69 + "。"
+    ai["sections"][1]["summary"] = sentence * 4  # 280 字
+    weekly = wd._validate_and_build(ai, got, datetime(2026, 10, 19, 8, 0, tzinfo=BEIJING_TZ))
+    assert len(weekly["sections"]) == 3  # 板块没被丢
+    assert weekly["sections"][1]["summary"] == sentence * 3
+
+
 def test_validate_and_build_总条目不足9失败(tmp_path):
     got = _full_week_input(tmp_path)
     ai = _ai_ok(got["pool"])

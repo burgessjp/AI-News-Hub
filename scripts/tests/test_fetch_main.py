@@ -12,8 +12,10 @@
 
 import json
 import sys
+from datetime import datetime
 
 import fetch_data as fd
+from common import BEIJING_TZ
 
 IDX = "https://example.test/index.json"
 HIST = "https://example.test/history.json"
@@ -190,14 +192,31 @@ def test_main_no_previous_index_失败源直接缺省(monkeypatch, tmp_path):
 
 # ===== 摘要继承:top-N 指纹与上一期快照完全一致时沿用 ai_summary_v2 =====
 #
-# 2026-09 数据仓实测:同日两批(08:00→18:00)top-N (标题,URL) 指纹完全一致的
-# 源占 6/8(命中率 54%~84%),重跑 AI 只会换皮重写 + 白花调用费。继承的任何
-# 环节失败(上一期快照拉不到 / 上期无摘要 / 指纹不符 / 上期 prompt 版本与当前
-# 不同,快照顶层 summary_prompt_version)都必须退回正常摘要。
+# 重跑 AI 只会换皮重写 + 白花调用费,指纹一致时沿用上一期摘要。继承的任何环节
+# 失败(上一期快照拉不到 / 上期无摘要 / 指纹不符 / 上期 prompt 版本与当前不同,
+# 快照顶层 summary_prompt_version / 上一期快照超过继承时限)都必须退回正常摘要。
+# 年龄闸(2026-11):指纹不含指标,跨批继承会带过期的得分/star 数字,所以上一期快照
+# 必须在 ai_summary.INHERIT_MAX_AGE_MINUTES 内才可继承 —— 只留「失败后立刻重跑」
+# 的省调用价值。判定矩阵本体在 test_ai_summary.test_summary_inheritable_*。
 
 _PREV_SUMMARY = [{"title": "旧标题", "desc": "旧描述", "url": "https://x.dev/1"}]
 _SAME_ITEMS = [{"id": 1, "title": "t", "url": "https://x.dev/1"}]
 _PREV_SNAP_URL = "https://example.test/hackernews/2026-08-28/22-00-data.json"
+# 上一期快照的落盘时刻:冻结时刻(2026-08-29 11:01)前 30 分钟,落在继承时限内
+_PREV_FETCHED_MS = int(datetime(2026, 8, 29, 10, 31, tzinfo=BEIJING_TZ).timestamp() * 1000)
+
+
+def _inherit_run(monkeypatch, tmp_path, requests_mock, prev_snap):
+    """上一期快照 = prev_snap、本次 hackernews 条目 = _SAME_ITEMS,跑 main 返回被调 AI 的源。"""
+    requests_mock.get(_PREV_SNAP_URL, json=prev_snap)
+    calls = _summary_stubs(monkeypatch)
+    sources = {"hackernews": lambda limit=20: (list(_SAME_ITEMS), {})}
+    rc = _run(monkeypatch, tmp_path, sources,
+              extra_args=_mock_previous(monkeypatch, requests_mock,
+                                        {"hackernews": "2026-08-28/22-00-data.json"}),
+              no_summary=False)
+    assert rc == 0
+    return calls
 
 
 def _summary_stubs(monkeypatch):
@@ -216,6 +235,7 @@ def _summary_stubs(monkeypatch):
 def test_main_摘要继承_指纹一致不调AI(monkeypatch, tmp_path, requests_mock):
     requests_mock.get(_PREV_SNAP_URL, json={"source": "hackernews",
                                             "items": list(_SAME_ITEMS),
+                                            "fetched_at_ms": _PREV_FETCHED_MS,
                                             "ai_summary_v2": _PREV_SUMMARY,
                                             "summary_prompt_version": fd.ai_summary.PROMPT_VERSION})
     calls = _summary_stubs(monkeypatch)
@@ -235,6 +255,7 @@ def test_main_摘要继承_指纹不符退回重新摘要(monkeypatch, tmp_path,
     changed = [{"id": 2, "title": "t2", "url": "https://x.dev/2"}]
     requests_mock.get(_PREV_SNAP_URL, json={"source": "hackernews",
                                             "items": changed,
+                                            "fetched_at_ms": _PREV_FETCHED_MS,
                                             "ai_summary_v2": _PREV_SUMMARY,
                                             "summary_prompt_version": fd.ai_summary.PROMPT_VERSION})
     calls = _summary_stubs(monkeypatch)
@@ -251,7 +272,8 @@ def test_main_摘要继承_指纹不符退回重新摘要(monkeypatch, tmp_path,
 def test_main_摘要继承_上期无摘要退回重新摘要(monkeypatch, tmp_path, requests_mock):
     # 上期快照无 ai_summary_v2(上次 AI 摘要失败):指纹一致也无从继承
     requests_mock.get(_PREV_SNAP_URL, json={"source": "hackernews",
-                                            "items": list(_SAME_ITEMS)})
+                                            "items": list(_SAME_ITEMS),
+                                            "fetched_at_ms": _PREV_FETCHED_MS})
     calls = _summary_stubs(monkeypatch)
     sources = {"hackernews": lambda limit=20: (list(_SAME_ITEMS), {})}
     rc = _run(monkeypatch, tmp_path, sources,
@@ -266,6 +288,7 @@ def test_main_摘要继承_上期prompt版本不符退回重新摘要(monkeypatc
     # 一致也不继承 —— 旧摘要按旧 prompt 写成,沿用会让新旧风格在同批快照间混排
     requests_mock.get(_PREV_SNAP_URL, json={"source": "hackernews",
                                             "items": list(_SAME_ITEMS),
+                                            "fetched_at_ms": _PREV_FETCHED_MS,
                                             "ai_summary_v2": _PREV_SUMMARY})  # 无版本字段
     calls = _summary_stubs(monkeypatch)
     sources = {"hackernews": lambda limit=20: (list(_SAME_ITEMS), {})}
@@ -277,6 +300,43 @@ def test_main_摘要继承_上期prompt版本不符退回重新摘要(monkeypatc
     snap = _read(tmp_path / "hackernews" / "2026-08-29" / "11-01-data.json")
     assert snap["ai_summary_v2"][0]["title"] == "新-hackernews"
     assert snap["summary_prompt_version"] == fd.ai_summary.PROMPT_VERSION  # 新摘要带当前版本
+
+
+def test_main_摘要继承_上一期快照超龄退回重新摘要(monkeypatch, tmp_path, requests_mock):
+    # 年龄闸:指纹与版本都对,但上一期快照已是 3h 前(> INHERIT_MAX_AGE_MINUTES)——
+    # 指纹不含指标,跨批沿用会把过期的得分/star 数字写进本批摘要,必须重新摘要
+    calls = _inherit_run(monkeypatch, tmp_path, requests_mock, {
+        "source": "hackernews", "items": list(_SAME_ITEMS),
+        "fetched_at_ms": _PREV_FETCHED_MS - 3 * 3600 * 1000,
+        "ai_summary_v2": _PREV_SUMMARY,
+        "summary_prompt_version": fd.ai_summary.PROMPT_VERSION,
+    })
+    assert calls == ["hackernews"]
+    snap = _read(tmp_path / "hackernews" / "2026-08-29" / "11-01-data.json")
+    assert snap["ai_summary_v2"][0]["title"] == "新-hackernews"
+
+
+def test_main_摘要继承_上一期快照恰好等于时限仍继承(monkeypatch, tmp_path, requests_mock):
+    # 边界含端点:年龄正好等于 INHERIT_MAX_AGE_MINUTES 仍放行(失败后隔 2h 重跑)
+    limit_ms = fd.ai_summary.INHERIT_MAX_AGE_MINUTES * 60 * 1000
+    frozen_ms = int(datetime(2026, 8, 29, 11, 1, tzinfo=BEIJING_TZ).timestamp() * 1000)
+    calls = _inherit_run(monkeypatch, tmp_path, requests_mock, {
+        "source": "hackernews", "items": list(_SAME_ITEMS),
+        "fetched_at_ms": frozen_ms - limit_ms,
+        "ai_summary_v2": _PREV_SUMMARY,
+        "summary_prompt_version": fd.ai_summary.PROMPT_VERSION,
+    })
+    assert calls == []  # 未调 AI
+
+
+def test_main_摘要继承_上一期快照缺fetched_at_ms按超龄退回(monkeypatch, tmp_path, requests_mock):
+    # 旧快照可能没有 fetched_at_ms:无从判断年龄,按超龄处理(宁可贵一次调用)
+    calls = _inherit_run(monkeypatch, tmp_path, requests_mock, {
+        "source": "hackernews", "items": list(_SAME_ITEMS),
+        "ai_summary_v2": _PREV_SUMMARY,
+        "summary_prompt_version": fd.ai_summary.PROMPT_VERSION,
+    })
+    assert calls == ["hackernews"]
 
 
 def test_main_摘要继承_上一期快照拉取失败退回(monkeypatch, tmp_path, requests_mock):
@@ -325,3 +385,60 @@ def test_main_manifest无AI调用不写用量字段(monkeypatch, tmp_path):
     rc = _run(monkeypatch, tmp_path, ALL_OK_SOURCES, extra_args=("--no-previous-index",))
     assert rc == 0
     assert "ai_usage" not in _read(tmp_path / "manifest.json")
+
+
+# ===== 总览只认本批快照:out/ 残留旧快照 + 该源本批失败 =====
+#
+# 本地 out/ 目录会被多次运行复用。旧实现按文件名取「每源最新一笔」不校验是否本批,
+# 某源这一批抓取失败时,上一次(可能几天前)的快照会被当成「本批最新」顶上:
+# 过期条目混进当天 Top10,missingSources 却报空(2026-10-24~11-23 审计 6 批 27 条)。
+
+# 一份各源适配层都能读的条目(7 个源共用同一 URL,去重后只剩 AI 点名的那一条)
+_FRESH_ITEM = {
+    "id": 1, "title": "Fresh item", "target_url": "https://x.dev/fresh",
+    "score": 50, "descendants": 5,
+    "time": int(datetime(2026, 8, 29, 7, 0, tzinfo=BEIJING_TZ).timestamp()),
+    "owner": "o", "name": "r", "url": "https://x.dev/fresh", "starsToday": 50,
+    "totalStars": 500, "language": "Python", "description": "d",
+    "upvotes": 50, "published": "Aug 29, 2026", "summary": "sum",
+    "permalink": "https://x.dev/fresh", "votesCount": 50, "commentsCount": 5,
+    "createdAt": "2026-08-29T02:00:00Z", "dailyRank": 1, "tagline": "t",
+    "vendor": "OpenAI", "publishedAt": "2026-08-29T02:00:00Z", "subtitle": "sub",
+}
+
+
+def test_main_out残留旧快照_总览只认本批_失败源如实进missingSources(
+        monkeypatch, tmp_path, capsys):
+    old_dir = tmp_path / "hackernews" / "2026-08-28"
+    old_dir.mkdir(parents=True)
+    (old_dir / "08-00-data.json").write_text(json.dumps({
+        "source": "hackernews", "fetched_at_ms": _PREV_FETCHED_MS, "count": 1,
+        "items": [{"id": 9, "title": "OLD ITEM", "target_url": "https://x.dev/old",
+                   "score": 99999, "descendants": 1, "time": 1787900000}]}), encoding="utf-8")
+
+    _summary_stubs(monkeypatch)  # 分源摘要打桩
+    captured = []
+    monkeypatch.setattr(fd.overview_summary, "config_ready", lambda: True)
+    for key in (fd.ai_summary.ENV_BASE_URL, fd.ai_summary.ENV_MODEL, fd.ai_summary.ENV_API_KEY):
+        monkeypatch.setenv(key, "x")
+
+    def fake_llm(system_prompt, user_prompt, base_url, model, api_key, *,
+                 timeout, temperature, expect):
+        captured.append(user_prompt)
+        return {"digest": "综述",
+                "items": [{"ref": "github-trending:0", "analysis": "本批评点"}]}
+
+    monkeypatch.setattr(fd.overview_summary.ai_client, "call_llm", fake_llm)
+
+    sources = {name: (lambda limit=20: ([dict(_FRESH_ITEM)], {})) for name in fd.SOURCES}
+    sources["hackernews"] = _fail_fetcher()  # 本批失败:目录里只剩上一次的旧快照
+    rc = _run(monkeypatch, tmp_path, sources,
+              extra_args=("--no-previous-index",), no_summary=False)
+
+    assert rc == 0
+    assert len(captured) == 1 and "OLD ITEM" not in captured[0]  # 旧条目没进 prompt
+    overview = _read(tmp_path / "index.json")["latest_overview"]
+    assert overview["missingSources"] == ["hackernews"]  # 如实报告,页脚「缺 X」靠它
+    assert [e["title"] for e in overview["items"]] == ["o/r"]
+    assert overview["items"][0]["comment"] == "本批评点"
+    assert "hackernews 最新快照不属于本批(2026-08-28/08-00)" in capsys.readouterr().err

@@ -14,6 +14,7 @@ _parse_result 的「去重后不足 10 条按热度回填」契约——常规�
 
 from collections import Counter
 from datetime import datetime
+import json
 
 import pytest
 
@@ -270,16 +271,140 @@ def test_解析端到端_备用池全过期时不硬凑保持原数():
 
 
 def test_解析端到端_breaking时效窗外强制降级():
-    # AI 标了 breaking 但条目日期不在窗口(数据日期/前一天)→ 强制降级
+    # AI 标了 breaking 但条目日期不在窗口(数据日期/前一天)→ 强制降级。
+    # 条目本身在 7 天时效闸内(3 天前),所以仍在候选池里;过期条目见下一个用例
+    three_days_ago = int(datetime(2026, 8, 26, 12, 0, tzinfo=BEIJING_TZ).timestamp())
     snapshots = {
         "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
-            _hn("Big old launch", "https://e.dev/old", ts=STALE_S),
+            _hn("Big recent launch", "https://e.dev/recent", ts=three_days_ago),
         ]},
     }
     ai_data = {"digest": "", "items": [_ref("hackernews:0", breaking=True)]}
     result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
     assert len(result) == 1 and result[0]["breaking"] is False
     assert result[0]["breakingReason"] == ""
+
+
+def test_解析端到端_过期条目不进候选_AI点名也丢弃():
+    # 发布超 7 天的条目在切片前已被滤出候选池(不进 prompt);AI 若仍点名该序号,
+    # 解析侧按「候选里没有这个下标」丢弃,而不是把过期条目放回 Top10
+    snapshots = {
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+            _hn("Big old launch", "https://e.dev/old", ts=STALE_S),
+        ]},
+    }
+    ai_data = {"digest": "", "items": [_ref("hackernews:0", breaking=True)]}
+    assert ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY) == []
+    # 不传 data_today(旧调用方口径):不过滤,行为同 2026-11 之前(保留条目、降级 breaking)
+    legacy = ov._parse_result(ai_data, snapshots, BREAKING_DATES)
+    assert len(legacy) == 1 and legacy[0]["breaking"] is False
+
+
+# ===== 时效闸前移:过期条目在切片前滤出候选池(2026-11) =====
+#
+# 此前 7 天闸只管回填,AI 自选条目没有数据侧闸 —— 2026-10-24~11-23 一个月里 34 条
+# 发布超 7 天的 Top10 条目(全是 HF Papers:老论文持续受关注,列表前 10 里常只有
+# 1 篇是 7 天内发布的),全凭模型自觉遵守 prompt 的时效规则。
+
+def _paper(title, url, upvotes, published):
+    return {"title": title, "url": url, "upvotes": upvotes, "summary": "s",
+            "published": published}
+
+
+def test_extract_items_过期条目在切片前过滤_名额让给后面更新的():
+    # 12 篇里前 10 篇是老论文,只有末尾 2 篇是 7 天内发布:前 8 条的名额不该被占满
+    items = [_paper(f"Old paper {i}", f"https://hf.dev/old{i}", 100 - i, "Aug 10, 2026")
+             for i in range(10)]
+    items += [_paper("New paper A", "https://hf.dev/new-a", 30, "Aug 28, 2026"),
+              _paper("New paper B", "https://hf.dev/new-b", 20, "Aug 23, 2026")]
+    snap = {"fetched_at_ms": FETCHED_MS, "items": items}
+    got = ov._extract_items("huggingface-papers", snap, data_today=DAY)
+    assert [(g[0], g[1]) for g in got] == [(10, "New paper A"), (11, "New paper B")]
+    # 归一化按入选条目重算:入选里 upvotes 最高的 A 为 100%
+    assert [g[6] for g in got] == [100, 66]
+
+
+def test_extract_items_时效闸含边界_无日期条目保留():
+    snap = {"fetched_at_ms": FETCHED_MS, "items": [
+        _paper("Boundary paper", "https://hf.dev/b", 50, "Aug 22, 2026"),  # 恰好第 7 天:保留
+        _paper("Over boundary", "https://hf.dev/o", 50, "Aug 21, 2026"),    # 第 8 天:滤掉
+    ]}
+    got = ov._extract_items("huggingface-papers", snap, data_today=DAY)
+    assert [g[1] for g in got] == ["Boundary paper"]
+    # 无日期条目(判断不了)保留:GitHub trending 用抓取日兜底、厂商新闻缺 publishedAt
+    # 时 date_key 为空,都不该被时效闸误杀
+    gh = {"fetched_at_ms": FETCHED_MS, "items": [_gh("repo", "https://gh.dev/1")]}
+    assert len(ov._extract_items("github-trending", gh, data_today=DAY)) == 1
+    oa = {"fetched_at_ms": FETCHED_MS, "items": [
+        {"title": "No date", "url": "https://oa.dev/1", "vendor": "OpenAI", "publishedAt": ""}]}
+    assert len(ov._extract_items("openai-anthropic-news", oa, data_today=DAY)) == 1
+
+
+def test_extract_items_不传data_today不过滤():
+    # 单测 / 旧调用方不传数据日期:行为同 2026-11 之前,过期条目照常入选
+    snap = {"fetched_at_ms": FETCHED_MS, "items": [
+        _paper("Old paper", "https://hf.dev/old", 90, "Aug 10, 2026")]}
+    assert len(ov._extract_items("huggingface-papers", snap)) == 1
+
+
+def test_count_stale_只统计过期条目():
+    snap = {"fetched_at_ms": FETCHED_MS, "items": [
+        _paper("Old", "https://hf.dev/old", 90, "Aug 10, 2026"),
+        _paper("New", "https://hf.dev/new", 90, "Aug 28, 2026"),
+        "not-a-dict",
+    ]}
+    assert ov._count_stale("huggingface-papers", snap, DAY) == 1
+    assert ov._count_stale("huggingface-papers", snap, "") == 0  # 无数据日期不过滤
+
+
+def test_总览输入段_过期条目不进prompt_序号保留原始下标():
+    items = [_paper("Old paper", "https://hf.dev/old", 90, "Aug 10, 2026"),
+             _paper("New paper", "https://hf.dev/new", 30, "Aug 28, 2026")]
+    text = ov._build_section("huggingface-papers",
+                             {"fetched_at_ms": FETCHED_MS, "items": items}, DAY)
+    assert "Old paper" not in text
+    # 序号仍是快照里的原始下标(1),解析侧按同一口径取条目
+    assert "[1] New paper" in text
+
+
+# ===== ref 按原始下标回填:候选列表里前面的条目被跳过时不得错位 =====
+
+def test_解析端到端_跳过的条目不挤占ref序号():
+    """ref 序号 = 快照原始下标。下标 0 是空标题条目(被跳过)时,旧实现按「候选列表
+    位置」取条目,hackernews:1 会错位到下标 2 的条目上 —— 点评写到隔壁条目,且
+    没有 titleEcho 时根本发现不了。时效过滤让「前面有条目被跳过」成为常态。"""
+    snapshots = {
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+            _hn("", "https://e.dev/blank"),                          # 下标 0:空标题,跳过
+            _hn("Real target story", "https://e.dev/real", 500),    # 下标 1
+            _hn("Neighbour story", "https://e.dev/neighbour", 100),  # 下标 2
+        ]},
+    }
+    ai_data = {"digest": "", "items": [_ref("hackernews:1", analysis="给目标的点评")]}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+    target = [e for e in result if e["url"] == "https://e.dev/real"]
+    assert [e["title"] for e in target] == ["Real target story"]
+    assert target[0]["comment"] == "给目标的点评"  # 点评落在目标条目上
+    # 其余条目都是回填来的(无点评):邻居条目没有拿到本该属于目标的点评
+    assert all(e["comment"] == "" for e in result if e["url"] != "https://e.dev/real")
+
+
+def test_breaking_佐证条目前面有跳过项仍能核验通过():
+    # producthunt 下标 0 是空名条目(跳过):旧实现按位置核验会把 ph:2 判成越界,
+    # 佐证被吞掉 → 本来满足双源条件的 breaking 被误降级
+    snapshots = {
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+            _hn("Launch day", "https://e.dev/launch", 900)]},
+        "producthunt": {"fetched_at_ms": FETCHED_MS, "items": [
+            _ph("", "https://ph.dev/blank"),
+            _ph("Other product", "https://ph.dev/other"),
+            _ph("Launch tool", "https://ph.dev/tool", 400),
+        ]},
+    }
+    ai_data = {"digest": "", "items": [
+        _ref("hackernews:0", breaking=True, support_refs=["producthunt:2"])]}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+    assert result[0]["title"] == "Launch day" and result[0]["breaking"] is True
 
 
 def test_解析端到端_同URL双条目仅留一条():
@@ -652,3 +777,141 @@ def test_extract_items_每源字段提取钉死(src):
     # 单条目归一化:指标源 pct=100(指标非零),无指标源单条线性给 70
     expected_pct = 100 if src in ov.METRIC_SOURCES else 70
     assert pct == expected_pct
+
+
+# ===== _build_section:rundown-ai 的「(抓取日期)」标注 =====
+
+def test_总览输入段_rundown同日发布不标抓取日期_无日期的才标():
+    """「(抓取日期)」标注只给没有 publishedAt 的条目(DOM 兜底快照)。
+
+    标注等于告诉模型「这条的日期不可信」:RSS 主路径每条带真实发布时间,恰与抓取日
+    同一天也不能标,否则当天发布的刊会被当成旧闻压低。"""
+    from common import beijing_date_key_of_ms
+
+    fetched_ms = 1_800_000_000_000
+    data_today = beijing_date_key_of_ms(fetched_ms)
+    snap = {"fetched_at_ms": fetched_ms, "items": [
+        {"title": "同日发布", "url": "https://x.dev/a", "subtitle": "s",
+         "publishedAt": f"{data_today} 19:00"},
+        {"title": "无日期(DOM 兜底)", "url": "https://x.dev/b"},
+    ]}
+    text = ov._build_section("rundown-ai", snap, data_today)
+    same_day, no_date = text.splitlines()[-2:]
+    assert same_day.endswith(f"| {data_today[5:]}"), same_day  # 真实发布日,不带标注
+    assert no_date.endswith(f"| {data_today[5:]}(抓取日期)"), no_date
+
+
+# ===== 快照读取与入口:_load_snapshots / generate_overview(tmp_path 合成 out 目录,AI 打桩) =====
+#
+# 本地 out/ 目录会被多次运行复用:某源这一批抓取失败时,目录里还留着上一次的旧快照。
+# 旧实现按文件名取「每源最新一笔」、不校验是否本批,过期条目混进当天 Top10 而
+# missingSources 报空(2026-10-24~11-23 审计:6 个本地批、27 个 Top10 条目)。
+
+BATCH_MS = FETCHED_MS
+OLD_MS = int(datetime(2026, 8, 20, 8, 0, tzinfo=BEIJING_TZ).timestamp()) * 1000
+NOW = datetime(2026, 8, 29, 11, 1, tzinfo=BEIJING_TZ)
+_FOUR_SOURCES = (
+    ("github-trending", lambda: _gh("repo", "https://gh.dev/1")),
+    ("producthunt", lambda: _ph("Launch tool", "https://ph.dev/tool")),
+    ("aihot-featured", lambda: _ai("精选条目", "https://aihot.news/1")),
+    ("stormzhang-ai", lambda: {"summary": "中文条目", "url": "https://s.dev/1", "source": "X",
+                               "english": "e", "time": "2026-08-29 10:00"}),
+)
+_MISSING_FOUR = ["hackernews", "openai-anthropic-news", "huggingface-papers", "rundown-ai"]
+
+
+def _write_snap(root, source, date, time_str, payload):
+    d = root / source / date
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{time_str}-data.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _write_old_hn(root):
+    """上一次运行留下的 hackernews 旧快照(热度最高,被读进来必进 Top10)。"""
+    _write_snap(root, "hackernews", "2026-08-20", "08-00",
+                {"fetched_at_ms": OLD_MS,
+                 "items": [_hn("OLD ITEM", "https://e.dev/old", 99999)]})
+
+
+def _stub_overview_ai(monkeypatch, captured):
+    """打开总览阶段:config 放行 + call_llm 记录 prompt 并返回固定点名。"""
+    monkeypatch.setattr(ov, "config_ready", lambda: True)
+    for key in (ov.ENV_BASE_URL, ov.ENV_MODEL, ov.ENV_API_KEY):
+        monkeypatch.setenv(key, "x")
+
+    def fake_llm(system_prompt, user_prompt, base_url, model, api_key, *,
+                 timeout, temperature, expect):
+        captured.append(user_prompt)
+        return {"digest": "综述",
+                "items": [{"ref": "github-trending:0", "analysis": "本批评点"}]}
+
+    monkeypatch.setattr(ov.ai_client, "call_llm", fake_llm)
+
+
+def test_load_snapshots_传batch_ms只认本批快照_不传则取每源最新(tmp_path, capsys):
+    _write_old_hn(tmp_path)
+    _write_snap(tmp_path, "github-trending", "2026-08-29", "11-01",
+                {"fetched_at_ms": BATCH_MS, "items": [_gh("repo", "https://gh.dev/1")]})
+
+    got = ov._load_snapshots(str(tmp_path), batch_ms=BATCH_MS)
+    assert set(got) == {"github-trending"}  # 旧快照按缺失处理,并说明是哪一笔
+    assert "hackernews 最新快照不属于本批(2026-08-20/08-00)" in capsys.readouterr().err
+    # 旧口径(回放工具物化历史槽位):不传 batch_ms 照取每源最新一笔
+    assert set(ov._load_snapshots(str(tmp_path))) == {"hackernews", "github-trending"}
+
+
+def test_load_snapshots_最新一笔损坏或非对象时该源跳过(tmp_path):
+    d = tmp_path / "hackernews" / "2026-08-29"
+    d.mkdir(parents=True)
+    (d / "10-00-data.json").write_text(
+        json.dumps({"fetched_at_ms": BATCH_MS, "items": [_hn("ok", "https://e.dev/ok")]}),
+        encoding="utf-8")
+    (d / "11-01-data.json").write_text("{not json", encoding="utf-8")
+    # 最新一笔损坏不回退到更早一笔:当次没写成就当缺失,不拿旧数据顶
+    assert ov._load_snapshots(str(tmp_path)) == {}
+    (d / "11-01-data.json").write_text(json.dumps([1, 2]), encoding="utf-8")
+    assert ov._load_snapshots(str(tmp_path)) == {}  # 非对象同样跳过
+
+
+def test_generate_overview_本批之外的旧快照不进总览_失败源如实进missingSources(
+        tmp_path, monkeypatch):
+    captured = []
+    _stub_overview_ai(monkeypatch, captured)
+    for i, (src, make_item) in enumerate(_FOUR_SOURCES):
+        _write_snap(tmp_path, src, "2026-08-29", "11-01",
+                    {"fetched_at_ms": BATCH_MS, "items": [make_item()]})
+    _write_old_hn(tmp_path)  # hackernews 本批失败,目录里只剩上一次的旧快照
+
+    overview = ov.generate_overview(str(tmp_path), NOW, batch_ms=BATCH_MS)
+
+    assert overview is not None
+    assert overview["missingSources"] == _MISSING_FOUR
+    assert "OLD ITEM" not in captured[0]  # 没进 prompt
+    assert all(e["title"] != "OLD ITEM" for e in overview["items"])
+    assert overview["dataFetchedAt"] == BATCH_MS
+
+
+def test_generate_overview_不传batch_ms沿用每源最新口径(tmp_path, monkeypatch):
+    # 回放工具物化历史槽位:各源快照时刻可以不同、也不按 fetched_at_ms 校验
+    captured = []
+    _stub_overview_ai(monkeypatch, captured)
+    for i, (src, make_item) in enumerate(_FOUR_SOURCES):
+        _write_snap(tmp_path, src, "2026-08-29", "11-01",
+                    {"fetched_at_ms": OLD_MS + i, "items": [make_item()]})
+    overview = ov.generate_overview(str(tmp_path), NOW)
+    assert overview is not None
+    assert overview["missingSources"] == _MISSING_FOUR
+    assert overview["dataFetchedAt"] == OLD_MS + len(_FOUR_SOURCES) - 1
+
+
+def test_generate_overview_本批可用源不足时不调AI(tmp_path, monkeypatch):
+    captured = []
+    _stub_overview_ai(monkeypatch, captured)
+    _write_snap(tmp_path, "github-trending", "2026-08-29", "11-01",
+                {"fetched_at_ms": BATCH_MS, "items": [_gh("repo", "https://gh.dev/1")]})
+    for src, make_item in _FOUR_SOURCES[1:]:  # 其余三源只有上一次的旧快照
+        _write_snap(tmp_path, src, "2026-08-20", "08-00",
+                    {"fetched_at_ms": OLD_MS, "items": [make_item()]})
+    # 本批只剩 1 个源(< MIN_SOURCES):不生成、不调 AI,交给 index 继承上一次总览
+    assert ov.generate_overview(str(tmp_path), NOW, batch_ms=BATCH_MS) is None
+    assert captured == []
