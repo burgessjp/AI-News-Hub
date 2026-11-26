@@ -318,3 +318,138 @@ def test_共享规则段在八份_prompt_中各恰出现一次():
         assert text.count(asm._ANTI_HALLUCINATION_RULE) == 1, src
         assert text.count(asm._ECHO_REF_RULE) == 1, src
         assert "只输出一个 JSON 数组，6 到 10 个对象" in text, src
+
+
+# ===== prompt v3(2026-11):防旁白 + 聚合源照抄闸 + rundown 输入行带发布日期 =====
+#
+# 2026-10-24~11-23 数据仓审计:stormzhang-ai 83%、aihot-featured 82% 的卡片与输入摘要近乎
+# 相同;读者可见文本里 54 条「输入未披露…」旁白;rundown 79/383 条「值得关注」。
+
+import pytest  # noqa: E402,F811  (上方已 import,此处只为让这一节读起来自洽)
+
+
+def test_防旁白_按小句剥掉谈论素材的话():
+    # 10-24 之后的快照实测 94 句旁白,约三分之一混在有用的句子里:整句丢会把
+    # 「标题显示 Gemini 推出了 Decisions API」这个事实一起丢掉
+    cases = [
+        ("输入未提供更多细节，社区讨论热度集中在模型能力与使用体验上。",
+         "社区讨论热度集中在模型能力与使用体验上。"),
+        ("该条目得分 862、评论 560，是当日讨论量最大的条目之一，但输入未披露具体攻击面、受影响机型或系统版本。",
+         "该条目得分 862、评论 560，是当日讨论量最大的条目之一。"),
+        ("标题显示 Gemini 推出了 Decisions API，但原文未提供具体功能、应用场景或开放范围等细节。",
+         "标题显示 Gemini 推出了 Decisions API。"),
+        ("GPT-6.1 Terra 亮相，但原始信息未披露其功能、性能或发布细节。", "GPT-6.1 Terra 亮相。"),
+        ("该版本的具体变更内容输入未提及，但 1.0 里程碑引发社区关注。", "1.0 里程碑引发社区关注。"),
+        ("多期讨论 Gemini 4 Carbon 迟迟未推出，标题未给出具体解释，反映外界对其研发进度的关注；TLDR AI 本期也涵盖 GPT-6.2（来源：TLDR AI）",
+         "多期讨论 Gemini 4 Carbon 迟迟未推出，反映外界对其研发进度的关注；TLDR AI 本期也涵盖 GPT-6.2（来源：TLDR AI）"),
+        # 括号里的旁白只去括号,后半句留着
+        ("模型支持 100 万上下文（输入未披露价格），定位企业市场。", "模型支持 100 万上下文，定位企业市场。"),
+        # 信源标注原本就没有句末标点,不能被补上一个句号(端侧格式约定是「（来源：X）」收尾)
+        ("Freebuff 宣称提供完全免费的编程智能体；原始条目未披露模型、功能范围或限制。（来源：Product Hunt）",
+         "Freebuff 宣称提供完全免费的编程智能体。（来源：Product Hunt）"),
+    ]
+    for desc, expected in cases:
+        assert asm.strip_meta_sentences(desc) == expected, desc
+
+
+def test_防旁白_说事情本身的否定不受影响():
+    # 素材指称 + 否定必须成对出现:只认否定词会把「估值尚未披露」这种说事情本身的话砍掉;
+    # 「语音输入但没有中文界面」里的「输入」不是主语
+    for desc in ("Anthropic 已为首次公开募股定价，上市进程进入关键阶段，但具体定价、募资规模和估值尚未披露。",
+                 "工具支持语音输入但没有中文界面，适合英文用户。",
+                 "模型支持 100 万上下文，定位企业市场。"):
+        assert asm.strip_meta_sentences(desc) == desc, desc
+
+
+def test_防旁白_全部剥空返回空串():
+    assert asm.strip_meta_sentences("输入未披露泄露途径或涉事方回应。") == ""
+
+
+def test_clean_旁白剥空的条目丢弃_剥过的条目保留():
+    sliced = [_hn("Chrome drops MV2 extensions", "https://x.dev/mv2")]
+    parsed = [
+        {"title": "只有旁白", "desc": "输入未提供更多细节。", "ref": 0},
+        {"title": "有内容的卡", "desc": "Chrome 下架 MV2 扩展，广告拦截生态受冲击。输入未披露具体范围。",
+         "ref": 0, "titleEcho": "Chrome dro"},
+    ]
+    stats = {}
+    cleaned, present, dropped = asm._clean_entries(parsed, "hackernews", sliced, stats=stats)
+    assert [c["title"] for c in cleaned] == ["有内容的卡"]
+    assert cleaned[0]["desc"] == "Chrome 下架 MV2 扩展，广告拦截生态受冲击。"
+    assert stats == {"meta_stripped": 2, "copy_dropped": 0}
+
+
+_SZ_SUMMARY = ("Cerebras 宣布部署万亿参数级 AI 模型，展示其晶圆级计算系统承载超大规模模型推理的能力。")
+
+
+def _sz(summary=_SZ_SUMMARY):
+    return [{"summary": summary, "url": "https://x.dev/s", "source": "Hacker News",
+             "english": "e", "time": "2026-11-25 10:00"}]
+
+
+def test_clean_聚合源照抄闸_整段照搬加一句评语也丢弃():
+    # 输入短、评语长时整体相似度被稀释到 0.7~0.8,只看整体相似度会漏掉;照搬程度取
+    # 「整体相似度」与「输入被原样搬进 desc 的比例」的大者
+    copied = _SZ_SUMMARY + "该消息凸显晶圆级方案在大模型推理场景的进展。（来源：Hacker News）"
+    assert asm._copy_similarity(copied, _SZ_SUMMARY) == 1.0
+    assert asm._is_copied("stormzhang-ai", copied, {"summary": _SZ_SUMMARY})
+    # 压缩成一句 / 换个说法组织过的:照搬程度在门槛下,保留
+    compressed = "Cerebras 宣布部署万亿参数级模型，由其晶圆级系统承载推理。（来源：Hacker News）"
+    assert not asm._is_copied("stormzhang-ai", compressed, {"summary": _SZ_SUMMARY})
+    stats = {}
+    cleaned, _, dropped = asm._clean_entries(
+        [{"title": "照搬", "desc": copied, "ref": 0, "titleEcho": "Cerebras 宣"},
+         {"title": "压缩", "desc": compressed, "ref": 0, "titleEcho": "Cerebras 宣"}],
+        "stormzhang-ai", _sz(), stats=stats)
+    assert [c["title"] for c in cleaned] == ["压缩"] and dropped == 0
+    assert stats["copy_dropped"] == 1 and cleaned[0]["url"] == "https://x.dev/s"
+
+
+def test_clean_照抄闸只对聚合源生效_无摘要不比较():
+    # 其它源的 desc 本来就是模型自己写的(输入是标题 + 指标),不设照抄闸;
+    # 输入没有 summary 字段时无从比较
+    verbatim = [{"title": "t", "desc": _SZ_SUMMARY, "ref": 0, "titleEcho": "Cerebras 宣"}]
+    assert len(asm._clean_entries(verbatim, "hackernews", _sz())[0]) == 1
+    assert not asm._is_copied("aihot-featured", _SZ_SUMMARY, {"summary": ""})
+    assert asm.COPY_CHECK_SOURCES == ("stormzhang-ai", "aihot-featured")
+
+
+def test_builder_rundown_每行带发布日期_不再带副标题():
+    # 2026-11-25 实测:RSS 的副标题是另一条内容的预告,带上它 10/10 的摘要以
+    # 「PLUS 副标题提到…」收尾;被摘要的 10 期里 7 期不是近一天的,没有日期分不刷新旧
+    text, anchors = asm.USER_PROMPT_BUILDERS["rundown-ai"]([
+        {"title": "OpenAI releases GPT-7", "url": "https://x.dev/r1", "subtitle": "PLUS: 另一条预告",
+         "publishedAt": "2026-11-25 08:05"},
+        {"title": "Older issue", "url": "https://x.dev/r2", "publishedAt": "2026-11-19 13:00"},
+        {"title": "No date (DOM fallback)", "url": "https://x.dev/r3", "subtitle": "sub"},
+    ])
+    lines = text.splitlines()
+    assert lines[0].endswith("方括号内是这一期的发布日期）：")
+    assert lines[1:] == ["[0] [11-25] OpenAI releases GPT-7",
+                         "[1] [11-19] Older issue",
+                         "[2] No date (DOM fallback)"]
+    assert "PLUS" not in text and "另一条预告" not in text
+    # 日期是 prefix 的一部分:模型把「[11-25] 」连带抄进 titleEcho 也能过核验
+    assert anchors[0] == ("[11-25] ", "OpenAI releases GPT-7", "")
+    cleaned, present, dropped = asm._clean_entries(
+        [{"title": "t", "desc": "d", "ref": 0, "titleEcho": "[11-25] OpenAI re"}],
+        "rundown-ai", [{"title": "OpenAI releases GPT-7", "url": "https://x.dev/r1",
+                        "publishedAt": "2026-11-25 08:05"}])
+    assert len(cleaned) == 1 and dropped == 0
+
+
+def test_prompt_v3_口径落到位():
+    assert asm.PROMPT_VERSION == 3
+    # 防旁白规则进共享段(八份 prompt 都带)
+    for text in asm.SYSTEM_PROMPTS.values():
+        assert "不要写「输入未提及」「标题里没有」" in text
+    # 聚合源:要输入之外的组织,不再说「重新归纳」;rundown 不再要求「为什么值得关注」、
+    # 不再提 PLUS 副标题,并要求按发布日期分新旧
+    for src in ("stormzhang-ai", "aihot-featured"):
+        text = asm.SYSTEM_PROMPTS[src]
+        assert "输入摘要之外的组织" in text and "原样搬" in text
+        assert "重新归纳" not in text
+    rundown = asm.SYSTEM_PROMPTS["rundown-ai"]
+    for gone in ("PLUS", "为什么值得关注", "副标题"):
+        assert gone not in rundown, gone
+    assert "发布日期" in rundown and "旧刊" in rundown

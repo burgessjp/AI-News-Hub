@@ -514,6 +514,189 @@ def test_breaking_reason含内部黑话整条降级():
         assert result[0]["breaking"] is False, reason
 
 
+# ===== breaking 传言闸:reason / analysis / 标题露出未确证措辞即降级 =====
+#
+# 2026-11-13「黄仁勋辞职」传言两批被标突发:理由自己写着「离任传闻…均无可核实细节」,
+# 佐证的「第二源」是聚合源转述同一帖子;2026-11-25 两批把「厂商 preprint + 聚合源转述」
+# 当成两个来源交叉坐实,短评里却写「若成立」。prompt 规则四④ 让模型自己把关,这里是
+# 数据侧兜底。词表按归档 336 条 breaking 回测校准(会降级 18 条,明确误杀 1 条)。
+
+def _two_source_breaking(reason, analysis="点评", title="Big confirmed launch"):
+    """主源 HN + 佐证 aihot(有指标源)的 breaking 候选:其余硬闸全部满足,只剩传言闸。"""
+    snapshots = {
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [_hn(title, "https://e.dev/u", 900)]},
+        "aihot-featured": {"fetched_at_ms": FETCHED_MS, "items": [
+            _ai("佐证报道", "https://aihot.news/u", 80)]},
+    }
+    ai_data = {"digest": "", "items": [
+        {"ref": "hackernews:0", "analysis": analysis, "breaking": True,
+         "supportRefs": ["aihot-featured:0"], "breakingReason": reason}]}
+    return ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+
+
+@pytest.mark.parametrize("reason", [
+    "多家聚合源同日转述其离任传闻,但均无可核实细节,读者应等待官方口径。",
+    "消息未经证实,但热度极高,后续任何官方回应都会改写判断。",
+    "OpenAI 据称已内部封存该模型,HN 899 分热议,aihot 同步报道。",
+    "若成立,这是 AI 首次参与解决千禧年难题,HN 1660 分已是当日全站最热。",
+    "若证明成立,这是理论计算机科学数十年核心问题的一次闭合。",
+    "The preprint claims a tight bound, but the proof reportedly has a gap.",
+    # 待验证的宣称(2026-11-25 回放实锤:规则④ 上线后模型不再写「若成立」,改写成
+    # 「被宣布」并拿「Greg Brockman 转发 Bubeck 的消息」当一手出处)
+    "矩阵乘法指数被宣布精确为 9/4,HN 843 分热议,Greg Brockman 转发 Bubeck 的消息构成一手出处。",
+    "Jalapeño 宣称超越 Blackwell,OpenAI 官方与 aihot 双源报道,属重大发布。",
+    # 当事方还没确认(归档里 0 次出现在 breaking 文字中,零误杀证据)
+    "该消息尚未得到 Nvidia 官方确认,HN 899 分热议,aihot 同步报道。",
+])
+def test_breaking传言闸_reason命中措辞降级(reason):
+    result = _two_source_breaking(reason)
+    assert result[0]["title"] == "Big confirmed launch"
+    assert result[0]["breaking"] is False and result[0]["breakingReason"] == ""
+    assert result[0]["comment"] == "点评"  # 条目与短评保留,只摘掉突发标
+
+
+@pytest.mark.parametrize("analysis", [
+    # 「如果 ETH 真被推翻」(2026-10-27 回放):模型把结论当成尚待成立的前提
+    "如果 ETH 真被推翻,大量以下界为前提的结果都要重估。",
+    "若方法真能复现,生物设计工具链的入口将转向通用模型。",
+])
+def test_breaking传言闸_条件句带真字也降级(analysis):
+    result = _two_source_breaking("这是 AI 参与数学研究的标志性结果,HN 843 分、467 条评论。",
+                                  analysis=analysis)
+    assert result[0]["breaking"] is False, analysis
+
+
+def test_breaking传言闸_转述词在官方发布面前不生效():
+    # 2026-10-20 回放实锤:「DeepSeek 开源推理引擎」(HN 1371 分)的理由写「多家聚合源
+    # 同步转述」,被转述词误降级 —— 官方发布、代码开源本身就是确证,聚合源跟着转述
+    # 是正常的多源覆盖
+    result = _two_source_breaking(
+        "DeepSeek 开源其自研推理引擎,HN 1371 分居当日首位,多家聚合源同步转述,属重大开源。")
+    assert result[0]["breaking"] is True
+    # 一手发布的措辞只认理由里的:短评里的「开源平台」是就事论事,放不开转述词
+    # (2026-09-02:Bloomberg 爆料的短评写「开源平台或受影响」)
+    result = _two_source_breaking(
+        "Bloomberg 报道 Nvidia 拟收购 Hugging Face,aihot 76 分,多家转载。",
+        analysis="Nvidia 拟 129 亿美元收购 Hugging Face,开源平台或受影响。")
+    assert result[0]["breaking"] is False
+    # 「官方」只认发布动作:「等待官方回应」不是官方发布了
+    result = _two_source_breaking("多家聚合源同日转述,均无可核实细节,读者应等待官方回应。")
+    assert result[0]["breaking"] is False
+
+
+def test_breaking传言闸_短评命中也降级():
+    # 2026-11-13 08:16 实锤:理由里没有任何传言词(「高热度、低确证的状态」),
+    # 只有短评写了「传闻」—— 只扫 reason 会漏掉这一批
+    result = _two_source_breaking(
+        "该说法在 HN 拿到 2798 分,是当日讨论量最高的话题,Rundown 也跟进报道。",
+        analysis="热度来自单一帖子,Rundown 同样未给出可核实来源,要盯的是官方回应而非传闻本身。")
+    assert result[0]["breaking"] is False
+    assert result[0]["comment"].startswith("热度来自单一帖子")  # 短评原样保留
+
+
+def test_breaking传言闸_短评里待验证的结论也降级():
+    # 2026-11-25 23:52 实锤:理由没露怯,短评自己写「讨论集中在证明是否严谨,
+    # 说明社区尚未完全接受」—— 结论还在被验证,不该同时挂突发标
+    for analysis in ("HN 上 843 分的讨论集中在证明是否严谨,说明社区尚未完全接受。",
+                     "结论仍待数学界逐行核验,应把它当作待验证的信号。"):
+        result = _two_source_breaking("这是 AI 参与数学研究的标志性结果,HN 843 分、467 条评论。",
+                                      analysis=analysis)
+        assert result[0]["breaking"] is False, analysis
+
+
+@pytest.mark.parametrize("title", [
+    "消息称 Anthropic 最快今年 9 月上市",            # 中文传言词(2026-08-11 实锤)
+    "Anthropic employee claims general proof of the Riemann Hypothesis",  # 英文宣称
+    "Nvidia reportedly nears deal to acquire Hugging Face",
+])
+def test_breaking传言闸_标题命中降级(title):
+    result = _two_source_breaking("多源报道同一事件,HN 899 分,aihot 权重 80。", title=title)
+    assert result[0]["breaking"] is False
+
+
+@pytest.mark.parametrize("reason,analysis", [
+    # 官方发布 + 多源「报道」:最常见的正常 breaking,一个词都不能碰
+    ("OpenAI 官方发布 GPT-7,HN 1200 分热议,aihot 与 rundown 同日报道,属重大产品发布。", "点评"),
+    # 「据报」是「据报道」的子串:署名报道不是传言
+    ("据 The Information 报道并经官方确认,协议已签署,HN 800 分,aihot 同步报道。", "点评"),
+    # 「据称」排除「数据称」子串(2026-09-08 实锤:「内部数据称」)
+    ("OpenAI 官方与 aihot 双源报道,HN 141 分讨论,属重大研究发布。", "OpenAI 发布内部数据称已达到里程碑,HN 141 分讨论。"),
+    # 「转发」不收:官方发布配名人转发是把转发当佐证(2026-09-09),不是转载同一条消息
+    ("IT之家 78 分 + OpenAI 官方 X 帖 + Emad/Noam 转发,量级罕见。", "点评"),
+    # 条件句不带「若…成立/属实/证实/验证/复现」:正常的展望不误杀
+    ("OpenAI 官宣开源推理框架,HN 600 分,aihot 同日报道。", "若后续接入主流推理栈,部署成本还会下降。"),
+    # 「独立复现」是佐证的意思(2026-09-21 实锤),不是「待复现」
+    ("HN 534 分热议 + aihot 76 分独立复现,双源证实跨站追踪。", "点评"),
+])
+def test_breaking传言闸_正常发布不误杀(reason, analysis):
+    result = _two_source_breaking(reason, analysis=analysis)
+    assert result[0]["breaking"] is True and result[0]["breakingReason"] == reason
+
+
+def test_breaking传言闸_简介里的背景传闻不参与():
+    # 2026-11-14 实锤:简介写「…而非私生活传闻」是在交代此前的传闻作对比,事件本身
+    # (官方回应)已确证 —— 简介不扫,只有 reason / analysis / 标题算数
+    snapshots = {
+        "aihot-featured": {"fetched_at_ms": FETCHED_MS, "items": [
+            dict(_ai("黄仁勋被罢免更多源于高风险业务", "https://aihot.news/u", 85),
+                 summary="The Decoder 援引 WSJ 报道称,黄仁勋被罢免更多源于业务风险而非私生活传闻。")]},
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+            _hn("WSJ on why Huang was ousted", "https://e.dev/u", 700)]},
+    }
+    ai_data = {"digest": "", "items": [
+        {"ref": "aihot-featured:0", "analysis": "点评", "breaking": True,
+         "supportRefs": ["hackernews:0"], "breakingReason": "WSJ 与 HN 双源报道,股价跌 5%,属重大进展。"}]}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+    assert result[0]["breaking"] is True
+
+
+def test_短评防旁白_与分源摘要同一份剥离规则(capsys):
+    # 2026-10-20 回放实锤:Top10 短评收尾写「输入未披露具体组件清单与授权条款」——
+    # 读者在今日重点里看得到,剥离规则与分源摘要共用
+    snapshots = {"hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+        _hn("DeepSeek just open-sourced its inference engine", "https://e.dev/u", 1371)]}}
+    ai_data = {"digest": "", "items": [{"ref": "hackernews:0", "analysis":
+        "推理栈开源更能改变部署成本结构。DeepSeek 把内部推理框架全面开源,"
+        "HackerNews 上 1371 分居当日首位。输入未披露具体组件清单与授权条款,接入前需自行核对。"}]}
+    stats = {}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY, stats=stats)
+    assert result[0]["comment"] == (
+        "推理栈开源更能改变部署成本结构。DeepSeek 把内部推理框架全面开源,"
+        "HackerNews 上 1371 分居当日首位。接入前需自行核对。")
+    assert stats["meta_stripped"] == 1
+    assert "旁白剥离 1 条" in capsys.readouterr().err
+
+
+def test_breaking传言闸_stats回收候选与降级数(capsys):
+    # 观测值只统计「其余硬闸都过了」的候选:被佐证闸先拦下的不重复计数
+    snapshots = {
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+            _hn("Jensen Huang resigns", "https://e.dev/u", 900)]},
+        "aihot-featured": {"fetched_at_ms": FETCHED_MS, "items": [
+            _ai("佐证报道", "https://aihot.news/u", 80)]},
+        "producthunt": {"fetched_at_ms": FETCHED_MS, "items": [
+            _ph("Rumor app", "https://ph.dev/r")]},
+    }
+    ai_data = {"digest": "", "items": [
+        # 候选一:佐证齐全,被传言闸降级
+        {"ref": "hackernews:0", "analysis": "点评", "breaking": True,
+         "supportRefs": ["aihot-featured:0"], "breakingReason": "离任传闻均无可核实细节。"},
+        # 候选二:没有佐证(单源,佐证闸先拦),reason 同样带「传闻」但不计入传言闸
+        {"ref": "producthunt:0", "analysis": "点评", "breaking": True, "breakingReason": "传闻"},
+    ]}
+    stats = {}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY, stats=stats)
+    assert [e["breaking"] for e in result if e["comment"]] == [False, False]
+    assert stats == {
+        "echo_present": 0, "echo_dropped": 0, "meta_stripped": 0,
+        "breaking_ai": 1, "breaking_demoted": 1,
+        "demoted": [{"source": "hackernews", "title": "Jensen Huang resigns", "word": "传闻",
+                     "reason": "离任传闻均无可核实细节。"}]}
+    assert "breaking 传言闸:降级 1 条(命中措辞:传闻)" in capsys.readouterr().err
+    # 不传 stats:返回值不变
+    assert len(ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)) == len(result)
+
+
 # ===== 增量批次:与上一期 Top10 同事件的软降位 =====
 
 def _prev_items(pairs):

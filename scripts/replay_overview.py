@@ -8,7 +8,8 @@
   - 新旧 digest 并排(旧 = 该期归档产物,新 = 本次重放);
   - 与上一期的重复率(carryover 命中数 / 标题对照);
   - digest 模板腔告警(overview_summary.digest_style_warnings);
-  - breaking 硬校验视角:每条 breaking 的佐证源与 reason。
+  - breaking 硬校验视角:AI 自标的 breaking 里哪些被传言闸降级、命中了什么措辞
+    (2026-11;佐证闸 / 黑话闸的降级不单独列出,只体现在最终 breaking 条数上)。
 
 用法(在 scripts/ 下,需 AI_NEWS_HUB_AI_* 环境变量;缺配置只打印提示退出 0):
   .venv/bin/python replay_overview.py --repo ../repo --date 2026-09-01 --time 08-00
@@ -160,7 +161,8 @@ def main():
 
     print(f"[REPLAY] 重放 {date} {time_str}(旧产物 generatedAt={old.get('generatedAt')})…")
     now = datetime.now(tz=BEIJING_TZ)
-    new = ov.generate_overview(inputs_dir, now, inject_prev)
+    stats = {}
+    new = ov.generate_overview(inputs_dir, now, inject_prev, stats=stats)
     if not new:
         print("[REPLAY] 重放失败(generate_overview 返回 None,详见上方错误输出)")
         return 1
@@ -185,12 +187,21 @@ def main():
     else:
         print("(首期,无上一期归档)")
 
+    print("\n===== breaking 核验视角 =====")
+    print(f"AI 自标且佐证 / 时效 / 黑话闸都过:{stats.get('breaking_ai', 0)} 条;"
+          f"传言闸降级 {stats.get('breaking_demoted', 0)} 条;"
+          f"最终 breaking {stats.get('breaking', 0)} 条")
+    for d in stats.get("demoted", []):
+        print(f"  - 降级[{d['word']}] {d['source']} · {d['title']}")
+        print(f"      reason: {d.get('reason', '')}")
+
     print("\n===== 新 Top10 =====")
     for i, e in enumerate(new.get("items", []), 1):
         mark = "[头条]" if e.get("breaking") else "     "
         print(f"{i:>2}. {mark} {e.get('title')}")
         if e.get("breaking"):
             print(f"      reason: {e.get('breakingReason')}")
+            print(f"      comment: {e.get('comment')}")
         elif e.get("comment"):
             print(f"      {e.get('comment')}")
         print(f"      —— {e.get('source')} · {e.get('metrics')}")
