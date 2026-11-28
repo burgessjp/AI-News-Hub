@@ -95,7 +95,6 @@ internal val ossDeps = listOf(
     OssDep("Coil", "Apache-2.0", "https://coil-kt.org"),
     OssDep("Room", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/room"),
     OssDep("Reorderable", "Apache-2.0", "https://github.com/burnoutcrew/reorderable"),
-    OssDep("Jetpack Glance", "Apache-2.0", "https://developer.android.com/develop/ui/compose/glance"),
     OssDep("AndroidX WebKit", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/webkit"),
     OssDep("AndroidX DataStore", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/datastore")
 )

@@ -30,10 +30,6 @@
 # 加这条是为了规则可见性 + 防插件行为变化)。
 -keep @kotlinx.parcelize.Parcelize class com.peng.ainewshub.data.** { *; }
 
-# ---- Glance 小组件 ----
-# Glance 自带 consumer rules;Receiver / ActionCallback 经反射实例化,这里双保险
--keep class com.peng.ainewshub.widget.** { *; }
--dontwarn androidx.glance.**
 
 # ---- 通用保护 ----
 -keepattributes Signature, *Annotation*, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations, AnnotationDefault

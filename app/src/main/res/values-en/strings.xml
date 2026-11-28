@@ -10,7 +10,4 @@
     <string name="tab_more">More</string>
     <string name="tab_overview">Overview</string>
 
-    <!-- Home-screen widget (picker name / description) -->
-    <string name="widget_hot_now_name">Hot Now</string>
-    <string name="widget_hot_now_desc">Today\'s top AI stories, tap to read the original</string>
 </resources>

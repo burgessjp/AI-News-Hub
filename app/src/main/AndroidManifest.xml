@@ -92,19 +92,6 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- 「今日热点」桌面小组件(Glance):只处理系统 APPWIDGET_UPDATE 广播 -->
-        <receiver
-            android:name=".widget.HotNowWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_hot_now_name">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/hot_now_widget_info" />
-        </receiver>
-
         <!-- 更新后台下载前台服务(通知栏进度 + 完成点击安装):
              仅前台 UI 点击启动(exported=false);dataSync 类型为
              targetSdk 34+ 强制声明,配套权限见上方 uses-permission 注释 -->

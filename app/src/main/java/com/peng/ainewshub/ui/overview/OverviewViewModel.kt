@@ -13,7 +13,6 @@ import com.peng.ainewshub.data.source.ArchiveHttpClient
 import com.peng.ainewshub.ui.ensureMinRefreshSpin
 import com.peng.ainewshub.ui.RefreshNotices
 import com.peng.ainewshub.ui.i18n.localized
-import com.peng.ainewshub.widget.HotNowWidgetUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -92,9 +91,6 @@ class OverviewViewModel(application: Application) : AndroidViewModel(application
                             RefreshNotices.notifyNoNewBatch(it.generatedAt)
                         }
                         _state.value = OverviewState.Success(it)
-                        // 联动刷新「今日热点」小组件(同进程命中 ArchiveHttpClient 2 分钟
-                        // 内存缓存,零额外网络;失败静默,不影响本页 UI 态)
-                        HotNowWidgetUpdater.refreshFromApp(getApplication())
                     },
                     onFailure = { e ->
                         Log.w("UiError", "总览加载失败: ${e.message ?: "(no message)"}", e)
