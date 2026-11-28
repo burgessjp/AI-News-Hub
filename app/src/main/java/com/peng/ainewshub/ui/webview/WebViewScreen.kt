@@ -14,7 +14,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -72,6 +71,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
@@ -268,11 +268,11 @@ fun WebViewScreen(
         if (granted && params != null) {
             enqueueDownload(context, params)
         } else {
-            Toast.makeText(context, context.getString(R.string.webview_toast_permission_denied), Toast.LENGTH_SHORT).show()
+            UiToasts.show(context.getString(R.string.webview_toast_permission_denied))
         }
     }
 
-    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    fun toast(msg: String) = UiToasts.show(msg)
 
     /** 复制到剪贴板并提示。 */
     fun copyText(text: String) {
@@ -714,11 +714,7 @@ fun WebViewScreen(
                                         scope.launch { saveDataUrl(context, downloadUrl) }
 
                                     else -> {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.webview_toast_download_unsupported),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        UiToasts.show(context.getString(R.string.webview_toast_download_unsupported))
                                     }
                                 }
                             }

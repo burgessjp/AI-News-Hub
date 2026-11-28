@@ -4,8 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.UiToasts
 
 /**
  * 文本分享与复制的通用出口 —— 诊断报告(设置页)与 WebView 页分享共用。
@@ -27,5 +27,5 @@ internal fun shareText(context: Context, title: String, text: String) {
 internal fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     cm.setPrimaryClip(ClipData.newPlainText("text", text))
-    Toast.makeText(context, R.string.common_copied, Toast.LENGTH_SHORT).show()
+    UiToasts.show(context.getString(R.string.common_copied))
 }

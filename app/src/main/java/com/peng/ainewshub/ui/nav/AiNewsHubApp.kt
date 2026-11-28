@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
@@ -56,9 +57,8 @@ import com.peng.ainewshub.ui.components.rememberNoticePillState
 import com.peng.ainewshub.data.prefs.AppLanguage
 import com.peng.ainewshub.ui.i18n.AppLocale
 import com.peng.ainewshub.ui.RefreshNotices
-import com.peng.ainewshub.ui.FollowNotices
+import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.theme.AiNewsHubTheme
-import com.peng.ainewshub.widget.HotNowWidgetUpdater
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,7 +70,6 @@ import com.peng.ainewshub.data.prefs.SettingsStore
 import com.peng.ainewshub.data.prefs.ThemeMode
 
 /** 浅色系统栏 scrim(与 AndroidX enableEdgeToEdge 默认值一致)。ARGB 32 位带符号整数。 */
-private val LIGHT_SCRIM = 0xE6FFFFFF.toInt()
 
 /** 深色系统栏 scrim(与 AndroidX enableEdgeToEdge 默认值一致)。ARGB 32 位带符号整数。 */
 private val DARK_SCRIM = 0x801B1B1B.toInt()
@@ -142,15 +141,14 @@ internal fun AiNewsHubApp(
     )
     val onSelectTheme: (ThemeMode) -> Unit = { scope.launch { settingsStore.updateTheme(it) } }
     val onSelectFontScale: (FontScale) -> Unit = { scope.launch { settingsStore.updateFontScale(it) } }
-    // 应用内语言:持久化 + 重建 Activity 生效;小组件同步刷新文案。
-    // recreate 会销毁组合并取消 rememberCoroutineScope,故整体包 NonCancellable ——
-    // 否则 select 之后的「小组件刷新」大概率被中途取消,语言切换后小组件文案不更新
+    // 应用内语言:持久化 + 重建 Activity 生效。
+    // recreate 会销毁组合并取消 rememberCoroutineScope,故 select 包 NonCancellable ——
+    // 否则 DataStore 写入大概率被中途取消,语言切换丢失
     val activity = LocalContext.current as? Activity
     val onSelectLanguage: (AppLanguage) -> Unit = { lang ->
         scope.launch {
             withContext(NonCancellable) {
                 activity?.let { AppLocale.select(it, settingsStore, lang) }
-                HotNowWidgetUpdater.refreshFromApp(appContext)
             }
         }
     }
@@ -166,16 +164,27 @@ internal fun AiNewsHubApp(
 
     // 系统栏(状态栏/导航栏)外观跟随 App 实际暗色态(用户 ThemeMode 或系统暗色),
     // 而非 enableEdgeToEdge() 默认依据的系统 uiMode —— 否则用户强制浅色 / 深色时,
-    // scrim 色与图标明暗会与界面背景错配(如浅色 scrim 配深色 Surface)。用带参重载 +
-    // key 驱动,darkTheme 变化时即时重发 scrim 色 + 图标明暗,切换深/浅色即时生效。
+    // scrim 色与图标明暗会与界面背景错配(深色 App 配深色状态栏图标)。key 驱动,
+    // darkTheme 变化时重发。三点(实测 API 35 定制):
+    //  - scrim 透明:状态栏区域直接透出内容底色,半透明 scrim 在 35+ 被忽略且
+    //    叠加观感脏;
+    //  - 显式 setDecorFitsSystemWindows(false):Activity.recreate()(应用内切语言)
+    //    后窗口会回退非 edge-to-edge,状态栏露出底色白条;
+    //  - 直写图标明暗:enableEdgeToEdge 的样式设置经其内部 insetsController 路径,
+    //    在部分窗口状态下不落盘;直写一遍覆盖兜底。
     val systemBarsHost = LocalContext.current as ComponentActivity
     DisposableEffect(darkTheme) {
+        WindowCompat.setDecorFitsSystemWindows(systemBarsHost.window, false)
         systemBarsHost.enableEdgeToEdge(
-            statusBarStyle = if (darkTheme) SystemBarStyle.dark(DARK_SCRIM)
-                else SystemBarStyle.light(LIGHT_SCRIM, DARK_SCRIM),
-            navigationBarStyle = if (darkTheme) SystemBarStyle.dark(DARK_SCRIM)
-                else SystemBarStyle.light(LIGHT_SCRIM, DARK_SCRIM)
+            statusBarStyle = if (darkTheme) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, DARK_SCRIM),
+            navigationBarStyle = if (darkTheme) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, DARK_SCRIM)
         )
+        WindowCompat.getInsetsController(systemBarsHost.window, systemBarsHost.window.decorView).apply {
+            isAppearanceLightStatusBars = !darkTheme
+            isAppearanceLightNavigationBars = !darkTheme
+        }
         onDispose { }
     }
 
@@ -303,22 +312,12 @@ internal fun AiNewsHubApp(
         }
     }
 
-    // 「已关注关键词」轻提示:趋势页展开区「+ 关注」的结果(成功 / 达上限)经
-    // FollowNotices 单例通道上报(TrendsViewModel 发起),与上面两条提示共用胶囊宿主。
-    val followAddedText = stringResource(R.string.trends_follow_added)
-    val followLimitText = stringResource(R.string.follows_limit_toast)
+    // 全局轻提示(UiToasts):系统 Toast 的应用内替代。下载/复制/安装提示等
+    // 任意调用点经单例通道发文字,这里统一弹顶部胶囊(与上面两条提示同宿主,
+    // 同 [BATCH_NOTICE_DURATION_MS] 时长;文字已由调用方拼装完成)。
     LaunchedEffect(Unit) {
-        FollowNotices.events.collect { event ->
-            when (event.outcome) {
-                FollowNotices.Outcome.Added -> noticeState.show(
-                    String.format(followAddedText, event.keyword),
-                    BATCH_NOTICE_DURATION_MS
-                )
-                FollowNotices.Outcome.Capped -> noticeState.show(
-                    followLimitText,
-                    BATCH_NOTICE_DURATION_MS
-                )
-            }
+        UiToasts.events.collect { text ->
+            noticeState.show(text, BATCH_NOTICE_DURATION_MS)
         }
     }
 

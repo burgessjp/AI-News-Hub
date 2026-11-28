@@ -1,6 +1,5 @@
 package com.peng.ainewshub.ui.more
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.data.net.UpdateChecker
 import com.peng.ainewshub.data.net.UpdateDownloadService
 import com.peng.ainewshub.data.net.UpdateDownloadState
@@ -138,7 +138,7 @@ fun AboutScreen(
             // Android 8+ 首次需在系统设置授权「安装未知应用」:提示后跳设置页,
             // 授权返回后弹窗仍在(状态未清),再点「安装」即真正拉起安装器
             UpdateDownloader.InstallState.NeedPermission -> {
-                Toast.makeText(context, R.string.about_update_install_hint, Toast.LENGTH_LONG).show()
+                UiToasts.show(context.getString(R.string.about_update_install_hint))
                 UpdateDownloader.requestInstallPermission(context)
             }
             UpdateDownloader.InstallState.Started -> updateInfo = null

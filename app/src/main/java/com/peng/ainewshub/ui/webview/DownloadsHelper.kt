@@ -13,9 +13,9 @@ import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.webkit.WebView
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.UiToasts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -80,15 +80,15 @@ internal fun enqueueDownload(context: Context, params: DownloadParams) {
         }
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
         if (dm == null) {
-            Toast.makeText(context, context.getString(R.string.webview_toast_download_manager_unavailable), Toast.LENGTH_SHORT).show()
+            UiToasts.show(context.getString(R.string.webview_toast_download_manager_unavailable))
             return
         }
         dm.enqueue(request)
-        Toast.makeText(context, context.getString(R.string.webview_toast_download_started, filename), Toast.LENGTH_SHORT).show()
+        UiToasts.show(context.getString(R.string.webview_toast_download_started, filename))
     } catch (e: Exception) {
         // 兜底:非法 URI / 权限 / 路径等任何异常都不再让 App 崩溃
         Log.w("Download", "下载失败", e)
-        Toast.makeText(context, context.getString(R.string.webview_toast_download_failed), Toast.LENGTH_SHORT).show()
+        UiToasts.show(context.getString(R.string.webview_toast_download_failed))
     }
 }
 
@@ -129,7 +129,7 @@ internal fun downloadBlob(
     })();
     """.trimIndent()
     webView.evaluateJavascript(js, null)
-    Toast.makeText(context, context.getString(R.string.webview_toast_saving_file), Toast.LENGTH_SHORT).show()
+    UiToasts.show(context.getString(R.string.webview_toast_saving_file))
 }
 
 /**
@@ -141,7 +141,7 @@ internal suspend fun saveDataUrl(context: Context, url: String) {
     val comma = url.indexOf(',')
     val meta = if (comma > 5) url.substring(5, comma) else ""
     if (comma < 0 || !meta.contains(";base64")) {
-        Toast.makeText(context, context.getString(R.string.webview_toast_download_unsupported), Toast.LENGTH_SHORT).show()
+        UiToasts.show(context.getString(R.string.webview_toast_download_unsupported))
         return
     }
     val mime = meta.substringBefore(';').ifBlank { "application/octet-stream" }
@@ -189,7 +189,7 @@ private fun guessDownloadName(
  */
 internal suspend fun saveBlob(context: Context, filename: String, mimetype: String?, data: String?) {
     if (data.isNullOrEmpty()) {
-        Toast.makeText(context, context.getString(R.string.webview_toast_download_no_data), Toast.LENGTH_SHORT).show()
+        UiToasts.show(context.getString(R.string.webview_toast_download_no_data))
         return
     }
     val outcome = withContext(Dispatchers.IO) {
@@ -231,7 +231,7 @@ internal suspend fun saveBlob(context: Context, filename: String, mimetype: Stri
         BlobSaveOutcome.CreateFailed -> context.getString(R.string.webview_toast_save_create_failed)
         BlobSaveOutcome.Failed -> context.getString(R.string.webview_toast_save_failed)
     }
-    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    UiToasts.show(msg)
 }
 
 /** [saveBlob] 的落盘结果:成功携带展示名;失败区分「建 MediaStore 记录失败」与「其他异常」。 */

@@ -4,8 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.components.shareText
 
 /**
@@ -48,7 +48,7 @@ internal fun handleExternalUri(context: Context, uri: Uri) {
                         .addCategory(Intent.CATEGORY_BROWSABLE)
                 )
             } else {
-                Toast.makeText(context, context.getString(R.string.webview_toast_no_app_for_link), Toast.LENGTH_SHORT).show()
+                UiToasts.show(context.getString(R.string.webview_toast_no_app_for_link))
             }
         } else {
             // weixin://、mailto:、tel:、sms: 等普通自定义 scheme
@@ -57,8 +57,8 @@ internal fun handleExternalUri(context: Context, uri: Uri) {
             )
         }
     } catch (e: ActivityNotFoundException) {
-        Toast.makeText(context, context.getString(R.string.webview_toast_no_app_for_link), Toast.LENGTH_SHORT).show()
+        UiToasts.show(context.getString(R.string.webview_toast_no_app_for_link))
     } catch (e: Exception) {
-        Toast.makeText(context, context.getString(R.string.webview_toast_open_link_failed), Toast.LENGTH_SHORT).show()
+        UiToasts.show(context.getString(R.string.webview_toast_open_link_failed))
     }
 }
