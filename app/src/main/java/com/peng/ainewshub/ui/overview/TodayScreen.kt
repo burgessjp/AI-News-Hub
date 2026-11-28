@@ -2,7 +2,6 @@ package com.peng.ainewshub.ui.overview
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +36,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -60,14 +58,9 @@ import com.peng.ainewshub.ui.components.ShimmerBox
 import com.peng.ainewshub.ui.components.ShimmerHost
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.components.rememberReadUrls
-import com.peng.ainewshub.ui.follows.FollowsHitsSheet
-import com.peng.ainewshub.ui.follows.FollowsManageSheet
-import com.peng.ainewshub.ui.follows.FollowsUi
-import com.peng.ainewshub.ui.follows.FollowsViewModel
 import com.peng.ainewshub.ui.summary.hasUnseenDigest
 import com.peng.ainewshub.ui.summary.sourceAccentOf
 import com.peng.ainewshub.ui.weekly.WeeklyViewModel
-import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 
 /**
@@ -78,10 +71,9 @@ import com.peng.ainewshub.ui.theme.AppText
  * 区块头「查看全部 N 条 ›」弹 [SourceListSheet] 呈现全量)→ 终章符(整份日报读完的完稿记号)。
  * 读完重点顺着往下扫完分源,不再横向切页 —— 「今天」页是日报导览,不是全量流。
  *
- * 渐进渲染:[OverviewViewModel](综述+Top10)、[SummaryViewModel](8 源摘要)与
- * [FollowsViewModel](关注语料,同缓存近零成本)并存、互不阻塞 —— overview
- * 先到先画 Hero+Top10,各源独立到位独立渲染(单源失败只影响自己的区块,总览
- * 失败不拖累分源、反之亦然)。下拉刷新刷全部。
+ * 渐进渲染:[OverviewViewModel](综述+Top10)与 [SummaryViewModel](8 源摘要)
+ * 并存、互不阻塞 —— overview 先到先画 Hero+Top10,各源独立到位独立渲染(单源
+ * 失败只影响自己的区块,总览失败不拖累分源、反之亦然)。下拉刷新刷全部。
  *
  * 分源区块头的「新内容未查看」语义(承自原摘要 chips 圆点):区块头进入视口即写入该源
  * 当前指纹(圆点熄灭,下一批重新亮起);「查看全部 ›」在摘要就绪且有条目时弹
@@ -106,7 +98,6 @@ fun TodayScreen(
     reselectSignal: Int = 0,
     overviewVm: OverviewViewModel = viewModel(),
     summaryVm: SummaryViewModel = viewModel(),
-    followsVm: FollowsViewModel = viewModel(),
     weeklyVm: WeeklyViewModel = viewModel()
 ) {
     val overviewState by overviewVm.state.collectAsStateWithLifecycle()
@@ -115,21 +106,14 @@ fun TodayScreen(
     val summaryRefreshing by summaryVm.isRefreshing.collectAsStateWithLifecycle()
     val sourceKeys by summaryVm.sourceKeys.collectAsStateWithLifecycle()
     val seen by summaryVm.seen.collectAsStateWithLifecycle()
-    val followsState by followsVm.state.collectAsStateWithLifecycle()
-    val followsRefreshing by followsVm.isRefreshing.collectAsStateWithLifecycle()
-    // 语料就绪(Success)才有关注行与两个弹层;Loading/Error 整段静默跳过
-    val followsUi = (followsState as? UiState.Success)?.data
     // 周刊最新期(与周刊页共用单实例 VM):仅 Success 渲染入口行,首屏不为它等待
     val weeklyState by weeklyVm.latest.collectAsStateWithLifecycle()
     val weeklyDigest = (weeklyState as? UiState.Success)?.data
     val haptics = rememberHaptics()
-    var showManage by rememberSaveable { mutableStateOf(false) }
-    // 关注命中弹层开关(入口行点开;内容不在页内原地展开)
-    var showFollows by rememberSaveable { mutableStateOf(false) }
     // 分源「查看全部」弹层的源 key(null = 关闭;区块头点开)
     var sheetSource by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // 重击当前 tab:滚回顶部 + 三 VM 缓存感知刷新(指纹未变零开销)。
+    // 重击当前 tab:滚回顶部 + 各 VM 缓存感知刷新(指纹未变零开销)。
     // lastHandled 防「重新进入组合就自动刷新」。
     var lastHandledReselect by remember { mutableIntStateOf(reselectSignal) }
     LaunchedEffect(reselectSignal) {
@@ -138,7 +122,6 @@ fun TodayScreen(
             listState.animateScrollToItem(0)
             overviewVm.load()
             summaryVm.loadAll()
-            followsVm.load()
         }
     }
 
@@ -218,13 +201,12 @@ fun TodayScreen(
                 .padding(bottom = 16.dp)
         ) {
             PullToRefreshBox(
-                // 任一 VM 在刷即亮指示器(overview + 8 源 + 关注语料一起刷)
-                isRefreshing = overviewRefreshing || summaryRefreshing || followsRefreshing,
+                // 任一 VM 在刷即亮指示器(overview + 8 源一起刷)
+                isRefreshing = overviewRefreshing || summaryRefreshing,
                 onRefresh = {
                     haptics.tick()
                     overviewVm.refresh()
                     summaryVm.refresh()
-                    followsVm.refresh()
                     weeklyVm.loadLatest(true)
                 }
             ) {
@@ -242,43 +224,7 @@ fun TodayScreen(
                     onOpenSourceSheet = { sheetSource = it }
                 )
             }
-            // 「我的关注」右下浮动入口:关注是个人工具非报纸内容,不进单栏叙事;
-            // 有关注词且语料就绪才渲染(原正文入口行降级为该恒可达浮动位)
-            if (followsUi != null && followsUi.keywords.isNotEmpty()) {
-                FollowsFloatPill(
-                    hitCount = followsUi.items.size,
-                    onOpen = { showFollows = true },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        // 页脚条上缘 8dp 呼吸(条高 62dp - 8dp),右缘对齐列表 18dp 缩进
-                        .padding(end = 18.dp, bottom = BottomBarPillHeight - 8.dp)
-                )
-            }
         }
-    }
-
-    // 关注命中弹层:入口行点开承载命中流(chips 过滤/管理/打开原文同接线);
-    // 与管理弹层可叠放(管理 sheet 后开在上层,关 sheet 回到本弹层)
-    if (showFollows && followsUi != null) {
-        FollowsHitsSheet(
-            ui = followsUi,
-            readUrls = rememberReadUrls(),
-            onDismiss = { showFollows = false },
-            onSelectKeyword = { followsVm.selectKeyword(it) },
-            onManage = { showManage = true },
-            onOpenUrl = onOpenUrl
-        )
-    }
-
-    // 关键词管理弹层:语料就绪(Success)才有意义;入口在命中弹层/热词页
-    if (showManage && followsUi != null) {
-        FollowsManageSheet(
-            keywords = followsUi.keywords,
-            suggestions = followsUi.suggestions,
-            onDismiss = { showManage = false },
-            onAdd = { followsVm.addKeyword(it) },
-            onRemove = { followsVm.removeKeyword(it) }
-        )
     }
 
     // 分源「查看全部」弹层:区块头点开(仅 Success 且有条目才会置位,分流见
@@ -300,7 +246,6 @@ fun TodayScreen(
 /**
  * 日报主体:单 LazyColumn 自上而下 = 总览段(Hero / 骨架 / 内嵌提示 + Top10)
  * → 分源摘要区块 ×8 → 终章符。各段状态独立分支,互不阻塞。
- * 「我的关注」不入正文流(右下浮动入口见 [FollowsFloatPill])。
  *
  * 「今日重点」大节头与 8 个分源区块头走 stickyHeader 吸顶(报头正下方),
  * 交接为标准替换:下一个节头滚到时把当前吸顶头顶上去;吸顶头保持可点
@@ -542,7 +487,7 @@ private fun TodayContent(
             }
         }
 
-        // ===== 终章符:刊物完稿记号(整份日报——重点/关注/分源摘要——读完的版面收尾) =====
+        // ===== 终章符:刊物完稿记号(整份日报——重点/分源摘要——读完的版面收尾) =====
         item(key = "end_mark", contentType = "end-mark") {
             Text(
                 text = "■",
@@ -554,37 +499,6 @@ private fun TodayContent(
                 textAlign = TextAlign.Center
             )
         }
-    }
-}
-
-/**
- * 「我的关注」右下浮动入口 —— 墨色小 pill(同页脚条铅字块的 inverseSurface
- * 语言,纸墨版面里唯一浮动元素):有关注词且语料就绪才渲染,悬浮于列表右下
- * 呼吸带(页脚条带之上),点击弹命中底部弹层([FollowsHitsSheet])。
- * 原正文入口行(v1.4.0)降级为该恒可达浮动位:关注是个人工具非报纸内容,
- * 不再打断单栏叙事,滚动任意位置可达。
- */
-@Composable
-private fun FollowsFloatPill(
-    hitCount: Int,
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            // 近实底档透明度(同底栏浮层语义):透一丝内容、不显脏(Compose 无真模糊)
-            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = AppAlpha.bottomBarSurface))
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            // 「关注 ·12」:命中数随语料实时变
-            text = stringResource(R.string.follows_float_entry, hitCount),
-            style = AppText.caption,
-            color = MaterialTheme.colorScheme.inverseOnSurface
-        )
     }
 }
 

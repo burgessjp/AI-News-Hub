@@ -70,10 +70,9 @@ import java.util.Locale
  * false(无浮动底栏,不留底部预留)。
  * [onOpenCloud]:词云页入口,仅热词页传入(caption 行右侧出现「词云 ›」
  * 链接);历史日期页保持 null 不显示入口。
- * [onFollowKeyword] / [onSearchTerm] / [followedKeywords]:展开区尾部动作行
- * (一键关注 + 带词查全部命中),仅热词页传入;历史日期页保持默认 null /
- * 空集 → 动作行整体不渲染。
- * [header]:页首自定义行(热词页的「我的关注」管理行),caption 行之上;
+ * [onSearchTerm]:展开区尾部动作行(带词查全部命中),仅热词页传入;
+ * 历史日期页保持默认 null → 动作行整体不渲染。
+ * [header]:页首自定义行(热词页的「历史热词」入口行),caption 行之上;
  * 历史日期页保持 null 不渲染。
  */
 @Composable
@@ -82,9 +81,7 @@ internal fun TrendsContent(
     listState: LazyListState,
     onOpenUrl: (url: String, title: String, source: String) -> Unit,
     onOpenCloud: (() -> Unit)? = null,
-    onFollowKeyword: ((String) -> Unit)? = null,
     onSearchTerm: ((String) -> Unit)? = null,
-    followedKeywords: Set<String> = emptySet(),
     bottomReserve: Boolean = true,
     header: (@Composable () -> Unit)? = null
 ) {
@@ -97,7 +94,7 @@ internal fun TrendsContent(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = if (bottomReserve) BottomBarPillHeight + 16.dp else 0.dp)
     ) {
-        // 页首自定义行(热词页「我的关注」管理行),在时效 caption 之上
+        // 页首自定义行(热词页「历史热词」入口行),在时效 caption 之上
         if (header != null) {
             item(key = "header", contentType = "header") { header() }
         }
@@ -124,9 +121,7 @@ internal fun TrendsContent(
                         expandedTerm = if (expandedTerm == keyword.term) null else keyword.term
                     },
                     onOpenUrl = onOpenUrl,
-                    onFollowKeyword = onFollowKeyword,
-                    onSearchTerm = onSearchTerm,
-                    followedKeywords = followedKeywords
+                    onSearchTerm = onSearchTerm
                 )
                 if (index < keywords.lastIndex) {
                     HairlineDivider(startIndent = 54.dp)
@@ -215,9 +210,7 @@ internal fun KeywordRow(
     onToggle: () -> Unit,
     onOpenUrl: (url: String, title: String, source: String) -> Unit,
     // 展开区动作穿线(可空语义见 TrendsContent;null → KeywordItems 不渲染动作行)
-    onFollowKeyword: ((String) -> Unit)?,
-    onSearchTerm: ((String) -> Unit)?,
-    followedKeywords: Set<String>
+    onSearchTerm: ((String) -> Unit)?
 ) {
     val cs = MaterialTheme.colorScheme
     Column {
@@ -269,9 +262,7 @@ internal fun KeywordRow(
             KeywordItems(
                 keyword = keyword,
                 onOpenUrl = onOpenUrl,
-                onFollowKeyword = onFollowKeyword,
-                onSearchTerm = onSearchTerm,
-                followedKeywords = followedKeywords
+                onSearchTerm = onSearchTerm
             )
         }
     }
@@ -370,16 +361,14 @@ private fun Sparkline(
 
 /**
  * 展开的代表条目带:surfaceContainerLow 浅底通栏,标题点击进内置 WebView。
- * 尾部动作行(仅根 tab 传入回调时渲染):「+ 关注 / 已关注 ✓」一键订阅该词 +
- * 「查看全部命中 ›」带词进本地搜索(代表条目只截 ≤3 条,全量命中在索引里)。
+ * 尾部动作行(仅热词页传入回调时渲染):「查看全部命中 ›」带词进本地搜索
+ * (代表条目只截 ≤3 条,全量命中在索引里)。
  */
 @Composable
 private fun KeywordItems(
     keyword: TrendKeyword,
     onOpenUrl: (url: String, title: String, source: String) -> Unit,
-    onFollowKeyword: ((String) -> Unit)?,
-    onSearchTerm: ((String) -> Unit)?,
-    followedKeywords: Set<String>
+    onSearchTerm: ((String) -> Unit)?
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -419,45 +408,15 @@ private fun KeywordItems(
             }
         }
 
-        // 尾部动作行:关注状态取 display 忽略大小写比对(与写入端去重口径一致);
-        // 已关注呈静态「已关注 ✓」不再可点(移除入口在本页/今天页的管理弹层)
+        // 尾部动作行:「查看全部命中 ›」带词进本地搜索
         val display = keyword.display.trim()
-        if ((onFollowKeyword != null && display.isNotEmpty()) || onSearchTerm != null) {
+        if (onSearchTerm != null) {
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val followed = display.lowercase() in followedKeywords
-                if (onFollowKeyword != null && display.isNotEmpty()) {
-                    val followLabel = stringResource(R.string.trends_follow_action)
-                    Row(
-                        modifier = Modifier
-                            .clip(MaterialTheme.shapes.small)
-                            .then(
-                                if (followed) Modifier
-                                else Modifier.clickable(onClickLabel = followLabel) { onFollowKeyword(display) }
-                            )
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (followed) "✓" else "+",
-                            style = AppText.caption,
-                            color = if (followed) cs.onSurfaceVariant else cs.primary
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(
-                                if (followed) R.string.trends_followed_action else R.string.trends_follow_action
-                            ),
-                            style = AppText.caption,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (followed) cs.onSurfaceVariant else cs.primary
-                        )
-                    }
-                }
                 if (onSearchTerm != null) {
                     val searchLabel = stringResource(R.string.trends_search_all)
                     Row(

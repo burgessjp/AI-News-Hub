@@ -14,8 +14,7 @@ import com.peng.ainewshub.data.source.DEFAULT_SOURCE_ORDER
 
 /**
  * 显示偏好(主题模式 + 动态取色 + 字号档位 + 应用内语言)持久化;
- * 搜索历史([searchHistoryFlow],最近 10 条)与关注关键词([followedKeywordsFlow],
- * 最多 20 个)同存于此文件,与显示偏好语义轻绑定。
+ * 搜索历史([searchHistoryFlow],最近 10 条)同存于此文件,与显示偏好语义轻绑定。
  *
  * 此前 [themeMode] 仅靠 rememberSaveable 存内存,App 冷启动
  * 即丢失回到默认。这里用独立 DataStore 文件 `display_prefs`(与 AI 服务配置
@@ -30,11 +29,9 @@ import com.peng.ainewshub.data.source.DEFAULT_SOURCE_ORDER
  *
  * 每日更新通知已整体移除:存量 `daily_notify` / `last_notified_overview_at` /
  * `last_notify_check_at` 键停止读写,留在盘上不迁移(与 skin/font 键删除同口径)。
+ * 关注关键词已随「我的关注」功能移除:存量 `followed_keywords` 键同口径留盘。
  */
 private val Context.displayDataStore: DataStore<Preferences> by preferencesDataStore("display_prefs")
-
-/** 关注关键词上限(「我的关注」域多处引用:存储写入兜底 + 管理弹层按钮态与提示文案)。 */
-const val MAX_FOLLOWED_KEYWORDS = 20
 
 class SettingsStore(context: Context) {
 
@@ -151,58 +148,6 @@ class SettingsStore(context: Context) {
         }
     }
 
-    // ===== 我的关注关键词 =====
-
-    /**
-     * 关注关键词流 —— 「我的关注」页的订阅词,最新在前,最多 [MAX_FOLLOWED_KEYWORDS] 个。
-     *
-     * 存储格式:换行分隔的纯字符串(与搜索历史同模式,规避 stringListPreferencesKey),
-     * 读取时 trim + 过滤空串,对历史脏数据容错。匹配在端上完成(见 data 层 FollowMatcher),
-     * 关键词增删只重算过滤、不触发网络请求。
-     */
-    val followedKeywordsFlow: Flow<List<String>> = dataStore.data.map { p ->
-        p[KEY_FOLLOWED_KEYWORDS].orEmpty()
-            .split('\n')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .take(MAX_FOLLOWED_KEYWORDS)
-    }
-
-    /**
-     * 添加一个关注关键词:去首尾空白、空串不存、忽略大小写去重(已存在则移到最前)、
-     * 已达上限静默忽略。返回是否真的写入(调用方据此提示「已达上限」)。
-     */
-    suspend fun addFollowedKeyword(keyword: String): Boolean {
-        val k = keyword.trim()
-        if (k.isEmpty()) return false
-        var added = false
-        dataStore.edit { p ->
-            val old = p[KEY_FOLLOWED_KEYWORDS].orEmpty()
-                .split('\n')
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-            if (old.any { it.equals(k, ignoreCase = true) }) return@edit
-            if (old.size >= MAX_FOLLOWED_KEYWORDS) return@edit
-            p[KEY_FOLLOWED_KEYWORDS] = (listOf(k) + old).take(MAX_FOLLOWED_KEYWORDS).joinToString("\n")
-            added = true
-        }
-        return added
-    }
-
-    /** 删除一个关注关键词(忽略大小写匹配存储值,匹配不到则无操作)。 */
-    suspend fun removeFollowedKeyword(keyword: String) {
-        val k = keyword.trim()
-        if (k.isEmpty()) return
-        dataStore.edit { p ->
-            val old = p[KEY_FOLLOWED_KEYWORDS].orEmpty()
-                .split('\n')
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-            p[KEY_FOLLOWED_KEYWORDS] =
-                old.filterNot { it.equals(k, ignoreCase = true) }.joinToString("\n")
-        }
-    }
-
     // ===== 摘要源「已查看」指纹(摘要 Tab chips 未读圆点) =====
 
     /**
@@ -211,7 +156,7 @@ class SettingsStore(context: Context) {
      * 当前指纹 ≠ 已查看指纹 = 该源有新内容未查看 → 亮圆点;查看页面即写入
      * 当前指纹,圆点熄灭;下一批新快照指纹变化 → 重新亮起。
      *
-     * 存储格式:换行分隔的 "源key=毫秒" 行(同关注词的单字符串模式),
+     * 存储格式:换行分隔的 "源key=毫秒" 行(同搜索历史的单字符串模式),
      * 读取时容错跳过格式异常行。
      */
     val summarySeenFlow: Flow<Map<String, Long>> = dataStore.data.map { p ->
@@ -244,7 +189,6 @@ class SettingsStore(context: Context) {
         val KEY_LANGUAGE = stringPreferencesKey("language")
         val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history")
         val KEY_SOURCE_ORDER = stringPreferencesKey("source_order")
-        val KEY_FOLLOWED_KEYWORDS = stringPreferencesKey("followed_keywords")
         val KEY_SUMMARY_SEEN = stringPreferencesKey("summary_seen")
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         const val MAX_SEARCH_HISTORY = 10
