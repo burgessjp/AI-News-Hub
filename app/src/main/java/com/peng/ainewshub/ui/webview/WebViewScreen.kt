@@ -14,6 +14,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -35,7 +36,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +47,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -58,6 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -78,11 +87,16 @@ import com.peng.ainewshub.data.repo.FavoritesRepository
 import com.peng.ainewshub.data.repo.TranslationRepository
 import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.LoadingState
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.copyToClipboard
+import com.peng.ainewshub.ui.components.rememberHaptics
+import com.peng.ainewshub.ui.components.shareText
 import com.peng.ainewshub.ui.theme.AppText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -117,6 +131,7 @@ import com.peng.ainewshub.data.prefs.FontScale
  * (两个 Client + 滚动/长按/下载监听)、顶栏、弹窗与「继续上次阅读」chip。
  */
 @SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WebViewScreen(
     url: String,
@@ -248,10 +263,24 @@ fun WebViewScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // 系统返回键:网页有内部历史时先退历史(WebView 内的站内跳转不应一键退出整页);
-    // 无历史时不拦截,交给外层(MainActivity)pop 整页。Compose 内层 BackHandler 优先于外层。
-    androidx.activity.compose.BackHandler(enabled = webCanGoBack && fullscreenView == null) {
-        webViewRef.web?.goBack()
+    // 系统返回键/手势:网页有内部历史时先退历史(WebView 内的站内跳转不应一键退出
+    // 整页);无历史时不拦截,交给外层(MainActivity)pop 整页。内层 handler 优先于外层。
+    // 预测返回手势:进度实时把 WebView 缩小到 0.9(与页面级 predictive pop 同语言),
+    // 松手完成回退后回弹;中途取消原路回弹。
+    val webBackScale = remember { Animatable(1f) }
+    PredictiveBackHandler(enabled = webCanGoBack && fullscreenView == null) { progress ->
+        try {
+            progress.collect { event ->
+                webBackScale.snapTo(1f - 0.1f * event.progress)
+            }
+            webViewRef.web?.goBack()
+            webBackScale.animateTo(1f, spring(stiffness = Motion.SPRING_STIFFNESS))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            withContext(NonCancellable) {
+                webBackScale.animateTo(1f, spring(stiffness = Motion.SPRING_STIFFNESS))
+            }
+            throw e
+        }
     }
     // 视频全屏时返回键先退全屏(声明在上方 BackHandler 之后,同层级后声明者优先)。
     // onHideCustomView 是 WebChromeClient 公开方法,直接调用即走我们的 override 复位状态。
@@ -429,18 +458,27 @@ fun WebViewScreen(
                         }
                     },
                     actions = {
-                        // 收藏当前页(toggle):文字按钮双态(去图标)——已藏 = 报纸红
+                        // 收藏当前页(toggle):文字按钮双态(去图标)——已藏 = 报纸红。
+                        // 颜色过渡 + 落定触感:状态切换不再硬跳
+                        val haptics = rememberHaptics()
+                        val isFavorited = favoriteEntity != null
+                        val favColor by animateColorAsState(
+                            targetValue = if (isFavorited) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+                            label = "favColor"
+                        )
                         Text(
                             text = stringResource(
-                                if (favoriteEntity != null) R.string.webview_action_unfavorite
+                                if (isFavorited) R.string.webview_action_unfavorite
                                 else R.string.webview_action_favorite
                             ),
                             style = AppText.caption,
-                            fontWeight = if (favoriteEntity != null) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (favoriteEntity != null) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (isFavorited) FontWeight.SemiBold else FontWeight.Normal,
+                            color = favColor,
                             modifier = Modifier
                                 .clickable {
+                                    haptics.tick()
                                     scope.launch {
                                         val favorited = favoritesRepo.toggle(currentUrl, pageTitle, source)
                                         toast(
@@ -726,7 +764,13 @@ fun WebViewScreen(
                         applyDarkTheme(web.settings, darkTheme)
                         web.settings.textZoom = (fontScale.scale * 100).roundToInt()
                     },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // 预测返回手势的跟手缩放(值只在 draw 阶段读取)
+                        .graphicsLayer {
+                            scaleX = webBackScale.value
+                            scaleY = webBackScale.value
+                        }
                 )
 
                 // 顶部加载进度条(2dp 细线,加载完成淡出)
@@ -842,65 +886,62 @@ fun WebViewScreen(
         }
     }
 
-    // 长按图片/链接的操作弹窗
+    // 长按图片/链接的动作弹层:底部弹层(ModalBottomSheet)就地操作,
+    // 替代原居中 AlertDialog —— 拇指可达,且与全 App 弹层语言一致;
+    // 动作在分享/复制/浏览器打开之外,图片另有保存与复制图片地址
     longPressTarget?.let { target ->
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { longPressTarget = null },
-            title = {
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 20.dp)
+            ) {
                 Text(
-                    stringResource(
+                    text = stringResource(
                         if (target is LongPressTarget.Image) R.string.webview_dialog_image
                         else R.string.webview_dialog_link
-                    )
+                    ),
+                    style = AppText.titleSection
                 )
-            },
-            text = {
-                Column {
-                    Text(
-                        text = target.url,
-                        style = AppText.caption,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    if (target is LongPressTarget.Image) {
-                        TextButton(
-                            onClick = {
-                                longPressTarget = null
-                                savePressedImage(target.url)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(stringResource(R.string.webview_action_save_image)) }
-                        TextButton(
-                            onClick = {
-                                longPressTarget = null
-                                copyText(target.url)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(stringResource(R.string.webview_action_copy_image_url)) }
-                    } else {
-                        TextButton(
-                            onClick = {
-                                longPressTarget = null
-                                copyText(target.url)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(stringResource(R.string.webview_menu_copy_link)) }
-                        TextButton(
-                            onClick = {
-                                longPressTarget = null
-                                openInBrowser(target.url)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(stringResource(R.string.webview_menu_open_browser)) }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = target.url,
+                    style = AppText.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                if (target is LongPressTarget.Image) {
+                    SheetAction(stringResource(R.string.webview_action_save_image)) {
+                        longPressTarget = null
+                        savePressedImage(target.url)
+                    }
+                    SheetAction(stringResource(R.string.webview_action_copy_image_url)) {
+                        longPressTarget = null
+                        copyText(target.url)
+                    }
+                } else {
+                    SheetAction(stringResource(R.string.webview_menu_copy_link)) {
+                        longPressTarget = null
+                        copyText(target.url)
+                    }
+                    SheetAction(stringResource(R.string.webview_menu_open_browser)) {
+                        longPressTarget = null
+                        openInBrowser(target.url)
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { longPressTarget = null }) { Text(stringResource(R.string.common_cancel)) }
+                // 分享:图片分享地址(下载图片本体不在本动作范围),链接直接分享 URL
+                SheetAction(stringResource(R.string.common_share)) {
+                    longPressTarget = null
+                    shareText(context, target.url, target.url)
+                }
             }
-        )
+        }
     }
 
     // 翻译弹层:原文/译文对照,逐批渐进刷新;半屏起步,可拖拽全屏/拖下关闭
@@ -931,6 +972,22 @@ fun WebViewScreen(
             dismissButton = {
                 TextButton(onClick = { showAiConfigDialog = false }) { Text(stringResource(R.string.common_cancel)) }
             }
+        )
+    }
+}
+
+/** 长按弹层动作行:通栏文字按钮(左对齐),与诊断弹层按钮同语言。 */
+@Composable
+private fun SheetAction(label: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = label,
+            style = AppText.body,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

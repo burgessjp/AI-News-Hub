@@ -67,7 +67,7 @@ import com.peng.ainewshub.ui.ItemsViewModel
 import com.peng.ainewshub.ui.NewsCard
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.dayKeyOf
-import com.peng.ainewshub.ui.components.BottomBarReservedHeight
+import com.peng.ainewshub.ui.components.BottomBarPillHeight
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.rememberHaptics
@@ -226,12 +226,14 @@ fun ItemsScreen(
                                 ) {
                                     LazyColumn(
                                         state = listState,
-                                        // 根 tab 底部预留浮动药丸底栏的高度(reserveBottomBarSpace),
-                                        // 避免末项被遮挡;二级页底栏已隐藏,只留常规间距。
+                                        // 根 tab 底部预留页脚条高度 + 呼吸空间
+                                        //(reserveBottomBarSpace;与「今天」页同口径,
+                                        // 底栏为不透明页脚条,不再沿用悬浮药丸时代预留);
+                                        // 二级页底栏已隐藏,只留常规间距。
                                         // 顶部留 4dp 与顶栏发丝线拉开间距。
                                         contentPadding = PaddingValues(
                                             top = 4.dp,
-                                            bottom = if (reserveBottomBarSpace) BottomBarReservedHeight else 16.dp
+                                            bottom = if (reserveBottomBarSpace) BottomBarPillHeight + 16.dp else 16.dp
                                         ),
                                         modifier = Modifier.fillMaxSize()
                                     ) {
@@ -306,12 +308,12 @@ fun ItemsScreen(
             modifier = Modifier.align(Alignment.BottomEnd)
         ) {
             // 回顶按钮:直角纸面块 + 发丝描边(刊物语言,替代 MD3 彩色 FAB)。
-            // 根 tab 底部留白避开底栏;二级页无悬浮底栏只留常规间距;左右 18dp 与列表对齐
+            // 根 tab 底部留白避开页脚条底栏;二级页无底栏只留常规间距;左右 18dp 与列表对齐
             Box(
                 modifier = Modifier
                     .padding(
                         end = 18.dp,
-                        bottom = if (reserveBottomBarSpace) BottomBarReservedHeight else 24.dp
+                        bottom = if (reserveBottomBarSpace) BottomBarPillHeight + 24.dp else 24.dp
                     )
                     .clip(MaterialTheme.shapes.extraSmall)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)

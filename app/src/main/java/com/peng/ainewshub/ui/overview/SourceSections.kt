@@ -1,7 +1,9 @@
 package com.peng.ainewshub.ui.overview
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +23,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +45,8 @@ import com.peng.ainewshub.data.repo.SummaryItem
 import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.data.source.SourceFreshness
 import com.peng.ainewshub.ui.UiState
+import com.peng.ainewshub.ui.components.RowOverflowMenu
+import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.components.ShimmerBox
 import com.peng.ainewshub.ui.components.ShimmerHost
 import com.peng.ainewshub.ui.more.sourceMeta
@@ -156,8 +163,8 @@ internal fun SourceSectionHeader(
  * 分源全量弹层 —— 「今天」页区块头「查看全部 N 条 ›」点开的承载层(原 push 源
  * 完整列表二级页改为弹层呈现):数据即区块摘要的全量条目(区块只平铺 3 条,
  * [SummaryContent.Structured] / [SummaryContent.Plain] 本就持有当批完整列表),
- * 零新增取数。结构对齐关注命中弹层(FollowsHitsSheet):titleSection 标题 +
- * 滚动内容列,点遮罩/下拉关闭,全屏展开(条目多需要展示空间);条目行原样
+ * 零新增取数。结构:titleSection 标题 + 滚动内容列,点遮罩/下拉关闭,
+ * 全屏展开(条目多需要展示空间);条目行原样
  * 复用 [SourceSummaryItemRow] / [SourcePlainLineRow](源强调色/已读弱化/点开
  * 原文同今天页)。Loading/Error/摘要缺失仍走源二级页,不经本弹层。
  */
@@ -176,14 +183,14 @@ internal fun SourceListSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
-        // 水平边距不在列上统一加:条目行自带 18dp,标题单独补齐对齐(同 FollowsHitsSheet)
+        // 水平边距不在列上统一加:条目行自带 18dp,标题单独补齐对齐
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp)
         ) {
-            // 弹层标题对齐全 App 弹层惯例 titleSection(20sp),与 FollowsHitsSheet 同构
+            // 弹层标题对齐全 App 弹层惯例 titleSection(20sp)
             Text(
                 text = sourceMeta(source).title,
                 style = AppText.titleSection,
@@ -238,16 +245,23 @@ internal fun SourceSectionSkeleton() {
     }
 }
 
-/** v2 结构化条目行(分源区块内):序号(源强调色,24dp 槽与 Top10/关注段成列)+ 富文本行,已读弱化,可点直达原文。 */
+/**
+ * v2 结构化条目行(分源区块内):序号(源强调色,24dp 槽与 Top10 成列)+ 富文本行,
+ * 已读弱化,可点直达原文;长按弹动作菜单(分享/复制链接/浏览器打开,有链接时)。
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SourceSummaryItemRow(
     index: Int,
     item: SummaryItem,
     accent: Color,
     isRead: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
     // desc 降档样式(onSurfaceVariant 灰 + bodySmall 小一号)须在组合上下文取值:
     // AppText 随字号档(fontScale)缩放,纯函数内不可硬编码;remember key 含
     // isRead/bodySmall/色值,已读弱化、字号档与深浅色切换都触发重算
@@ -262,29 +276,43 @@ internal fun SourceSummaryItemRow(
         )
         renderItemLine(item.title, item.desc, descStyle)
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (item.url.isNotBlank()) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 18.dp, vertical = 5.dp)
-    ) {
-        // 序号列:24dp 固定槽 + 12dp 间距,与 Top10/关注段正文起点成列(54dp);
-        // 字形/源强调色保留分源身份,单行条目顶对齐微调贴首行视觉基线
-        Text(
-            text = "%02d".format(index + 1),
-            style = AppText.bodySmall,
-            fontWeight = FontWeight.Bold,
-            color = accent,
+    Box(modifier = modifier) {
+        Row(
             modifier = Modifier
-                .width(24.dp)
-                .padding(top = 2.dp)
-        )
-        Spacer(Modifier.size(12.dp))
-        Text(
-            // 不限行数:摘要条目在本区块即全文,完整可读(长尾靠「查看全部」承接)
-            text = line,
-            style = AppText.body,
-            color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface
+                .fillMaxWidth()
+                .then(
+                    if (item.url.isNotBlank()) Modifier.combinedClickable(
+                        onClick = onClick,
+                        onLongClick = { haptics.tick(); menuOpen = true }
+                    ) else Modifier
+                )
+                .padding(horizontal = 18.dp, vertical = 5.dp)
+        ) {
+            // 序号列:24dp 固定槽 + 12dp 间距,与 Top10 正文起点成列(54dp);
+            // 字形/源强调色保留分源身份,单行条目顶对齐微调贴首行视觉基线
+            Text(
+                text = "%02d".format(index + 1),
+                style = AppText.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                modifier = Modifier
+                    .width(24.dp)
+                    .padding(top = 2.dp)
+            )
+            Spacer(Modifier.size(12.dp))
+            Text(
+                // 不限行数:摘要条目在本区块即全文,完整可读(长尾靠「查看全部」承接)
+                text = line,
+                style = AppText.body,
+                color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface
+            )
+        }
+        // 长按动作菜单(分享/复制链接/浏览器打开)
+        RowOverflowMenu(
+            expanded = menuOpen,
+            onDismiss = { menuOpen = false },
+            title = item.title,
+            url = item.url
         )
     }
 }

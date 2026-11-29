@@ -59,8 +59,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
-        <!-- singleTask:单 Activity 架构,桌面小组件点击把既有任务带回前台走 onNewIntent,
-             避免每次点击都新开 Activity 实例 -->
+        <!-- singleTask:单 Activity 架构,外部深链把既有任务带回前台走 onNewIntent,
+             避免每次深链都新开 Activity 实例 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

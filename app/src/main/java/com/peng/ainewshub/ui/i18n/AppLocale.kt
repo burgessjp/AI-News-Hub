@@ -17,7 +17,7 @@ import java.util.Locale
  *    调 [wrap],非 SYSTEM 时用 `createConfigurationContext` 注入目标 Locale;
  *  - SYSTEM 原样返回 —— 跟随系统语言,含 Android 13+ 系统 per-app locale
  *    (manifest `android:localeConfig` 已声明 zh-CN / en);
- *  - 非 Activity 场景(VM 取词、Glance 小组件)同样经 [wrap] 拿局部化 context 再 getString。
+ *  - 非 Activity 场景(VM 取词等)同样经 [wrap] 拿局部化 context 再 getString。
  *
  * 语言选择缓存在内存([cached]),冷启动首次 [current] 调用才阻塞读一次 DataStore
  * (attachBaseContext 是进程最早点,仅一次;后续全走缓存)。
@@ -61,5 +61,5 @@ object AppLocale {
     }
 }
 
-/** 取局部化 context 的便捷扩展(VM / 小组件里 `context.localized().getString(...)`)。 */
+/** 取局部化 context 的便捷扩展(VM 里 `context.localized().getString(...)`)。 */
 fun Context.localized(): Context = AppLocale.wrap(this)

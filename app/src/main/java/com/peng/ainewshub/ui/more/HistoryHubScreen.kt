@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,8 +33,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +73,7 @@ import com.peng.ainewshub.ui.overview.SOURCE_SECTION_MAX_ITEMS
 import com.peng.ainewshub.ui.overview.TopEntryRow
 import com.peng.ainewshub.ui.summary.sourceAccentOf
 import com.peng.ainewshub.ui.theme.AppText
+import kotlinx.coroutines.launch
 
 /**
  * 「过刊」页 —— 报纸合订本式的历史回看:顶部刊期条选一天,下方同页渲染
@@ -106,10 +111,19 @@ fun HistoryHubScreen(
     LaunchedEffect(Unit) { summaryListVm.loadDates() }
     val summaryWindow = (summaryDatesState as? UiState.Success)?.data?.map { it.first }?.toSet()
 
-    // 选中日期:dates 首次到位落最新一天;rememberSaveable 跨进程恢复
+    // 选中日期:dates 首次到位落最新一天;rememberSaveable 跨进程恢复。
+    // 日期翻页走 HorizontalPager(左右滑动换刊),页码 settle 后驱动选中与加载;
+    // 刊期条点选 = animateScrollToPage,「更多日期」弹层 = scrollToPage 直达
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(pageCount = { dates.size })
     var selectedDate by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(dates) {
         if (selectedDate == null && dates.isNotEmpty()) selectedDate = dates.first()
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            dates.getOrNull(page)?.let { if (it != selectedDate) selectedDate = it }
+        }
     }
     val date = selectedDate
 
@@ -166,23 +180,33 @@ fun HistoryHubScreen(
                         IssueStrip(
                             dates = dates,
                             selected = date,
-                            onSelect = { selectedDate = it },
+                            onSelect = { d ->
+                                scope.launch { pagerState.animateScrollToPage(dates.indexOf(d)) }
+                            },
                             onMore = { showAllDates = true }
                         )
-                        if (date == null) {
-                            NewsCardSkeletonList(count = 6)
-                        } else {
-                            IssueDayContent(
-                                digestState = digestState,
-                                summaryStates = summaryStates,
-                                // 窗口已知且不含选中日 → 分源段不渲染,给注记
-                                summaryAvailable = summaryWindow?.contains(date) == true,
-                                summaryWindowKnown = summaryWindow != null,
-                                listState = listState,
-                                onRetryDigest = { overviewVm.retryDigest(date) },
-                                onRetrySource = { summaryVm.retrySource(date, it) },
-                                onOpenUrl = onOpenUrl
-                            )
+                        // 日期翻页器:左右滑动换刊;当前选中页渲染当日内容,
+                        // 相邻页骨架(settle 后加载,与点选刊期条同一条加载路径)
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            val pageDate = dates.getOrNull(page)
+                            if (pageDate != null && pageDate == date) {
+                                IssueDayContent(
+                                    digestState = digestState,
+                                    summaryStates = summaryStates,
+                                    // 窗口已知且不含选中日 → 分源段不渲染,给注记
+                                    summaryAvailable = summaryWindow?.contains(date) == true,
+                                    summaryWindowKnown = summaryWindow != null,
+                                    listState = listState,
+                                    onRetryDigest = { overviewVm.retryDigest(date) },
+                                    onRetrySource = { summaryVm.retrySource(date, it) },
+                                    onOpenUrl = onOpenUrl
+                                )
+                            } else {
+                                NewsCardSkeletonList(count = 6)
+                            }
                         }
                     }
                 }
@@ -210,7 +234,7 @@ fun HistoryHubScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                selectedDate = d
+                                scope.launch { pagerState.scrollToPage(dates.indexOf(d)) }
                                 showAllDates = false
                             }
                             .padding(horizontal = 18.dp, vertical = 12.dp),
@@ -283,7 +307,8 @@ private fun IssueStrip(
                     .clip(CircleShape)
                     .background(cs.surfaceContainerHigh)
                     .clickable(onClick = onMore)
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    // 触控边距撑到 ~38dp 高(裸 chip 仅 ~18dp,太薄)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             )
         }
     }

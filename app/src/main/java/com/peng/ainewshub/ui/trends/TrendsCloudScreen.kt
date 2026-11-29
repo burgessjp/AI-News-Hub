@@ -1,5 +1,7 @@
 package com.peng.ainewshub.ui.trends
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
@@ -25,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,8 +55,10 @@ import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.ErrorKind
 import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.UiState
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 import kotlin.math.abs
@@ -225,6 +230,12 @@ private fun TrendsCloudContent(
  * (remember 缓存,数据 / 布局模式 / 尺寸 / 字号档变化才重排),Canvas 只负责描画。
  * 两种布局模式共用字号分档与配色映射,仅排布引擎与绘制路径不同。
  *
+ * 微动效(入场 / 按压):
+ *  - 入场:按落位序(= 热度序)错峰淡入并微微上浮,大词先落位;布局切换或
+ *    数据更新时重放(替代硬切)。
+ *  - 按压:手指按下词条时该词压暗半档 + 轻触感,松手复位 —— 画布不再是
+ *    「点了才知道能不能点」。
+ *
  * [onWordTap]:点击词条回调(传展示形态 display),空白点击不动作;命中判定
  * 螺旋用词 AABB(竖排词交换宽高),气泡用圆心距离。
  */
@@ -235,6 +246,9 @@ private fun WordCloudCanvas(
     onWordTap: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberHaptics()
+    // 按压中的词条(display;null = 无)—— 仅 draw 阶段读取,不触发重组
+    var pressedTerm by remember { mutableStateOf<String?>(null) }
     BoxWithConstraints(modifier = modifier) {
         val density = LocalDensity.current
         val measurer = rememberTextMeasurer()
@@ -263,27 +277,42 @@ private fun WordCloudCanvas(
                     )
                 }
             }
+            // 入场进度 0→1:错峰窗口占前半程,尾部词条在 1.0 前完成淡入
+            val entrance = remember { Animatable(0f) }
+            LaunchedEffect(placed) {
+                entrance.snapTo(0f)
+                entrance.animateTo(1f, tween(700, easing = Motion.EmphasizedDecel))
+            }
+            val count = placed.size.coerceAtLeast(1)
             Canvas(modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(placed) {
-                    detectTapGestures { pos ->
-                        // 竖排词绕词心转了 90°,可视 AABB 宽高交换
-                        val hit = placed.firstOrNull { word ->
-                            val vertical = word.rotationDeg != 0f
-                            val halfW = (if (vertical) word.layout.size.height else word.layout.size.width) / 2f
-                            val halfH = (if (vertical) word.layout.size.width else word.layout.size.height) / 2f
-                            abs(pos.x - word.center.x) <= halfW && abs(pos.y - word.center.y) <= halfH
+                    detectTapGestures(
+                        onPress = { pos ->
+                            hitSpiralWord(placed, pos)?.let { hit ->
+                                pressedTerm = hit
+                                haptics.tick()
+                            }
+                            tryAwaitRelease()
+                            pressedTerm = null
+                        },
+                        onTap = { pos ->
+                            hitSpiralWord(placed, pos)?.let(onWordTap)
                         }
-                        if (hit != null) onWordTap(hit.term)
-                    }
+                    )
                 }
             ) {
-                placed.forEach { word ->
-                    val color = tierColors[word.tier][word.shade]
+                placed.forEachIndexed { i, word ->
+                    val start = i * 0.5f / count
+                    val p = ((entrance.value - start) / (1f - start)).coerceIn(0f, 1f)
+                    if (p <= 0f) return@forEachIndexed
+                    val alpha = if (word.term == pressedTerm) p * 0.5f else p
+                    val drift = (1f - p) * 10f  // 未落定的词微微下沉,随淡入上浮归位
+                    val color = tierColors[word.tier][word.shade].copy(alpha = alpha)
                     // 落位以词心记录,描画换算回左上角;竖排词绕词心转正
                     val topLeft = Offset(
                         word.center.x - word.layout.size.width / 2f,
-                        word.center.y - word.layout.size.height / 2f
+                        word.center.y - word.layout.size.height / 2f + drift
                     )
                     if (word.rotationDeg != 0f) {
                         rotate(degrees = word.rotationDeg, pivot = word.center) {
@@ -308,33 +337,51 @@ private fun WordCloudCanvas(
                     )
                 }
             }
+            val entrance = remember { Animatable(0f) }
+            LaunchedEffect(bubbles) {
+                entrance.snapTo(0f)
+                entrance.animateTo(1f, tween(700, easing = Motion.EmphasizedDecel))
+            }
+            val count = bubbles.size.coerceAtLeast(1)
             Canvas(modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(bubbles) {
-                    detectTapGestures { pos ->
-                        val hit = bubbles.firstOrNull { b ->
-                            hypot(pos.x - b.center.x, pos.y - b.center.y) <= b.radius
+                    detectTapGestures(
+                        onPress = { pos ->
+                            hitBubbleWord(bubbles, pos)?.let { hit ->
+                                pressedTerm = hit
+                                haptics.tick()
+                            }
+                            tryAwaitRelease()
+                            pressedTerm = null
+                        },
+                        onTap = { pos ->
+                            hitBubbleWord(bubbles, pos)?.let(onWordTap)
                         }
-                        if (hit != null) onWordTap(hit.term)
-                    }
+                    )
                 }
             ) {
-                bubbles.forEach { b ->
+                bubbles.forEachIndexed { i, b ->
+                    val start = i * 0.5f / count
+                    val p = ((entrance.value - start) / (1f - start)).coerceIn(0f, 1f)
+                    if (p <= 0f) return@forEachIndexed
+                    val alpha = if (b.term == pressedTerm) p * 0.5f else p
+                    val drift = (1f - p) * 10f
                     val color = tierColors[b.tier][b.shade]
-                    // 气泡底走分档色弱化档(徽章/药丸同款透明度),文字全透明压底,
+                    // 气泡底走分档色弱化档(徽章/药丸同款透明度),文字同 alpha 压底,
                     // 相邻气泡靠档位色差区分,不加描边保持干净
                     drawCircle(
                         color = color,
-                        alpha = AppAlpha.badgeOverlay,
+                        alpha = AppAlpha.badgeOverlay * alpha,
                         radius = b.radius,
-                        center = b.center
+                        center = Offset(b.center.x, b.center.y + drift)
                     )
                     drawText(
                         b.layout,
-                        color = color,
+                        color = color.copy(alpha = alpha),
                         topLeft = Offset(
                             b.center.x - b.layout.size.width / 2f,
-                            b.center.y - b.layout.size.height / 2f
+                            b.center.y - b.layout.size.height / 2f + drift
                         )
                     )
                 }
@@ -342,6 +389,19 @@ private fun WordCloudCanvas(
         }
     }
 }
+
+/** 螺旋模式命中判定:竖排词绕词心转了 90°,可视 AABB 宽高交换。 */
+private fun hitSpiralWord(placed: List<PlacedCloudWord>, pos: Offset): String? =
+    placed.firstOrNull { word ->
+        val vertical = word.rotationDeg != 0f
+        val halfW = (if (vertical) word.layout.size.height else word.layout.size.width) / 2f
+        val halfH = (if (vertical) word.layout.size.width else word.layout.size.height) / 2f
+        abs(pos.x - word.center.x) <= halfW && abs(pos.y - word.center.y) <= halfH
+    }?.term
+
+/** 气泡模式命中判定:圆心距离。 */
+private fun hitBubbleWord(bubbles: List<PlacedBubbleWord>, pos: Offset): String? =
+    bubbles.firstOrNull { b -> hypot(pos.x - b.center.x, pos.y - b.center.y) <= b.radius }?.term
 
 /**
  * 词云词条落位结果(螺旋模式):整词一次测量布局 + 词心位置 +

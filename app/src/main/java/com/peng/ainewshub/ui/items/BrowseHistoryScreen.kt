@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,9 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -61,6 +60,8 @@ import com.peng.ainewshub.data.db.BrowseHistoryEntity
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.ui.BrowseHistoryViewModel
 import com.peng.ainewshub.ui.EmptyState
+import com.peng.ainewshub.ui.UiToasts
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.SectionHeader
@@ -79,7 +80,7 @@ import java.util.Locale
  * 交互:
  *  - 顶栏右上:按域名/按时间分组切换 / 清空全部
  *  - 列表项:字母占位块 + 标题 + host·来源·相对时间,点击重新打开(自动计数+1)
- *  - 左滑单条删除 + Snackbar 撤销
+ *  - 左滑单条删除,行淡出、下方行平滑上移;撤销走全局轻提示胶囊(顶部)
  *  - 按域名分组时,同 host 聚合,加 section header
  *  - 空态:复用 [EmptyState]
  *
@@ -106,25 +107,7 @@ fun BrowseHistoryScreen(
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
-    val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
-    // 暂存最近一次删除,供 Snackbar 撤销(单条撤销;连续删多条只撤销最后一条)
-    var lastDeleted by remember { mutableStateOf<BrowseHistoryEntity?>(null) }
-
-    // 删除后弹 Snackbar 提示撤销
-    LaunchedEffect(lastDeleted) {
-        lastDeleted?.let { entity ->
-            val r = snackbarHostState.showSnackbar(
-                message = context.getString(R.string.history_deleted),
-                actionLabel = context.getString(R.string.history_undo)
-            )
-            if (r == SnackbarResult.ActionPerformed) {
-                // 撤销 = 原样恢复实体(保留原 visitCount/visitedAt,不新增访问)
-                vm.restore(entity)
-            }
-            lastDeleted = null
-        }
-    }
 
     if (showClearDialog) {
         AlertDialog(
@@ -145,7 +128,6 @@ fun BrowseHistoryScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.history_title),
@@ -195,8 +177,15 @@ fun BrowseHistoryScreen(
                     listState = listState,
                     onClick = { e -> onOpenUrl(e.url, e.title, e.source) },
                     onSwipeDelete = { e ->
-                        lastDeleted = e
                         vm.delete(e.url)
+                        // 撤销走全局顶部胶囊(与全 App 轻提示同宿主;此前为页底 Snackbar)
+                        UiToasts.show(
+                            context.getString(R.string.history_deleted),
+                            context.getString(R.string.history_undo)
+                        ) {
+                            // 撤销 = 原样恢复实体(保留原 visitCount/visitedAt,不新增访问)
+                            vm.restore(e)
+                        }
                     },
                     onLoadMore = vm::loadMore
                 )
@@ -276,7 +265,12 @@ private fun HistoryList(
                         entity = e,
                         showHost = false, // 分组头已显示 host,行内不再重复
                         onClick = { onClick(e) },
-                        onSwipeDelete = { onSwipeDelete(e) }
+                        onSwipeDelete = { onSwipeDelete(e) },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
+                            placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+                        )
                     )
                 }
             }
@@ -286,7 +280,12 @@ private fun HistoryList(
                     entity = e,
                     showHost = true,
                     onClick = { onClick(e) },
-                    onSwipeDelete = { onSwipeDelete(e) }
+                    onSwipeDelete = { onSwipeDelete(e) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
+                        placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+                    )
                 )
             }
         }
@@ -314,7 +313,8 @@ private fun HistoryRow(
     entity: BrowseHistoryEntity,
     showHost: Boolean,
     onClick: () -> Unit,
-    onSwipeDelete: () -> Unit
+    onSwipeDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -333,6 +333,7 @@ private fun HistoryRow(
 
     SwipeToDismissBox(
         state = dismissState,
+        modifier = modifier,
         backgroundContent = {
             Box(
                 modifier = Modifier

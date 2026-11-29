@@ -52,6 +52,18 @@ class OverviewViewModel(application: Application) : AndroidViewModel(application
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    /**
+     * 综述折叠态(今天页 Hero「展开/收起」):上提到 VM,push 二级页(阅读原文)
+     * 返回后保持;过刊页(HistoryHub)不共用 —— 回看场景折叠态仍为页内瞬态。
+     */
+    private val _digestExpanded = MutableStateFlow(false)
+    val digestExpanded: StateFlow<Boolean> = _digestExpanded.asStateFlow()
+
+    /** 展开/收起综述(今天页 Hero 调用)。 */
+    fun setDigestExpanded(expanded: Boolean) {
+        _digestExpanded.value = expanded
+    }
+
     /** 防重复守卫:任一加载(自动/强刷)进行中即拒绝新请求,不驱动 UI。 */
     private var inFlight = false
 

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -53,7 +54,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -184,7 +187,26 @@ fun SearchScreen(
                     )
                 }
             } else when (val s = state) {
-                is UiState.Loading -> LoadingState()
+                // 换词加载中:已有旧结果时保留展示,顶部 2dp 细进度条示意
+                //(不整屏转圈清空,旧→新的连续感);无旧结果才整屏 loading
+                is UiState.Loading -> if (items.isNotEmpty()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(2.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = Color.Transparent,
+                            strokeCap = StrokeCap.Round,
+                            gapSize = 0.dp
+                        )
+                        SearchResultList(
+                            items = items,
+                            onItemClick = onItemClick,
+                            listState = listState
+                        )
+                    }
+                } else {
+                    LoadingState()
+                }
                 is UiState.Error -> com.peng.ainewshub.ui.ErrorState(
                     message = s.message,
                     title = stringResource(R.string.search_error_title),
@@ -198,24 +220,41 @@ fun SearchScreen(
                             subtitle = stringResource(R.string.items_try_other_keyword),
                         )
                     } else {
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(vertical = 4.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            items(items = items, key = { it.id }) { item ->
-                                NewsCard(item = item, onClick = { onItemClick(item) })
-                                if (item.id != items.last().id) {
-                                    androidx.compose.material3.HorizontalDivider(
-                                        thickness = 0.5.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant,
-                                        modifier = Modifier.padding(start = 72.dp, end = 18.dp)
-                                    )
-                                }
-                            }
-                        }
+                        SearchResultList(
+                            items = items,
+                            onItemClick = onItemClick,
+                            listState = listState
+                        )
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 搜索结果列表 —— Loading(旧结果保留)与 Success 两分支共用;
+ * 首个结果之上的细进度条由 Loading 分支自行叠加。
+ */
+@Composable
+private fun SearchResultList(
+    items: List<NewsItem>,
+    onItemClick: (NewsItem) -> Unit,
+    listState: LazyListState
+) {
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(vertical = 4.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(items = items, key = { it.id }) { item ->
+            NewsCard(item = item, onClick = { onItemClick(item) })
+            if (item.id != items.last().id) {
+                androidx.compose.material3.HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(start = 72.dp, end = 18.dp)
+                )
             }
         }
     }

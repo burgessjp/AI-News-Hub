@@ -1,5 +1,11 @@
 package com.peng.ainewshub.ui.weekly
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,8 +36,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,10 +64,12 @@ import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.DoubleRule
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.archiveDateLabel
 import com.peng.ainewshub.ui.components.rememberReadUrls
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -90,10 +102,19 @@ fun WeeklyScreen(
     LaunchedEffect(Unit) { vm.loadDates() }
     val dates = (datesState as? UiState.Success)?.data.orEmpty()
 
-    // 选中期次:dates 首次到位落最新一期;rememberSaveable 跨进程恢复
+    // 选中期次:dates 首次到位落最新一期;rememberSaveable 跨进程恢复。
+    // 换刊走 HorizontalPager(左右滑动换期),页码 settle 后驱动选中与加载;
+    // 「往期」弹层选期 = scrollToPage 直达
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(pageCount = { dates.size })
     var selectedWeek by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(dates) {
         if (selectedWeek == null && dates.isNotEmpty()) selectedWeek = dates.first()
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            dates.getOrNull(page)?.let { if (it != selectedWeek) selectedWeek = it }
+        }
     }
     val week = selectedWeek
 
@@ -154,35 +175,61 @@ fun WeeklyScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            when (val s = datesState) {
-                is UiState.Loading -> NewsCardSkeletonList(count = 6)
-                is UiState.Error -> if (s.kind == ErrorKind.NoData) {
-                    EmptyState(
-                        title = stringResource(R.string.weekly_no_data_title),
-                        subtitle = stringResource(R.string.weekly_no_data_subtitle)
+            // 状态分支带淡入淡出(contentKey 取状态类):骨架→内容、换期不硬切;
+            // 同类状态内的数据更新不重放动画
+            AnimatedContent(
+                targetState = datesState,
+                contentKey = { it::class },
+                transitionSpec = {
+                    ContentTransform(
+                        targetContentEnter = fadeIn(tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)),
+                        initialContentExit = fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel)),
+                        // 尺寸过渡不裁剪:骨架↔内容高度变化期间不切掉内容边缘
+                        sizeTransform = SizeTransform(clip = false)
                     )
-                } else {
-                    ErrorState(
-                        message = s.message,
-                        title = stringResource(R.string.weekly_error_title),
-                        onRetry = { vm.loadDates() }
-                    )
-                }
-                is UiState.Success -> {
-                    if (dates.isEmpty()) {
+                },
+                label = "weekly-state"
+            ) { s ->
+                when (s) {
+                    is UiState.Loading -> NewsCardSkeletonList(count = 6)
+                    is UiState.Error -> if (s.kind == ErrorKind.NoData) {
                         EmptyState(
                             title = stringResource(R.string.weekly_no_data_title),
                             subtitle = stringResource(R.string.weekly_no_data_subtitle)
                         )
-                    } else if (week == null) {
-                        NewsCardSkeletonList(count = 6)
                     } else {
-                        WeeklyIssueContent(
-                            digestState = digestState,
-                            listState = listState,
-                            onRetry = { vm.retryIssue(week) },
-                            onOpenUrl = onOpenUrl
+                        ErrorState(
+                            message = s.message,
+                            title = stringResource(R.string.weekly_error_title),
+                            onRetry = { vm.loadDates() }
                         )
+                    }
+                    is UiState.Success -> {
+                        if (dates.isEmpty()) {
+                            EmptyState(
+                                title = stringResource(R.string.weekly_no_data_title),
+                                subtitle = stringResource(R.string.weekly_no_data_subtitle)
+                            )
+                        } else {
+                            // 期次翻页器:左右滑动换期;当前选中页渲染该期内容,
+                            // 相邻页骨架(settle 后加载,与「往期」弹层同一条加载路径)
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier.fillMaxSize()
+                            ) { page ->
+                                val pageWeek = dates.getOrNull(page)
+                                if (pageWeek != null && pageWeek == week) {
+                                    WeeklyIssueContent(
+                                        digestState = digestState,
+                                        listState = listState,
+                                        onRetry = { vm.retryIssue(week) },
+                                        onOpenUrl = onOpenUrl
+                                    )
+                                } else {
+                                    NewsCardSkeletonList(count = 6)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -210,7 +257,7 @@ fun WeeklyScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                selectedWeek = w
+                                scope.launch { pagerState.scrollToPage(dates.indexOf(w)) }
                                 showHistory = false
                             }
                             .padding(horizontal = 18.dp, vertical = 12.dp),
@@ -384,7 +431,8 @@ private fun WeeklyIssueContent(
                             onClick = {
                                 onOpenUrl(item.url, item.title,
                                           SummaryRepository.titleOf(context, item.source))
-                            }
+                            },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
@@ -415,7 +463,8 @@ private fun WeeklyIssueContent(
 private fun WeeklyItemRow(
     item: com.peng.ainewshub.data.repo.WeeklyIssueItem,
     isRead: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
     // 「头条」前缀与今天页 Top10 共用词条(同一突发语义,不另造同义文案)
@@ -431,7 +480,7 @@ private fun WeeklyItemRow(
         }
     }
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp)

@@ -1,5 +1,11 @@
 package com.peng.ainewshub.ui.trends
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.SectionNotice
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.RankRowSkeletonList
@@ -62,6 +69,8 @@ fun HotwordsScreen(
     trendsVm: TrendsViewModel = viewModel()
 ) {
     val trendsState by trendsVm.state.collectAsStateWithLifecycle()
+    // 展开词条上提 VM:进代表条目/本地搜索返回后展开态保持
+    val expandedTerm by trendsVm.expandedTerm.collectAsStateWithLifecycle()
     // 历史热词日期弹层(原历史回顾 hub 热词段迁移至此:热词上下文里回看历史榜单)
     var showHistory by rememberSaveable { mutableStateOf(false) }
     val historyVm: TrendsArchiveViewModel = viewModel()
@@ -87,31 +96,49 @@ fun HotwordsScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            when (val s = trendsState) {
-                is TrendsState.Loading -> RankRowSkeletonList(count = 5)
-                is TrendsState.NoData -> SectionNotice(
-                    title = stringResource(R.string.trends_no_data_title),
-                    message = stringResource(R.string.trends_no_data_subtitle),
-                    actionLabel = stringResource(R.string.common_retry),
-                    onAction = { trendsVm.load() }
-                )
-                is TrendsState.Error -> SectionNotice(
-                    title = stringResource(R.string.trends_load_failed),
-                    message = s.message,
-                    actionLabel = stringResource(R.string.common_retry),
-                    onAction = { trendsVm.load() }
-                )
-                is TrendsState.Success -> TrendsContent(
-                    digest = s.digest,
-                    listState = listState,
-                    onOpenUrl = onOpenUrl,
-                    onOpenCloud = onOpenCloud,
-                    onSearchTerm = onOpenLocalSearch,
-                    bottomReserve = false,
-                    header = {
-                        HistoryTrendsRow(onClick = { showHistory = true })
-                    }
-                )
+            // 状态分支带淡入淡出(contentKey 取状态类):骨架→内容不再硬切;
+            // 同类状态内的数据更新(刷新)不重放动画
+            AnimatedContent(
+                targetState = trendsState,
+                contentKey = { it::class },
+                transitionSpec = {
+                    ContentTransform(
+                        targetContentEnter = fadeIn(tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)),
+                        initialContentExit = fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel)),
+                        // 尺寸过渡不裁剪:骨架↔内容高度变化期间不切掉内容边缘
+                        sizeTransform = SizeTransform(clip = false)
+                    )
+                },
+                label = "hotwords-state"
+            ) { s ->
+                when (s) {
+                    is TrendsState.Loading -> RankRowSkeletonList(count = 5)
+                    is TrendsState.NoData -> SectionNotice(
+                        title = stringResource(R.string.trends_no_data_title),
+                        message = stringResource(R.string.trends_no_data_subtitle),
+                        actionLabel = stringResource(R.string.common_retry),
+                        onAction = { trendsVm.load() }
+                    )
+                    is TrendsState.Error -> SectionNotice(
+                        title = stringResource(R.string.trends_load_failed),
+                        message = s.message,
+                        actionLabel = stringResource(R.string.common_retry),
+                        onAction = { trendsVm.load() }
+                    )
+                    is TrendsState.Success -> TrendsContent(
+                        digest = s.digest,
+                        listState = listState,
+                        onOpenUrl = onOpenUrl,
+                        onOpenCloud = onOpenCloud,
+                        onSearchTerm = onOpenLocalSearch,
+                        bottomReserve = false,
+                        header = {
+                            HistoryTrendsRow(onClick = { showHistory = true })
+                        },
+                        expandedTerm = expandedTerm,
+                        onToggleTerm = { trendsVm.setExpandedTerm(it) }
+                    )
+                }
             }
         }
     }
@@ -143,7 +170,8 @@ private fun HistoryTrendsRow(onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 30.dp, vertical = 6.dp),
+            // 触控边距撑到 ~42dp 高(bodySmall 裸行仅 ~18dp,太薄)
+            .padding(horizontal = 30.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

@@ -53,6 +53,18 @@ class TrendsViewModel(application: Application) : AndroidViewModel(application) 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    /**
+     * 当前展开的词条(单展开,再点收起;null = 全收起)。上提到 VM:热词页进
+     * 代表条目/本地搜索再返回后,展开态不回弹(页内 remember 会随换页销毁)。
+     */
+    private val _expandedTerm = MutableStateFlow<String?>(null)
+    val expandedTerm: StateFlow<String?> = _expandedTerm.asStateFlow()
+
+    /** 展开/收起词条(热词页调用)。 */
+    fun setExpandedTerm(term: String?) {
+        _expandedTerm.value = term
+    }
+
     init {
         load()
     }

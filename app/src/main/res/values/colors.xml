@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 窗口背景 = 纸墨版面底色(Color.kt LightSurface):冷启动首帧窗口与
+         Compose 首帧同色,消灭"先白后墨"的闪变;深色对应 values-night/colors.xml。 -->
+    <color name="window_background">#FBFAF7</color>
+</resources>

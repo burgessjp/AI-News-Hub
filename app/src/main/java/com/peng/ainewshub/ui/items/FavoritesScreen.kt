@@ -26,13 +26,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -60,6 +59,8 @@ import com.peng.ainewshub.data.db.FavoriteEntity
 import com.peng.ainewshub.data.repo.FavoritesRepository
 import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.FavoritesViewModel
+import com.peng.ainewshub.ui.UiToasts
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.rememberHaptics
@@ -77,7 +78,7 @@ import java.util.Locale
  * 交互:
  *  - 顶栏右上:清空全部(确认弹窗)
  *  - 列表项:字母占位块 + 标题 + host·来源·相对时间,点击重新打开
- *  - 左滑单条删除 + Snackbar 撤销
+ *  - 左滑单条删除,行淡出、下方行平滑上移;撤销走全局轻提示胶囊(顶部)
  *  - 空态:复用 [EmptyState]
  *
  * @param repo 由 MainActivity 注入的进程级仓库单例
@@ -102,25 +103,7 @@ fun FavoritesScreen(
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
-    val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
-    // 暂存最近一次删除,供 Snackbar 撤销(单条撤销;连续删多条只撤销最后一条)
-    var lastDeleted by remember { mutableStateOf<FavoriteEntity?>(null) }
-
-    // 删除后弹 Snackbar 提示撤销
-    LaunchedEffect(lastDeleted) {
-        lastDeleted?.let { entity ->
-            val r = snackbarHostState.showSnackbar(
-                message = context.getString(R.string.history_deleted),
-                actionLabel = context.getString(R.string.history_undo)
-            )
-            if (r == SnackbarResult.ActionPerformed) {
-                // 撤销 = 原样恢复实体(保留原 savedAt,不刷新收藏时间)
-                vm.restore(entity)
-            }
-            lastDeleted = null
-        }
-    }
 
     if (showClearDialog) {
         AlertDialog(
@@ -141,7 +124,6 @@ fun FavoritesScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.favorites_title),
@@ -181,8 +163,15 @@ fun FavoritesScreen(
                     listState = listState,
                     onClick = { e -> onOpenUrl(e.url, e.title, e.source) },
                     onSwipeDelete = { e ->
-                        lastDeleted = e
                         vm.delete(e.url)
+                        // 撤销走全局顶部胶囊(与全 App 轻提示同宿主;此前为页底 Snackbar)
+                        UiToasts.show(
+                            context.getString(R.string.history_deleted),
+                            context.getString(R.string.history_undo)
+                        ) {
+                            // 撤销 = 原样恢复实体(保留原 savedAt,不刷新收藏时间)
+                            vm.restore(e)
+                        }
                     },
                     onLoadMore = vm::loadMore
                 )
@@ -246,7 +235,14 @@ private fun FavoritesList(
             FavoriteRow(
                 entity = e,
                 onClick = { onClick(e) },
-                onSwipeDelete = { onSwipeDelete(e) }
+                onSwipeDelete = { onSwipeDelete(e) },
+                // 删除淡出 + 下方行 spring 上移;分页追加的行不播入场(与
+                // ItemsScreen 的 animateItem 决策同因:批量追加动画拖慢测量)
+                modifier = Modifier.animateItem(
+                    fadeInSpec = null,
+                    fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
+                    placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+                )
             )
         }
 
@@ -272,7 +268,8 @@ private fun FavoritesList(
 private fun FavoriteRow(
     entity: FavoriteEntity,
     onClick: () -> Unit,
-    onSwipeDelete: () -> Unit
+    onSwipeDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -291,6 +288,7 @@ private fun FavoriteRow(
 
     SwipeToDismissBox(
         state = dismissState,
+        modifier = modifier,
         backgroundContent = {
             Box(
                 modifier = Modifier

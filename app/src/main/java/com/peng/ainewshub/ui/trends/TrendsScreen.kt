@@ -1,6 +1,8 @@
 package com.peng.ainewshub.ui.trends
 
 import android.content.Context
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +40,7 @@ import com.peng.ainewshub.R
 import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.data.repo.TrendKeyword
 import com.peng.ainewshub.data.repo.TrendsDigest
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.BottomBarPillHeight
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.RankBadge
@@ -48,19 +51,18 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 热词内容共享件 —— 「热词」根屏(HotwordsScreen)与「历史热词」日期页
+ * 热词内容共享件 —— 「热词」二级页(HotwordsScreen)与「历史热词」日期页
  * (TrendsDateScreen)共用的渲染实现。
  *
- * 原 TrendsScreen 根屏已随 v1.4.0 日刊化并入 [HotwordsScreen](「我的关注」
- * 命中流在上、热词榜在下的单页);本文件只保留共享渲染件:
- *  - [TrendsContent]:历史热词日期页的整页渲染(caption + 榜单 + 页脚,自持 LazyColumn)
- *  - [TrendsCaptionRow] / [KeywordRow]:HotwordsScreen 逐 item 复用
+ * 本文件只保留共享渲染件:
+ *  - [TrendsContent]:整页渲染(caption + 榜单 + 页脚,自持 LazyColumn)
+ *  - [TrendsCaptionRow] / [KeywordRow]:逐 item 复用
  *
  * 热词榜行结构(编辑风,去卡片化):[RankBadge] + 排名变化小字(较昨日:+N/-N/持平/
  * 新上榜)+ 热词 + 命中统计 + 14 日 sparkline(Canvas 手绘,不引图表库)+ 涨跌箭头;
  * 行间 0.5dp 发丝线。点击词条整行展开 ≤3 条代表条目(浅底通栏带,标题点击进
- * 内置 WebView);展开区尾部动作行:「+ 关注」一键订阅该词 +「查看全部命中 ›」
- * 带词进本地搜索(两者由根屏传入回调驱动,历史日期页保持 null 不渲染)。
+ * 内置 WebView);展开区尾部动作行:「查看全部命中 ›」带词进本地搜索
+ *(由调用方传入回调驱动,历史日期页保持 null 不渲染)。
  */
 
 /**
@@ -74,6 +76,8 @@ import java.util.Locale
  * 历史日期页保持默认 null → 动作行整体不渲染。
  * [header]:页首自定义行(热词页的「历史热词」入口行),caption 行之上;
  * 历史日期页保持 null 不渲染。
+ * [expandedTerm]/[onToggleTerm]:当前展开的词条与切换回调 —— 热词页上提
+ * ViewModel(进二级页返回保持),历史日期页传页内瞬态。
  */
 @Composable
 internal fun TrendsContent(
@@ -83,11 +87,11 @@ internal fun TrendsContent(
     onOpenCloud: (() -> Unit)? = null,
     onSearchTerm: ((String) -> Unit)? = null,
     bottomReserve: Boolean = true,
-    header: (@Composable () -> Unit)? = null
+    header: (@Composable () -> Unit)? = null,
+    expandedTerm: String? = null,
+    onToggleTerm: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
-    // 当前展开的词条(单展开,再点收起);瞬态 UI 状态,切 tab 丢失可接受
-    var expandedTerm by remember { mutableStateOf<String?>(null) }
     val haptics = rememberHaptics()
     LazyColumn(
         state = listState,
@@ -100,7 +104,7 @@ internal fun TrendsContent(
         }
 
         // 顶部时效 caption:窗口 + 数据截至(归档每日跑批,先交代新鲜度);
-        // 根 tab 在行尾带「词云 ›」入口链接(顶栏无 actions,入口收进内容区)
+        // 热词页在行尾带「词云 ›」入口链接(顶栏无 actions,入口收进内容区)
         item(key = "caption", contentType = "caption") {
             TrendsCaptionRow(digest = digest, onOpenCloud = onOpenCloud)
         }
@@ -111,14 +115,14 @@ internal fun TrendsContent(
             key = { _, k -> "kw-${k.term}" },
             contentType = { _, _ -> "keyword" }
         ) { index, keyword ->
-            Column {
+            Column(modifier = Modifier.animateContentSize(spring(stiffness = Motion.SPRING_STIFFNESS))) {
                 KeywordRow(
                     rank = index + 1,
                     keyword = keyword,
                     expanded = expandedTerm == keyword.term,
                     onToggle = {
                         haptics.tick()
-                        expandedTerm = if (expandedTerm == keyword.term) null else keyword.term
+                        onToggleTerm(if (expandedTerm == keyword.term) null else keyword.term)
                     },
                     onOpenUrl = onOpenUrl,
                     onSearchTerm = onSearchTerm
@@ -180,7 +184,8 @@ internal fun TrendsCaptionRow(
                 modifier = Modifier
                     .clip(MaterialTheme.shapes.small)
                     .clickable(onClick = onOpenCloud)
-                    .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                    // 触控边距撑到 ~40dp 高(caption 裸行仅 ~20dp,太薄)
+                    .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -423,7 +428,8 @@ private fun KeywordItems(
                         modifier = Modifier
                             .clip(MaterialTheme.shapes.small)
                             .clickable(onClickLabel = searchLabel) { onSearchTerm(display) }
-                            .padding(vertical = 2.dp),
+                            // 触控边距撑到 ~40dp 高(caption 裸行仅 ~20dp,太薄)
+                            .padding(horizontal = 4.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(

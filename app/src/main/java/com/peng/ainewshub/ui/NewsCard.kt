@@ -4,10 +4,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +33,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.model.NewsItem
+import com.peng.ainewshub.ui.components.rememberHaptics
+import com.peng.ainewshub.ui.components.RowOverflowMenu
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.weekdayLabel
 import com.peng.ainewshub.ui.theme.AppAlpha
@@ -52,7 +60,9 @@ import java.time.temporal.ChronoUnit
  *  - 左右 18dp / 上下 12dp 留白,行间无卡片描边,依靠列表分隔线区分
  *  - [isRead] 已读过(该条目任一打开 URL 命中浏览历史):标题与时间栏降透明弱化,
  *    由调用方以 rememberReadUrls() 判定后传入;默认 false 保持原样
+ *  - 长按弹动作菜单(分享/复制链接/浏览器打开;链接取 permalink 优先,无链接不启用)
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NewsCard(
     item: NewsItem,
@@ -63,106 +73,122 @@ fun NewsCard(
     val cs = MaterialTheme.colorScheme
     // 已读弱化色:标题与时间栏共用(副行本就是 onSurfaceVariant,无需再弱化)
     val titleColor = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = androidx.compose.material3.ripple(),
-                onClick = onClick
-            )
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // 左栏:时分 HH:mm(年月日已由日期分组条承担)。
-        // alignByBaseline 与右栏首行(标题)基线对齐,取代旧 top padding 硬调
-        // remember:行重组(滚动入视口等)不再重复做 ISO 解析 + 建 Formatter
-        val time = remember(item.publishedAt) { absoluteTime(item.publishedAt) }
-        if (time.isNotEmpty()) {
-            Text(
-                text = time,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (isRead) titleColor else cs.onSurface.copy(alpha = AppAlpha.primaryEmphasis),
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.alignByBaseline()
-            )
-        }
-
-        // 右栏:主内容(基线取自首个有基线的子级 = 标题首行)
-        Column(modifier = Modifier
-            .weight(1f)
-            .alignByBaseline()) {
-            // 标题行:标题(权重 1) + 热度分数(右对齐,自然宽度)
-            //  - 分数提到标题行右侧,与标题首行对齐,避免与底部来源信息混在一起
-            //  - 带火焰图标 + 分值,明示这是"热度",而非无意义的数字
-            if (item.title.isNotBlank()) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Text(
-                        text = item.title,
-                        // titleItem 档位本身即 SemiBold,不再显式覆盖字重
-                        style = AppText.titleItem,
-                        color = titleColor,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (item.score > 0) {
-                        HotBadge(score = item.score)
-                    }
-                }
-            }
-
-            // 摘要
-            if (!item.summary.isNullOrBlank()) {
-                Spacer(Modifier.height(4.dp))
+    // 长按动作菜单:链接 permalink 优先(与详情页「阅读页」同目标)
+    val actionUrl = item.permalink.ifBlank { item.url }
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = onClick,
+                    onLongClick = if (actionUrl.isNotBlank()) {
+                        { haptics.tick(); menuOpen = true }
+                    } else null
+                )
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // 左栏:时分 HH:mm(年月日已由日期分组条承担)。
+            // alignByBaseline 与右栏首行(标题)基线对齐,取代旧 top padding 硬调
+            // remember:行重组(滚动入视口等)不再重复做 ISO 解析 + 建 Formatter
+            val time = remember(item.publishedAt) { absoluteTime(item.publishedAt) }
+            if (time.isNotEmpty()) {
                 Text(
-                    text = item.summary,
-                    style = AppText.bodySmall,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    text = time,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isRead) titleColor else cs.onSurface.copy(alpha = AppAlpha.primaryEmphasis),
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.alignByBaseline()
                 )
             }
 
-            // 底部 meta 行:精选标记 + 来源 · 分类
-            //  (分数已上移到标题行右侧)
-            Spacer(Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (item.selected) {
-                    // 「精」字标:精选状态(去图标),读屏语义经 semantics 保留
-                    val featuredCd = stringResource(R.string.news_card_cd_featured)
+            // 右栏:主内容(基线取自首个有基线的子级 = 标题首行)
+            Column(modifier = Modifier
+                .weight(1f)
+                .alignByBaseline()) {
+                // 标题行:标题(权重 1) + 热度分数(右对齐,自然宽度)
+                //  - 分数提到标题行右侧,与标题首行对齐,避免与底部来源信息混在一起
+                //  - 带火焰图标 + 分值,明示这是"热度",而非无意义的数字
+                if (item.title.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = item.title,
+                            // titleItem 档位本身即 SemiBold,不再显式覆盖字重
+                            style = AppText.titleItem,
+                            color = titleColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (item.score > 0) {
+                            HotBadge(score = item.score)
+                        }
+                    }
+                }
+
+                // 摘要
+                if (!item.summary.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "精",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cs.primary,
-                        modifier = Modifier.semantics { contentDescription = featuredCd }
+                        text = item.summary,
+                        style = AppText.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (item.source.isNotBlank()) {
-                    Text(
-                        text = item.source,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-                if (!item.category.isNullOrBlank()) {
-                    Text(
-                        text = "· " + (item.categoryLabelRes()?.let { stringResource(it) } ?: item.category.orEmpty()),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant,
-                        maxLines = 1
-                    )
+
+                // 底部 meta 行:精选标记 + 来源 · 分类
+                //  (分数已上移到标题行右侧)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (item.selected) {
+                        // 「精」字标:精选状态(去图标),读屏语义经 semantics 保留
+                        val featuredCd = stringResource(R.string.news_card_cd_featured)
+                        Text(
+                            text = "精",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.primary,
+                            modifier = Modifier.semantics { contentDescription = featuredCd }
+                        )
+                    }
+                    if (item.source.isNotBlank()) {
+                        Text(
+                            text = item.source,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                    if (!item.category.isNullOrBlank()) {
+                        Text(
+                            text = "· " + (item.categoryLabelRes()?.let { stringResource(it) } ?: item.category.orEmpty()),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
+        // 长按动作菜单(分享/复制链接/浏览器打开)
+        RowOverflowMenu(
+            expanded = menuOpen,
+            onDismiss = { menuOpen = false },
+            title = item.title,
+            url = actionUrl
+        )
     }
 }
 

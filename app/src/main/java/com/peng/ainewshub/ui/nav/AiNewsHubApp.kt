@@ -77,6 +77,9 @@ private val DARK_SCRIM = 0x801B1B1B.toInt()
 /** 「已是最新批次」轻提示自动消失时长:一眼即过的确认型信息,比原 Snackbar Short(4s)更短促。 */
 private const val BATCH_NOTICE_DURATION_MS = 2_500L
 
+/** 带动作的轻提示(撤销等)自动消失时长:给用户留出看清并点动作的反应时间。 */
+private const val ACTION_NOTICE_DURATION_MS = 6_000L
+
 /** 离线兜底提示自动消失时长:状态类信息需多留几秒读完整句,但仍短于原 Snackbar Long(10s)。 */
 private const val OFFLINE_NOTICE_DURATION_MS = 5_000L
 
@@ -101,7 +104,7 @@ internal fun AiNewsHubApp(
     openSettingsOnLaunch: Boolean = false,
     /** 「直达设置」消费回调(冷启动 extras 与 ainewshub://settings 深链共用;消费后复位,支持热启动重复触发)。 */
     onSettingsConsumed: () -> Unit = {},
-    /** 桌面小组件深链(待消费):非 null 时经 openUrl 统一入口打开,随后回调清空。 */
+    /** 外部 WebView 深链(待消费,ainewshub://web):非 null 时经 openUrl 统一入口打开,随后回调清空。 */
     pendingOpenUrl: Triple<String, String, String?>? = null,
     onPendingUrlConsumed: () -> Unit = {},
     /** ainewshub://tab/<name> 深链(待消费):非 null 时切到该根 tab(清空其二级栈),随后回调清空。 */
@@ -175,6 +178,20 @@ internal fun AiNewsHubApp(
     val systemBarsHost = LocalContext.current as ComponentActivity
     DisposableEffect(darkTheme) {
         WindowCompat.setDecorFitsSystemWindows(systemBarsHost.window, false)
+        // API 35 强制 edge-to-edge 下 setDecorFitsSystemWindows 是空操作,但
+        // Activity.recreate()(应用内切语言)后框架的内容 inset 应用器仍会把
+        // 系统栏 padding 加回 android:id/content(机制:窗口 relaunch 复用期间
+        // sDefaultContentInsetsApplier 生效)→ 内容退到状态栏之下,状态栏区域透出
+        // windowBackground(按系统明暗解析,与 App 主题可错配,深色 App 配奶油底)。
+        // 解法:decor 上设 legacy 布局标志 —— 该应用器开头就检查
+        // SYSTEM_UI_LAYOUT_FLAGS,非零即不加 padding(deprecated 但 API 35 仍生效,
+        // 正是强制 edge-to-edge 之前的老式全屏方案);再重派 insets 触发重算。
+        @Suppress("DEPRECATION")
+        systemBarsHost.window.decorView.systemUiVisibility =
+            android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        systemBarsHost.window.decorView.requestApplyInsets()
         systemBarsHost.enableEdgeToEdge(
             statusBarStyle = if (darkTheme) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                 else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, DARK_SCRIM),
@@ -237,7 +254,7 @@ internal fun AiNewsHubApp(
         }
     }
 
-    // 桌面小组件深链:经 openUrl 统一入口(记浏览历史 + push Page.Web),消费后清空。
+    // 外部 WebView 深链:经 openUrl 统一入口(记浏览历史 + push Page.Web),消费后清空。
     // 与 openSettings 同范式 —— Activity 侧保证冷启动只消费一次(旋转重建不重复 push)。
     LaunchedEffect(pendingOpenUrl) {
         pendingOpenUrl?.let { (url, title, source) ->
@@ -315,9 +332,19 @@ internal fun AiNewsHubApp(
     // 全局轻提示(UiToasts):系统 Toast 的应用内替代。下载/复制/安装提示等
     // 任意调用点经单例通道发文字,这里统一弹顶部胶囊(与上面两条提示同宿主,
     // 同 [BATCH_NOTICE_DURATION_MS] 时长;文字已由调用方拼装完成)。
+    // 带动作的提示(滑删「撤销」)留 6 秒反应时间,纯文字仍 2.5 秒。
     LaunchedEffect(Unit) {
-        UiToasts.events.collect { text ->
-            noticeState.show(text, BATCH_NOTICE_DURATION_MS)
+        UiToasts.events.collect { event ->
+            if (event.actionLabel != null && event.onAction != null) {
+                noticeState.show(
+                    event.text,
+                    ACTION_NOTICE_DURATION_MS,
+                    actionLabel = event.actionLabel,
+                    onAction = event.onAction
+                )
+            } else {
+                noticeState.show(event.text, BATCH_NOTICE_DURATION_MS)
+            }
         }
     }
 

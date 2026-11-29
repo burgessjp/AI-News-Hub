@@ -12,8 +12,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -49,6 +52,8 @@ fun TrendsDateScreen(
 ) {
     val context = LocalContext.current
     val state by vm.digest.collectAsStateWithLifecycle()
+    // 展开词条:回看场景为页内瞬态(与热词页的 VM 上提不同,日期页低频)
+    var expandedTerm by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(date) { vm.loadDigest(date) }
 
@@ -82,7 +87,9 @@ fun TrendsDateScreen(
                     digest = s.data,
                     listState = listState,
                     onOpenUrl = onOpenUrl,
-                    bottomReserve = false
+                    bottomReserve = false,
+                    expandedTerm = expandedTerm,
+                    onToggleTerm = { expandedTerm = it }
                 )
             }
         }

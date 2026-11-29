@@ -52,7 +52,8 @@ class AppTextStyles(
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp * fontScale,
         lineHeight = 30.sp * fontScale,
-        letterSpacing = (-0.5).sp    // 紧字距,呼应设计系统 headline 紧凑现代感
+        letterSpacing = (-0.5).sp,   // 紧字距,呼应设计系统 headline 紧凑现代感
+        fontFeatureSettings = LINING_NUMERALS
     )
 
     /** 二级标题 —— 详情页标题、区块标题。对齐 headlineSmall 降档(20/26/SemiBold)。 */
@@ -61,7 +62,8 @@ class AppTextStyles(
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp * fontScale,
         lineHeight = 26.sp * fontScale,
-        letterSpacing = (-0.3).sp    // 二级标题略收紧
+        letterSpacing = (-0.3).sp,   // 二级标题略收紧
+        fontFeatureSettings = LINING_NUMERALS
     )
 
     /** 三级标题 —— 列表项标题。对齐 Type.kt titleMedium(16/24/SemiBold)。 */
@@ -70,7 +72,8 @@ class AppTextStyles(
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp * fontScale,
         lineHeight = 24.sp * fontScale,
-        letterSpacing = 0.1.sp
+        letterSpacing = 0.1.sp,
+        fontFeatureSettings = LINING_NUMERALS
     )
 
     /** 紧凑标题 —— 子标题、HN 标题。对齐 Type.kt titleSmall(14/20/Medium)。
@@ -80,7 +83,8 @@ class AppTextStyles(
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp * fontScale,
         lineHeight = 20.sp * fontScale,
-        letterSpacing = 0.1.sp
+        letterSpacing = 0.1.sp,
+        fontFeatureSettings = LINING_NUMERALS
     )
 
     /** 正文 —— 对齐 Type.kt bodyMedium(14/22/Normal)。 */
@@ -89,7 +93,8 @@ class AppTextStyles(
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp * fontScale,
         lineHeight = 22.sp * fontScale,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = LINING_NUMERALS
     )
 
     /** 紧凑正文 —— 快讯/评论正文,行高从 22sp 压到 21sp,密集阅读场景。
@@ -99,7 +104,8 @@ class AppTextStyles(
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp * fontScale,
         lineHeight = 21.sp * fontScale,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = LINING_NUMERALS
     )
 
     /** 行高压缩的弱化正文 —— 英文原标题等辅助文本。
@@ -110,7 +116,8 @@ class AppTextStyles(
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp * fontScale,
         lineHeight = 20.sp * fontScale,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = LINING_NUMERALS
     )
 
     /** 辅助正文 —— 译文、摘要。对齐 Type.kt bodySmall(12/18/Normal)。
@@ -121,7 +128,8 @@ class AppTextStyles(
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp * fontScale,
         lineHeight = 18.sp * fontScale,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.4.sp,
+        fontFeatureSettings = LINING_NUMERALS
     )
 
     /** 极小字 —— meta、时间。对齐 Type.kt labelSmall(11/16/Medium)。 */
@@ -130,19 +138,29 @@ class AppTextStyles(
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp * fontScale,
         lineHeight = 16.sp * fontScale,
-        letterSpacing = 0.5.sp
+        letterSpacing = 0.5.sp,
+        fontFeatureSettings = LINING_NUMERALS
     )
 
-    /** 日报大节头 —— 「今日重点 / 我的关注」等版面栏目标题(17/24/SemiBold)。
+    /** 日报大节头 —— 「今日重点」等版面栏目标题(17/24/SemiBold)。
      *  与 body(14)拉开三档,分隔线收敛后大节层级靠它 + 留白承担。 */
     val sectionHead: TextStyle = TextStyle(
         fontFamily = fontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 17.sp * fontScale,
         lineHeight = 24.sp * fontScale,
-        letterSpacing = 0.sp
+        letterSpacing = 0.sp,
+        fontFeatureSettings = LINING_NUMERALS
     )
 }
+
+/**
+ * 衬线字体的数字切回 lining(等高)形态:纸墨宋体默认 oldstyle 数字不等高
+ * (1/2 偏高、3/4 下沉),排名/分数/时间列高低参差。与 Theme.kt 的
+ * [com.peng.ainewshub.ui.theme.AppTypography] 侧 withLiningNumerals 同口径,
+ * 两套字号层全局生效;对 CJK 文字无作用。
+ */
+private const val LINING_NUMERALS = "lnum"
 
 /**
  * 当前主题的 [AppTextStyles],由 [AiNewsHubTheme] 提供。

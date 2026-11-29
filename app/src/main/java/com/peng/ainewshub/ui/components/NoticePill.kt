@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -22,7 +23,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.ui.anim.Motion
@@ -36,13 +39,17 @@ import kotlinx.coroutines.delay
  * @property message 展示文案(调用方拼装好的最终字符串)
  * @property durationMs 展示时长,到点自动淡出;重复 show 会以新的一条重置计时
  * @property tag 可选标识(如离线提示 "offline"),供 [NoticePillState.clearIfTag] 条件撤下
+ * @property actionLabel 可选动作文案(如「撤销」);非空时胶囊尾部渲染动作钮
+ * @property onAction 动作点击回调,调用后胶囊即刻撤下
  * @property id 由 [NoticePillState] 自增分配,驱动宿主按「每条新提示重置计时器」
  */
 data class ActiveNotice(
     val message: String,
     val durationMs: Long,
     val tag: String?,
-    val id: Long
+    val id: Long,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null
 )
 
 /**
@@ -63,8 +70,14 @@ class NoticePillState {
      * 立即展示一条轻提示:顶掉正在显示的上一条并整体重置消失计时。
      * 连续两条相同文案也会因 id 递增被识别为新的一条。
      */
-    fun show(message: String, durationMs: Long, tag: String? = null) {
-        notice = ActiveNotice(message, durationMs, tag, nextId++)
+    fun show(
+        message: String,
+        durationMs: Long,
+        tag: String? = null,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null
+    ) {
+        notice = ActiveNotice(message, durationMs, tag, nextId++, actionLabel, onAction)
         visible = true
     }
 
@@ -142,8 +155,27 @@ fun NoticePillHost(
                     style = AppText.caption,
                     color = cs.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                // 可选动作钮(撤销等):primary 文字钮,点击回调后胶囊即刻撤下
+                if (notice.actionLabel != null && notice.onAction != null) {
+                    val action = notice.onAction
+                    Text(
+                        text = notice.actionLabel,
+                        style = AppText.caption,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.primary,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                action()
+                                state.dismiss()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
     }

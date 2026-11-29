@@ -3,7 +3,15 @@ package com.peng.ainewshub.ui.overview
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
@@ -35,8 +44,11 @@ import com.peng.ainewshub.data.repo.OverviewDigest
 import com.peng.ainewshub.data.repo.OverviewEntry
 import com.peng.ainewshub.data.PipelineSchedule
 import com.peng.ainewshub.data.repo.SummaryRepository
+import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.components.RowOverflowMenu
 import com.peng.ainewshub.ui.components.editionLabel
 import com.peng.ainewshub.ui.components.RankBadge
+import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.ui.theme.TrackingWide
@@ -69,27 +81,42 @@ import java.util.Locale
  * 信息收拢于此,报头不再有日期副标题)→ 衬线正文。
  *
  * digest 折叠:长综述默认收 [DIGEST_COLLAPSED_LINES] 行,仅溢出时出现「展开/收起」
- * (onTextLayout 检测,短综述不渲染按钮);折叠态为瞬态 remember —— push Web 页
- * 返回后回落折叠(AnimatedContent 换页销毁页内 remember,项目无 SaveableStateHolder,
- * 与「默认折叠」意图一致)。
+ * (onTextLayout 检测,短综述不渲染按钮);展开/收起带高度过渡(animateContentSize)。
+ * 折叠态宿主可注入([expanded]/[onToggleExpanded]):今天页上提到 VM,push Web 页
+ * 返回后保持;缺省(过刊页)为页内瞬态 remember。
  *
  * digest 空串但 dataFetchedAt > 0(旧归档)退化为纯文本刊期行。
  */
 @Composable
-internal fun OverviewLead(digest: OverviewDigest) {
+internal fun OverviewLead(
+    digest: OverviewDigest,
+    expanded: Boolean? = null,
+    onToggleExpanded: ((Boolean) -> Unit)? = null
+) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     if (digest.digest.isNotBlank()) {
-        var expanded by remember { mutableStateOf(false) }
+        // 折叠态:有宿主(今天页 VM)走宿主,无宿主(过刊页)页内瞬态
+        var localExpanded by remember { mutableStateOf(false) }
+        val hostExpanded = expanded
+        val hostToggle = onToggleExpanded
+        val isExpanded = hostExpanded ?: localExpanded
+        val toggle: () -> Unit = if (hostExpanded != null && hostToggle != null) {
+            { hostToggle(!hostExpanded) }
+        } else {
+            { localExpanded = !localExpanded }
+        }
         // 折叠态检测溢出:仅在折叠布局回调里读 hasVisualOverflow,展开后不回写
         var digestOverflowed by remember { mutableStateOf(false) }
         Column(modifier = Modifier.fillMaxWidth()) {
             // 纸墨日报 Hero:红色 letterspaced 刊期行 → 衬线正文,
             // 无起收边线(线收敛:结构线只留各页报头一处;正文用系统衬线,
-            // 缺 CJK 衬线的 ROM 优雅降级无衬线)
+            // 缺 CJK 衬线的 ROM 优雅降级无衬线)。
+            // animateContentSize:展开/收起时正文高度 spring 过渡,不再硬跳
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateContentSize(spring(stiffness = Motion.SPRING_STIFFNESS))
                     .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 6.dp)
             ) {
                 Text(
@@ -107,14 +134,23 @@ internal fun OverviewLead(digest: OverviewDigest) {
                     style = AppText.body,
                     color = cs.onSurface,
                     lineHeight = 24.sp, // 综述正文行高(纸墨版面规格,有意宽于正文档)
-                    maxLines = if (expanded) Int.MAX_VALUE else DIGEST_COLLAPSED_LINES,
+                    maxLines = if (isExpanded) Int.MAX_VALUE else DIGEST_COLLAPSED_LINES,
                     overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { if (!expanded) digestOverflowed = it.hasVisualOverflow }
+                    // 溢出检测两态都覆盖:折叠态看视觉溢出;展开态比行数 ——
+                    // 折叠态上提 VM 后,返回页面时可能直接以展开态首帧组合,
+                    // 只在折叠态检测会让「收起」按钮丢失
+                    onTextLayout = {
+                        digestOverflowed = if (isExpanded) {
+                            it.lineCount > DIGEST_COLLAPSED_LINES
+                        } else {
+                            it.hasVisualOverflow
+                        }
+                    }
                 )
                 // 展开/收起:仅长综述渲染(短文无按钮);文案按钮 + onClickLabel 供读屏
                 if (digestOverflowed) {
                     val toggleLabel = stringResource(
-                        if (expanded) R.string.overview_digest_collapse else R.string.overview_digest_expand
+                        if (isExpanded) R.string.overview_digest_collapse else R.string.overview_digest_expand
                     )
                     Text(
                         text = toggleLabel,
@@ -123,7 +159,7 @@ internal fun OverviewLead(digest: OverviewDigest) {
                         color = cs.primary,
                         modifier = Modifier
                             .clip(MaterialTheme.shapes.small)
-                            .clickable(onClickLabel = toggleLabel) { expanded = !expanded }
+                            .clickable(onClickLabel = toggleLabel) { toggle() }
                             // 8dp 触控边距:caption 文字裸 padding 仅 ~20dp 高,撑到可用下限
                             .padding(horizontal = 8.dp, vertical = 8.dp)
                     )
@@ -174,7 +210,11 @@ private fun digestHeadline(context: Context, digest: OverviewDigest): String {
  * 平铺热点行(1~10 名):[RankBadge] + 原标题 + 描述 + 来源/指标,无卡片容器。
  * breaking 条目以红色「头条 ·」文字前缀内联在标题行首(随标题折行,不独占一行、无背景);
  * 其描述位由推荐理由顶替 AI 一句话(独立的引述块不再渲染,行更紧凑)。
+ *
+ * [isFresh](今天页传入):本批次新上榜的行,闪一次报纸红淡底后褪去 —— 刷新拿到
+ * 新批次时,新内容"在哪几行"一眼可辨。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TopEntryRow(
     rank: Int,
@@ -182,9 +222,22 @@ internal fun TopEntryRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     // 已读(打开过原文)时标题降透明弱化;推荐理由等强调不受影响
-    isRead: Boolean = false
+    isRead: Boolean = false,
+    // 新上榜(本批次首次出现):触发报纸红淡底闪现
+    isFresh: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
+    // 长按动作菜单(分享/复制链接/浏览器打开);无链接行不启用
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    // 新上榜闪现:1 → 0 单程衰减(1.2s),只在 isFresh 置位的那次组合触发
+    val freshAlpha = remember { Animatable(0f) }
+    LaunchedEffect(isFresh) {
+        if (isFresh) {
+            freshAlpha.snapTo(1f)
+            freshAlpha.animateTo(0f, tween(1200, easing = Motion.EmphasizedDecel))
+        }
+    }
     // 「头条」内联前缀(读屏可读):纯文字红色 SemiBold +「·」分隔,无背景——
     // 与全 App 纯文字刊物语言一致,也免去行内背景按行高涂色的留白问题
     val tagText = stringResource(R.string.overview_breaking_tag)
@@ -201,53 +254,72 @@ internal fun TopEntryRow(
             append(entry.title)
         }
     }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp)
-    ) {
-        RankBadge(rank = rank, modifier = Modifier.padding(top = 1.dp))
-        Spacer(Modifier.size(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = AppText.body,
-                color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            // 描述位:breaking 条目由推荐理由顶替 AI 一句话(信息更锐利,
-            // 原独立引述块随密度优化并入此行)
-            val bodyText = when {
-                entry.breaking && entry.breakingReason.isNotBlank() -> entry.breakingReason
-                else -> entry.comment
-            }
-            if (bodyText.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (freshAlpha.value > 0.01f) {
+                        Modifier.background(cs.primary.copy(alpha = AppAlpha.badgeOverlay * freshAlpha.value))
+                    } else Modifier
+                )
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = if (entry.url.isNotBlank()) {
+                        { haptics.tick(); menuOpen = true }
+                    } else null
+                )
+                .padding(horizontal = 18.dp, vertical = 10.dp)
+        ) {
+            RankBadge(rank = rank, modifier = Modifier.padding(top = 1.dp))
+            Spacer(Modifier.size(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = bodyText,
-                    style = AppText.bodySmall,
+                    text = title,
+                    style = AppText.body,
+                    color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                // 描述位:breaking 条目由推荐理由顶替 AI 一句话(信息更锐利,
+                // 原独立引述块随密度优化并入此行)
+                val bodyText = when {
+                    entry.breaking && entry.breakingReason.isNotBlank() -> entry.breakingReason
+                    else -> entry.comment
+                }
+                if (bodyText.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = bodyText,
+                        style = AppText.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        // 描述位多句短评(流水线 80~160 字,约 3~6 行),放行 6 行上限
+                        maxLines = 6,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                // 文末署名行(报纸署名语言):「—— 源名 · 指标」小灰字,破折号前缀把
+                // meta 从上方 comment 内容行里剥出来;无胶囊底衬、无图标(胶囊是 App
+                // 语言且自带分隔噪音,与线收敛的「以白当黑」相悖)
+                val sourceTitle = SummaryRepository.titleOf(LocalContext.current, entry.source)
+                Text(
+                    text = "—— " + if (entry.metrics.isBlank()) sourceTitle
+                           else sourceTitle + " · " + entry.metrics,
+                    style = AppText.caption,
                     color = cs.onSurfaceVariant,
-                    // 描述位多句短评(流水线 80~160 字,约 3~6 行),放行 6 行上限
-                    maxLines = 6,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            // 文末署名行(报纸署名语言):「—— 源名 · 指标」小灰字,破折号前缀把
-            // meta 从上方 comment 内容行里剥出来;无胶囊底衬、无图标(胶囊是 App
-            // 语言且自带分隔噪音,与线收敛的「以白当黑」相悖)
-            val sourceTitle = SummaryRepository.titleOf(LocalContext.current, entry.source)
-            Text(
-                text = "—— " + if (entry.metrics.isBlank()) sourceTitle
-                       else sourceTitle + " · " + entry.metrics,
-                style = AppText.caption,
-                color = cs.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
+        // 长按动作菜单(分享/复制链接/浏览器打开)
+        RowOverflowMenu(
+            expanded = menuOpen,
+            onDismiss = { menuOpen = false },
+            title = entry.title,
+            url = entry.url
+        )
     }
 }
 

@@ -41,7 +41,7 @@ import com.peng.ainewshub.ui.theme.TrackingSection
  * @param title 章节标题
  * @param accent 竖条强调色,默认 primary;分组对照场景可传 secondary/tertiary
  * @param showAccent 是否显示左竖条(默认 true);弹层紧凑场景传 false 只留标题
- * @param large 日报大节头模式:「今日重点 / 我的关注」等版面栏目标题 ——
+ * @param large 日报大节头模式:「今日重点」等版面栏目标题 ——
  *        竖条 3×15dp、[AppText.sectionHead](17sp SemiBold);
  *        默认 false 维持紧凑小节样式(设置分组/弹层等)
  * @param contentPadding 章节条内边距,默认见上;已自带水平边距的场景可清零水平缩进

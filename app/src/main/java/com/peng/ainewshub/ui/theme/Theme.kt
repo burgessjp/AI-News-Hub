@@ -37,9 +37,9 @@ fun AiNewsHubTheme(
 ) {
     val colorScheme = if (darkTheme) DarkColors else LightColors
 
-    // 纸墨宋体 + 字号缩放同源应用:fontScale = 1 时 TextStyle.scaled 原样返回,零开销
+    // 纸墨宋体 + lining 数字 + 字号缩放同源应用:fontScale = 1 时 TextStyle.scaled 原样返回,零开销
     val typography = remember(fontScale) {
-        AppTypography.withFontFamily(FontFamily.Serif).withFontScale(fontScale)
+        AppTypography.withFontFamily(FontFamily.Serif).withLiningNumerals().withFontScale(fontScale)
     }
     // 语义字号层:与 typography 同源,同用纸墨宋体
     val appTextStyles = remember(fontScale) {
@@ -58,6 +58,35 @@ fun AiNewsHubTheme(
         )
     }
 }
+
+/**
+ * 将一个 [Typography] 里每个 [TextStyle] 的 fontFeatureSettings 统一置为
+ * lining numerals(`lnum`)。
+ *
+ * 纸墨宋体(Noto Serif CJK)的默认数字是 oldstyle(不等高:1/2 偏高、3/4 下沉),
+ * 排名列与分数/时间等数字文本高低参差。`lnum` 把数字切回等高形态,只影响字形
+ * 不影响排版 metric,对 CJK 文字无作用,可全局应用。
+ */
+private fun Typography.withLiningNumerals(): Typography = copy(
+    displayLarge = displayLarge.withLnum(),
+    displayMedium = displayMedium.withLnum(),
+    displaySmall = displaySmall.withLnum(),
+    headlineLarge = headlineLarge.withLnum(),
+    headlineMedium = headlineMedium.withLnum(),
+    headlineSmall = headlineSmall.withLnum(),
+    titleLarge = titleLarge.withLnum(),
+    titleMedium = titleMedium.withLnum(),
+    titleSmall = titleSmall.withLnum(),
+    bodyLarge = bodyLarge.withLnum(),
+    bodyMedium = bodyMedium.withLnum(),
+    bodySmall = bodySmall.withLnum(),
+    labelLarge = labelLarge.withLnum(),
+    labelMedium = labelMedium.withLnum(),
+    labelSmall = labelSmall.withLnum()
+)
+
+private fun TextStyle.withLnum(): TextStyle =
+    if (fontFeatureSettings == "lnum") this else copy(fontFeatureSettings = "lnum")
 
 /**
  * 将一个 [Typography] 里每个 [TextStyle] 的 fontFamily 统一替换为 [family]。

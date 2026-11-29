@@ -81,7 +81,9 @@ class ItemsViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { (f, _) ->
             kotlinx.coroutines.flow.flow {
                 emit(UiState.Loading)
-                _items.value = emptyList()
+                // 旧列表保留:搜索换词时 UI 继续展示旧结果(顶部细进度条示意),
+                // 不整屏清空;分类/模式切换同理(列表层 Loading 仍走骨架)。
+                // 分页游标复位,新首页到达即整体替换
                 nextCursor = null
                 _isLoadingMore.value = false
                 runCatching { repo.fetchItems(mode = f.mode, category = f.category, query = f.query) }

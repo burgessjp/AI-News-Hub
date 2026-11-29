@@ -16,10 +16,13 @@ import androidx.compose.animation.togetherWith
  * 集中定义动画规范,避免 magic number 散落。
  * 参考 material-3-skill motion 章节:MD3 emphasized 缓动。
  *
- * 缓动体系:常规转场只用 [tween] + MD3 emphasized,不用 spring;
- * 唯一例外是预测返回手势([predictivePopTransition])——为与手指 1:1 跟手
- * 必须用 [LinearEasing],并引入 scaleOut(对齐官方 Navigation3 默认规格)。
- * 常规页面转场一律位移 + 淡入淡出组合(表达导航纵深),不用 scale。
+ * 缓动体系分两层:
+ *  - 页面级转场:只用 [tween] + MD3 emphasized(位移 + 淡入淡出,表达导航纵深);
+ *    唯一例外是预测返回手势([predictivePopTransition])——为与手指 1:1 跟手
+ *    必须用 [LinearEasing],并引入 scaleOut(对齐官方 Navigation3 默认规格)。
+ *  - 组件级微动效(展开收起/淡入淡出/选中滑块/行进出场):走 [androidx.compose.animation.core.spring]
+ *    物理规格(MD3 Expressive 的组件动效即 spring),参数取本对象的
+ *    [SPRING_STIFFNESS] / [SPRING_POP_DAMPING],不在调用点散落数值。
  */
 object Motion {
     // ===== Duration(毫秒)=====
@@ -28,6 +31,13 @@ object Motion {
 
     /** 页面级转场(全屏推入/退出位移)时长。 */
     const val LONG = 350
+
+    // ===== Spring(组件级微动效;类型参数在使用处实例化)=====
+    /** 组件 spring 刚度:中低(400)——展开收起/淡入淡出/行位移的利落不过冲手感。 */
+    const val SPRING_STIFFNESS = 400f
+
+    /** 轻过冲 spring 阻尼(0.8):选中态落位等需要一点弹性确认的时刻。 */
+    const val SPRING_POP_DAMPING = 0.8f
 
     // ===== Easing(MD3 emphasized cubic-bezier 近似)=====
     // Decel 用于"进入"(快起慢收);Accel 用于"退出"(慢起快收)。

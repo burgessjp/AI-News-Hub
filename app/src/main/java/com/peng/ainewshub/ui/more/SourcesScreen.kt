@@ -121,7 +121,7 @@ fun SourcesScreen(
                 .padding(padding)
                 .reorderable(reorderState)
                 .detectReorderAfterLongPress(reorderState),
-            // 二级页底栏不悬浮,无需预留 BottomBarReservedHeight
+            // 二级页无页脚条底栏,无需预留底栏高度
             contentPadding = PaddingValues(bottom = 18.dp)
         ) {
             itemsIndexed(localOrder, key = { _, key -> key }) { idx, key ->

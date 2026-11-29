@@ -25,7 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
-import com.peng.ainewshub.ui.components.BottomBarReservedHeight
+import com.peng.ainewshub.ui.components.BottomBarPillHeight
 import com.peng.ainewshub.ui.components.BrandWordmark
 import com.peng.ainewshub.ui.components.DoubleRule
 import com.peng.ainewshub.ui.components.SectionHeader
@@ -85,8 +85,9 @@ fun MoreScreen(
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxWidth().padding(padding),
-            // 底部预留浮动药丸底栏高度(MoreTab 是根 tab,底栏悬浮)
-            contentPadding = PaddingValues(bottom = BottomBarReservedHeight)
+            // 底部预留页脚条高度 + 呼吸空间(与「今天」页同口径;底栏为不透明
+            // 页脚条,不再需要旧悬浮药丸时代的额外预留)
+            contentPadding = PaddingValues(bottom = BottomBarPillHeight + 16.dp)
         ) {
             // 信息源入口 —— 进入 Hub 浏览区独立页(SourcesScreen):8 源全集。
             // 用 primary 强调色块(聚合入口非单一源,不挂品牌色),与下方「历史」组同档。
@@ -193,11 +194,12 @@ internal fun MenuRow(
         }
         if (trailing != null) trailing()
         Spacer(Modifier.width(8.dp))
-        // 「›」文字箭头:功能符号,菜单可点击暗示
+        // 「›」文字箭头:功能符号,菜单可点击暗示(onSurfaceVariant —— outlineVariant
+        // 在纸白/墨底上都近乎不可见,箭头失去「可点」暗示)
         Text(
             text = "›",
             style = MaterialTheme.typography.titleMedium,
-            color = cs.outlineVariant
+            color = cs.onSurfaceVariant
         )
     }
 }

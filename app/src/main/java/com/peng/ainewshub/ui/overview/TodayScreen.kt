@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -102,6 +102,8 @@ fun TodayScreen(
 ) {
     val overviewState by overviewVm.state.collectAsStateWithLifecycle()
     val overviewRefreshing by overviewVm.isRefreshing.collectAsStateWithLifecycle()
+    // 综述折叠态上提 VM:push 二级页(阅读原文)返回后保持展开/收起不回弹
+    val digestExpanded by overviewVm.digestExpanded.collectAsStateWithLifecycle()
     val sourceStates by summaryVm.states.collectAsStateWithLifecycle()
     val summaryRefreshing by summaryVm.isRefreshing.collectAsStateWithLifecycle()
     val sourceKeys by summaryVm.sourceKeys.collectAsStateWithLifecycle()
@@ -131,60 +133,71 @@ fun TodayScreen(
     Scaffold(
         containerColor = cs.surface,
         topBar = {
-            // 纸墨日报报头:居中字标 + 右侧热词/本地搜索入口,报头下双细线
+            // 纸墨日报报头:居中字标 + 左右动作位,报头下双细线
             // (线收敛后全 App 唯一的结构线)。日期/刊名/数据截至移入综述区标签行,
-            // 报头不再承担日期副标题,与关注/更多页报头同构,首屏少占一行
+            // 报头不再承担日期副标题,与更多页报头同构,首屏少占一行。
+            // 布局:三槽 Row(左动作 1f / 字标 intrinsic / 右动作 1f)—— 左右等权,
+            // 字标恒居中;动作文案超长时在各自槽内截断,不会压到字标
+            //(旧 Box 叠放三子节点各测各的,英文环境字标与右侧入口会重叠)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(cs.surface)
             ) {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
+                        .padding(top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BrandWordmark(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(top = 14.dp, bottom = 12.dp)
-                    )
-                    // 报头动作位(左侧):AI 周刊入口,与右侧动作同款文字按钮。
+                    // 左动作位:AI 周刊入口(与右侧动作同款文字按钮)。
                     // 周刊是每周一更的边车内容,最新一期未就绪(Loading/缺刊/错误)
-                    // 时整位不渲染,首屏不为它等待
-                    if (weeklyDigest != null) {
-                        Text(
-                            text = stringResource(R.string.weekly_entry_title),
-                            style = AppText.caption,
-                            color = cs.onSurfaceVariant,
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .clickable(onClick = onOpenWeekly)
-                                .padding(start = 18.dp, end = 12.dp, top = 16.dp, bottom = 16.dp)
-                        )
-                    }
-                    // 报头动作位(右侧):热词榜入口 + 本地搜索。
-                    // 文字按钮(去图标):纯排版语言,padding 撑足 48dp 触控高;搜索保持最右
-                    Row(
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                        verticalAlignment = Alignment.CenterVertically
+                    // 时内容不渲染,但槽位恒占位 —— 字标居中不随入口显隐漂移
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
                     ) {
-                        Text(
-                            text = stringResource(R.string.tab_hotwords),
-                            style = AppText.caption,
-                            color = cs.onSurfaceVariant,
-                            modifier = Modifier
-                                .clickable(onClick = onOpenTrends)
-                                .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 16.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.common_search),
-                            style = AppText.caption,
-                            color = cs.onSurfaceVariant,
-                            modifier = Modifier
-                                .clickable(onClick = onOpenSearch)
-                                .padding(start = 12.dp, end = 18.dp, top = 16.dp, bottom = 16.dp)
-                        )
+                        if (weeklyDigest != null) {
+                            Text(
+                                text = stringResource(R.string.weekly_entry_title),
+                                style = AppText.caption,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clickable(onClick = onOpenWeekly)
+                                    .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
+                            )
+                        }
+                    }
+                    BrandWordmark()
+                    // 右动作位:热词榜入口 + 本地搜索。
+                    // 文字按钮(去图标):纯排版语言;搜索保持最右
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.tab_hotwords),
+                                style = AppText.caption,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clickable(onClick = onOpenTrends)
+                                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.common_search),
+                                style = AppText.caption,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clickable(onClick = onOpenSearch)
+                                    .padding(start = 12.dp, end = 18.dp, top = 12.dp, bottom = 12.dp)
+                            )
+                        }
                     }
                 }
                 DoubleRule()
@@ -195,10 +208,6 @@ fun TodayScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                // 列表可滚入药丸 TAB 之下,但可视区不超出药丸底缘
-                // (与 AiNewsHubApp 底栏定位一致:navigationBarsPadding + 距底 16dp)
-                .navigationBarsPadding()
-                .padding(bottom = 16.dp)
         ) {
             PullToRefreshBox(
                 // 任一 VM 在刷即亮指示器(overview + 8 源一起刷)
@@ -212,6 +221,8 @@ fun TodayScreen(
             ) {
                 TodayContent(
                     overviewState = overviewState,
+                    digestExpanded = digestExpanded,
+                    onToggleDigest = { overviewVm.setDigestExpanded(it) },
                     sourceKeys = sourceKeys,
                     sourceStates = sourceStates,
                     seen = seen,
@@ -255,6 +266,9 @@ fun TodayScreen(
 @Composable
 private fun TodayContent(
     overviewState: OverviewState,
+    // 综述折叠态(宿主 VM 上提,跨二级页往返保持)
+    digestExpanded: Boolean,
+    onToggleDigest: (Boolean) -> Unit,
     sourceKeys: List<String>,
     sourceStates: Map<String, UiState<SourceSummary>>,
     seen: Map<String, Long>,
@@ -282,6 +296,16 @@ private fun TodayContent(
             seenUrls[base] = dup + 1
             "top-" + base + if (dup == 0) "" else "#$dup"
         }
+    }
+    // 新上榜即时确认:以上一轮见过的 key 集为基准,本轮新出现的 Top10 行闪一次
+    // 报纸红淡底再褪去(首批数据不闪;同批次刷新 key 未变也不闪,与「已是最新
+    // 批次」提示口径一致)。集合在 remember 计算内推进,重组不重放。
+    var seenTopKeys by remember { mutableStateOf(setOf<String>()) }
+    val freshTopKeys = remember(topKeys) {
+        val known = seenTopKeys
+        val fresh = if (known.isEmpty()) emptySet() else topKeys.toSet() - known
+        seenTopKeys = topKeys.toSet()
+        fresh
     }
 
     LazyColumn(
@@ -350,7 +374,13 @@ private fun TodayContent(
             is OverviewState.Success -> {
                 val digest = overviewState.digest
                 if (digest.dataFetchedAt > 0 || digest.digest.isNotBlank()) {
-                    item(key = "lead", contentType = "lead") { OverviewLead(digest = digest) }
+                    item(key = "lead", contentType = "lead") {
+                        OverviewLead(
+                            digest = digest,
+                            expanded = digestExpanded,
+                            onToggleExpanded = onToggleDigest
+                        )
+                    }
                 }
                 if (digest.items.isNotEmpty()) {
                     stickyHeader(key = "focus_head", contentType = "focus-head") {
@@ -368,16 +398,17 @@ private fun TodayContent(
                         key = { i, _ -> topKeys[i] },
                         contentType = { _, e -> if (e.breaking) "top10-breaking" else "top10" }
                     ) { index, entry ->
-                        Column {
-                            TopEntryRow(
-                                rank = index + 1,
-                                entry = entry,
-                                isRead = entry.url in readUrls,
-                                onClick = {
-                                    onOpenUrl(entry.url, entry.title, SummaryRepository.titleOf(context, entry.source))
-                                }
-                            )
-                        }
+                        // animateItem:骨架→内容、行序变化(breaking 前移等)淡入就位
+                        TopEntryRow(
+                            rank = index + 1,
+                            entry = entry,
+                            isRead = entry.url in readUrls,
+                            isFresh = topKeys[index] in freshTopKeys,
+                            onClick = {
+                                onOpenUrl(entry.url, entry.title, SummaryRepository.titleOf(context, entry.source))
+                            },
+                            modifier = Modifier.animateItem()
+                        )
                     }
                 }
             }
@@ -456,7 +487,8 @@ private fun TodayContent(
                                 isRead = item.url.isNotBlank() && item.url in readUrls,
                                 onClick = {
                                     onOpenUrl(item.url, item.title, SummaryRepository.titleOf(context, key))
-                                }
+                                },
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }

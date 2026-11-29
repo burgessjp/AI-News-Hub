@@ -113,7 +113,7 @@ private fun TrendsArchiveRow(date: String, onClick: () -> Unit) {
         Text(
             text = "›",
             style = MaterialTheme.typography.titleMedium,
-            color = cs.outlineVariant
+            color = cs.onSurfaceVariant
         )
     }
 }

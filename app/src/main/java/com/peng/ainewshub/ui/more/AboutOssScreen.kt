@@ -148,7 +148,7 @@ private fun InfoRow(
                 Text(
                     text = "›",
                     style = MaterialTheme.typography.titleMedium,
-                    color = cs.outlineVariant
+                    color = cs.onSurfaceVariant
                 )
             }
         }

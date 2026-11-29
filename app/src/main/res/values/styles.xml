@@ -1,5 +1,10 @@
 <resources>
-    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- windowBackground 用纸墨底色(colors.xml 与 -night 双份):冷启动首帧即
+         正确明暗,不闪白;parent 仍恒 Light(真正的明暗由 Compose 主题接管,
+         深色经 -night 的 window_background 生效,避免窗口装饰层双色)。 -->
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
 
     <!-- 选中翻译 Activity 用:透明背景 + 无标题 + 关闭转场动画,
          让 ModalBottomSheet 看起来像浮在原页面上而非独立全屏页。 -->

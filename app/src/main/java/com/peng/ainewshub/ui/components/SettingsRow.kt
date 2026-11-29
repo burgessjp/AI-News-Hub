@@ -87,11 +87,12 @@ fun SettingsRow(
                 trailing()
             } else if (showChevron) {
                 Spacer(Modifier.width(8.dp))
-                // 「›」文字箭头:菜单可点击暗示(去图标)
+                // 「›」文字箭头:菜单可点击暗示(去图标;onSurfaceVariant ——
+                // outlineVariant 在纸白/墨底上都近乎不可见)
                 Text(
                     text = "›",
                     style = MaterialTheme.typography.titleMedium,
-                    color = cs.outlineVariant
+                    color = cs.onSurfaceVariant
                 )
             }
         }

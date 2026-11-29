@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色窗口背景(Color.kt DarkSurface 墨底):AppTheme 深色版本随 -night
+         限定符自动切换,深色用户冷启动不再先白屏再变暗。 -->
+    <color name="window_background">#1B1917</color>
+</resources>

@@ -1,5 +1,9 @@
 package com.peng.ainewshub.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +19,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,13 +28,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.theme.AppText
 
 /**
  * 根 tab 集合(今天 / 更多,entries 顺序即底栏顺序)。
  *
- * 「今天」是默认首页:一份垂直日报 —— 综述 Hero + Top10 +「我的关注」
- * 命中段 + 分源摘要区块(TodayScreen,合并原 总览/摘要/关注 三个 tab)。
+ * 「今天」是默认首页:一份垂直日报 —— 综述 Hero + Top10 +
+ * 分源摘要区块(TodayScreen,合并原 总览/摘要 两个 tab)。
  * 「更多」维持信息源/历史/收藏/设置等 hub 不变。
  * 旧 tab 深链名在 MainActivity 永久映射:overview/summary/follows → 今天、
  * hotwords/trends → 热词二级页;存量 Bundle 里已移除的 tab 名(含 Follows)
@@ -45,18 +51,14 @@ enum class AppTab(
 }
 
 /**
- * 页脚条占位高度 —— 列表/滚动容器底部 contentPadding 应预留此值,
- * 避免末项被悬浮底栏遮挡。
+ * 页脚条占位高度 —— 列表/滚动容器底部 contentPadding 应预留此值(+ 呼吸空间),
+ * 避免末项被底栏遮挡。
  *
  * 组成:发丝线 0.5dp + 项触控行 61.5dp(铅字块自身约 32dp,居中)。
+ * 底栏为不透明页脚条,列表预留本值 + 16dp 即可(旧悬浮药丸时代的
+ * BottomBarReservedHeight 总预留已随本轮清理移除)。
  */
 val BottomBarPillHeight = 62.dp
-
-/**
- * 旧悬浮药丸时代的总预留高度(页脚条高 + 距底 margin + 呼吸 + 手势导航栏 inset)。
- * 保留供个别整体预留场景使用,常规列表用 [BottomBarPillHeight] + 16dp 呼吸空间。
- */
-val BottomBarReservedHeight = 102.dp
 
 /**
  * 根 tab 底栏 —— 纸墨日报「报纸页脚条」:全宽实底 + 顶部发丝线,不用悬浮药丸。
@@ -105,8 +107,9 @@ fun AppBottomBar(
  *
  *  - 选中:inverseSurface 直角实底块 + inverseOnSurface 反白 SemiBold 字
  *  - 未选中:onSurfaceVariant 裸文字,无任何修饰
+ *  - 选中块与文字色都走 spring 过渡(墨块像盖章一样显形,不再硬切)
  *  - 触控高 48dp 保底(外层 Box 撑足命中区,铅字块自身约 32dp 居中);
- *    重击当前 tab 给一次轻触感
+ *    切 tab 与重击当前 tab 都给一次轻触感
  */
 @Composable
 private fun NavFooterItem(
@@ -118,6 +121,17 @@ private fun NavFooterItem(
     val cs = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
     val haptics = rememberHaptics()
+    // 铅字块显隐进度与文字色:双 spring 同步,落定利落不过冲
+    val blockAlpha by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
+        label = "tabBlock"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) cs.inverseOnSurface else cs.onSurfaceVariant,
+        animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+        label = "tabText"
+    )
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -128,8 +142,8 @@ private fun NavFooterItem(
                 indication = null,
                 role = Role.Tab,
                 onClick = {
-                    // 重击当前 tab(回根/刷新时刻)给一次轻触感;普通切 tab 不震
-                    if (selected) haptics.tick()
+                    // 切 tab(落位确认)与重击当前 tab(回根/刷新)都给轻触感
+                    haptics.tick()
                     onClick()
                 }
             )
@@ -139,14 +153,17 @@ private fun NavFooterItem(
         Text(
             text = stringResource(tab.labelRes),
             style = AppText.caption,
-            color = if (selected) cs.inverseOnSurface else cs.onSurfaceVariant,
+            color = textColor,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier
-                // 铅字块:background 在 padding 前 = padding 计入块内(块内边距)
+                // 铅字块:background 在 padding 前 = padding 计入块内(块内边距);
+                // alpha 随 blockAlpha 过渡,完全退出后不再绘制(省一层 overdraw)
                 .then(
-                    if (selected) Modifier.background(cs.inverseSurface) else Modifier
+                    if (blockAlpha > 0.01f) {
+                        Modifier.background(cs.inverseSurface.copy(alpha = blockAlpha))
+                    } else Modifier
                 )
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         )
