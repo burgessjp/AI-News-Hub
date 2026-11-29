@@ -6,6 +6,18 @@
         <item name="android:windowBackground">@color/window_background</item>
     </style>
 
+    <!-- WebView 网页深色的信号 overlay(纯 overlay,不带其他属性):
+         Chromium 以 WebView 构造 context 主题的 android:isLightTheme 为明暗信号
+         (false → prefers-color-scheme 求值为 dark + 允许算法深色),App 主题恒 Light,
+         故经 ContextThemeWrapper 叠加本组 overlay 翻转信号,见 WebViewConfig.kt。 -->
+    <style name="WebViewThemeOverlay" parent="">
+        <item name="android:isLightTheme">true</item>
+    </style>
+
+    <style name="WebViewThemeOverlay.Dark">
+        <item name="android:isLightTheme">false</item>
+    </style>
+
     <!-- 选中翻译 Activity 用:透明背景 + 无标题 + 关闭转场动画,
          让 ModalBottomSheet 看起来像浮在原页面上而非独立全屏页。 -->
     <style name="AppTheme.Translucent" parent="AppTheme">

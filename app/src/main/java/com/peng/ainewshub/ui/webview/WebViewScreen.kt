@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -122,7 +123,8 @@ import com.peng.ainewshub.data.prefs.FontScale
  *  - 长按:图片(保存/复制地址,http/data/blob 均可)与链接(复制/浏览器打开)
  *  - 全屏视频(onShowCustomView 覆盖层,返回键先退全屏)
  *  - 网页发起的文件下载:HTTP(S) 走 DownloadManager;blob:/data: URL 解码后写文件
- *  - 网页深色模式(算法深色,优先用网页自带的深色主题)
+ *  - 网页深色模式(随 App 明暗:优先用网页自带的深色主题,无则算法深色,
+ *    信号机制见 WebViewConfig.kt)
  *  - 字号跟随「设置 → 字号档位」(settings.textZoom)
  *
  * 2026-08-29 拆分:下载链路(DownloadsHelper.kt)、系统交互(WebIntents.kt)、
@@ -202,6 +204,9 @@ fun WebViewScreen(
     val fullscreenCallbackRef = remember { object { var cb: WebChromeClient.CustomViewCallback? = null } }
     val translateJobRef = remember { object { var job: Job? = null } }
     val readabilityRef = remember { object { var js: String? = null } }
+    // WebView 深色信号 context(见 WebViewConfig.forWebView):运行中明暗切换时
+    // 经 setTheme 换 overlay,Chromium 现读主题、下次查询即跟随新明暗
+    val themeContextRef = remember { object { var ctx: ContextThemeWrapper? = null } }
 
     // ===== 阅读进度(「继续上次阅读」) =====
     // 滚动节流只写 Ref(不发重组、不落库);落库统一在 flushReadingProgress()
@@ -545,7 +550,7 @@ fun WebViewScreen(
             ) {
                 AndroidView(
                     factory = { ctx ->
-                        WebView(ctx).apply {
+                        WebView(ctx.forWebView(darkTheme).also { themeContextRef.ctx = it }).apply {
                             webViewRef.web = this
                             configureWebSettings(darkTheme, fontScale)
                             // 滚动隐现底部栏:按方向累积位移,超阈值切换显隐;方向反转先清零
@@ -761,6 +766,7 @@ fun WebViewScreen(
                     },
                     update = { web ->
                         // 运行时切换主题/字号档位:即时生效
+                        themeContextRef.ctx?.setTheme(webThemeOverlayRes(darkTheme))
                         applyDarkTheme(web.settings, darkTheme)
                         web.settings.textZoom = (fontScale.scale * 100).roundToInt()
                     },
