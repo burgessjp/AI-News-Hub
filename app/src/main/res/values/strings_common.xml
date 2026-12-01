@@ -38,13 +38,9 @@
     <string name="common_translate_config_missing">请先在 设置 → 翻译 中配置翻译服务</string>
     <!-- 离线兜底:归档取数网络失败但盘上有旧数据时提示一次 -->
     <string name="offline_banner">网络不可用，正在展示缓存数据</string>
-    <!-- 刊名(日刊身份):槽位序号的展示映射,批次 >2 时兜底序数 -->
-    <string name="edition_morning">早刊</string>
-    <string name="edition_evening">晚刊</string>
-    <string name="edition_ordinal">第 %1$d 批</string>
-    <!-- 下拉刷新后批次未变化:以刊名说清「这期的都看过了」,并给出下一批预期;
-         plain 为数据时间戳缺失时的兜底(不知是哪刊,不捏造刊名) -->
-    <string name="refresh_no_new_batch">已是%1$s · 数据生成于 %2$s · 下一批 %3$s</string>
+    <!-- 下拉刷新后批次未变化:说清「这期的都看过了」,并给出下一批预期;
+         plain 为数据时间戳缺失时的兜底 -->
+    <string name="refresh_no_new_batch">已是最新一期 · 数据生成于 %1$s · 下一批 %2$s</string>
     <string name="refresh_no_new_batch_plain">已是最新一期 · 下一批 %1$s</string>
     <!-- 源断供警示:index latest 指针 >24h 未前进 = 该源连续多批抓取失败 -->
     <string name="source_stale_warning">数据已 %1$s 未更新，该源可能暂时断供</string>

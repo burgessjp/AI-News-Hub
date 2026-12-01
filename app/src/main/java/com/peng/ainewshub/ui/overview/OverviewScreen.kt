@@ -45,12 +45,10 @@ import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.repo.OverviewDigest
 import com.peng.ainewshub.data.repo.OverviewEntry
-import com.peng.ainewshub.data.PipelineSchedule
 import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.RowOverflowMenu
-import com.peng.ainewshub.ui.components.editionLabel
 import com.peng.ainewshub.ui.components.RankBadge
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.summary.sourceAccentOf
@@ -203,8 +201,8 @@ internal fun OverviewLead(
 private const val DIGEST_COLLAPSED_LINES = 5
 
 /**
- * 综述区刊期行:「M月d日 · 周x · 刊名 · 数据截至 HH:mm」。
- * 供「今天」页报头副标与过刊页综述头共用,日期与刊名取数据自身批次时间。
+ * 综述区刊期行:「M月d日 · 周x · 数据截至 HH:mm」。
+ * 供「今天」页报头副标与过刊页综述头共用,日期取数据自身批次时间。
  */
 internal fun digestHeadline(context: Context, digest: OverviewDigest): String {
     val basis = when {
@@ -215,14 +213,16 @@ internal fun digestHeadline(context: Context, digest: OverviewDigest): String {
     val datePart = runCatching {
         SimpleDateFormat(context.getString(R.string.date_fmt_month_day_week), Locale.getDefault()).format(Date(basis))
     }.getOrDefault("")
-    val edition = editionLabel(context, PipelineSchedule.slotIndexOn(basis))
-    val dateEdition = if (datePart.isEmpty()) edition else "$datePart · $edition"
-    if (digest.dataFetchedAt <= 0) return dateEdition
+    if (digest.dataFetchedAt <= 0) return datePart
     val asOf = runCatching {
         SimpleDateFormat(context.getString(R.string.date_fmt_clock), Locale.getDefault()).format(Date(digest.dataFetchedAt))
     }.getOrDefault("")
-    return if (asOf.isEmpty()) dateEdition
-    else "$dateEdition · " + context.getString(R.string.overview_data_until, asOf)
+    val asOfPart = if (asOf.isEmpty()) "" else context.getString(R.string.overview_data_until, asOf)
+    return when {
+        datePart.isEmpty() -> asOfPart
+        asOfPart.isEmpty() -> datePart
+        else -> "$datePart · $asOfPart"
+    }
 }
 
 /**

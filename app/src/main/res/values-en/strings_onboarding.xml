@@ -7,7 +7,7 @@
     <string name="onboarding_item_brief_title">AI reads the day\'s news for you</string>
     <string name="onboarding_item_brief_desc">8 quality sources are fetched ahead of time by the data pipeline with Chinese digests — open and read, no waiting</string>
     <string name="onboarding_item_batch_title">Content updates in batches, not real-time</string>
-    <string name="onboarding_item_batch_desc">Content ships on a daily schedule (morning/evening editions); a pull-to-refresh saying \"Up to date · Morning edition\" means you\'ve seen this edition</string>
+    <string name="onboarding_item_batch_desc">Content ships on a daily schedule; a pull-to-refresh saying \"Up to date\" means you\'ve seen this edition</string>
     <string name="onboarding_item_reading_title">A reader that stays out of your way</string>
     <string name="onboarding_item_reading_desc">The built-in reader supports reader mode, AI page translation and resume reading; tap Save while reading to keep it for later</string>
     <string name="onboarding_item_tips_title">A few tips</string>

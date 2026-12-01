@@ -48,7 +48,6 @@ import com.peng.ainewshub.data.source.ArchiveHttpClient
 import com.peng.ainewshub.ui.anim.pageTransition
 import com.peng.ainewshub.ui.anim.predictivePopTransition
 import com.peng.ainewshub.ui.components.NoticePillHost
-import com.peng.ainewshub.ui.components.editionLabel
 import com.peng.ainewshub.ui.components.rememberNoticePillState
 import com.peng.ainewshub.data.prefs.AppLanguage
 import com.peng.ainewshub.ui.i18n.AppLocale
@@ -290,16 +289,14 @@ internal fun AiNewsHubApp(
         }
     }
 
-    // 「已是早/晚刊」轻提示:用户下拉强刷成功但批次指纹未变时,各页 ViewModel 经
-    // RefreshNotices 发事件(归档一天只更数批,刷新大概率无新内容;完整播放刷新动画
-    // 却纹丝不动会被误读为「App 坏了」,这里以刊名主动说清「这期的都看过了」)。
+    // 「已是最新一期」轻提示:用户下拉强刷成功但批次指纹未变时,各页 ViewModel 经
+    // RefreshNotices 发事件(归档每日定时更新,刷新大概率无新内容;完整播放刷新动画
+    // 却纹丝不动会被误读为「App 坏了」,这里主动说清「这期的都看过了」)。
     // 与离线提示共用胶囊宿主;2 秒节流防多页连刷排队连弹。
-    // 时间戳缺失(0)时退化为不带时间的短文案。刊名按数据时间戳映射槽位
-    // (LocalContext 是 Activity、随应用内语言包裹;applicationContext 不取词)。
+    // 时间戳缺失(0)时退化为不带时间的短文案。
     val noNewBatchText = stringResource(R.string.refresh_no_new_batch)
     val noNewBatchPlain = stringResource(R.string.refresh_no_new_batch_plain)
     val noNewBatchTimeFmt = stringResource(R.string.date_fmt_month_day_time_dash)
-    val uiContext = LocalContext.current
     LaunchedEffect(Unit) {
         var lastShownAt = 0L
         RefreshNotices.noNewBatch.collect { dataAtMs ->
@@ -311,11 +308,10 @@ internal fun AiNewsHubApp(
                 val nextBatch = SimpleDateFormat("HH:mm", Locale.getDefault())
                     .format(Date(PipelineSchedule.nextBatchEpoch()))
                 val message = if (dataAtMs > 0) {
-                    val edition = editionLabel(uiContext, PipelineSchedule.slotIndexOn(dataAtMs))
                     val time = SimpleDateFormat(noNewBatchTimeFmt, Locale.getDefault()).format(Date(dataAtMs))
-                    String.format(noNewBatchText, edition, time, nextBatch)
+                    String.format(noNewBatchText, time, nextBatch)
                 } else {
-                    // 时间戳缺失:不知是哪刊,不捏造刊名,退化为无刊名短文案
+                    // 时间戳缺失:退化为不带时间的短文案
                     String.format(noNewBatchPlain, nextBatch)
                 }
                 noticeState.show(message, BATCH_NOTICE_DURATION_MS)
