@@ -40,6 +40,7 @@ import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.data.repo.TrendKeyword
 import com.peng.ainewshub.data.repo.TrendsDigest
 import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.RankBadge
 import com.peng.ainewshub.ui.components.rememberHaptics
@@ -104,25 +105,35 @@ internal fun TrendsContent(
         }
 
         val keywords = digest.keywords
-        itemsIndexed(
-            keywords,
-            key = { _, k -> "kw-${k.term}" },
-            contentType = { _, _ -> "keyword" }
-        ) { index, keyword ->
-            Column(modifier = Modifier.animateContentSize(spring(stiffness = Motion.SPRING_STIFFNESS))) {
-                KeywordRow(
-                    rank = index + 1,
-                    keyword = keyword,
-                    expanded = expandedTerm == keyword.term,
-                    onToggle = {
-                        haptics.tick()
-                        onToggleTerm(if (expandedTerm == keyword.term) null else keyword.term)
-                    },
-                    onOpenUrl = onOpenUrl,
-                    onSearchTerm = onSearchTerm
-                )
-                if (index < keywords.lastIndex) {
-                    HairlineDivider(startIndent = 54.dp)
+        if (keywords.isNotEmpty()) {
+            item(key = "keywords-card", contentType = "keywords-card") {
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    keywords.forEachIndexed { index, keyword ->
+                        Column(
+                            modifier = Modifier.animateContentSize(
+                                spring(stiffness = Motion.SPRING_STIFFNESS)
+                            )
+                        ) {
+                            KeywordRow(
+                                rank = index + 1,
+                                keyword = keyword,
+                                expanded = expandedTerm == keyword.term,
+                                onToggle = {
+                                    haptics.tick()
+                                    onToggleTerm(if (expandedTerm == keyword.term) null else keyword.term)
+                                },
+                                onOpenUrl = onOpenUrl,
+                                onSearchTerm = onSearchTerm
+                            )
+                            if (index < keywords.lastIndex) {
+                                HairlineDivider(startIndent = 50.dp, endIndent = 14.dp)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -218,7 +229,7 @@ internal fun KeywordRow(
                 .fillMaxWidth()
                 // 代表条目为空时禁点(展开无内容,不给无反馈的点击)
                 .clickable(enabled = keyword.items.isNotEmpty(), onClick = onToggle)
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 排名徽章 + 其下排名变化小字,固定 24dp 宽(与徽章同宽,行间文字列对齐)
@@ -374,8 +385,10 @@ private fun KeywordItems(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(cs.surfaceContainerLow)
-            .padding(horizontal = 18.dp, vertical = 8.dp)
+            .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(cs.surfaceContainerHigh)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         keyword.items.forEachIndexed { i, item ->
             Column(
@@ -403,42 +416,33 @@ private fun KeywordItems(
                 )
             }
             if (i < keyword.items.lastIndex) {
-                HairlineDivider()
+                HairlineDivider(endIndent = 0.dp)
             }
         }
 
         // 尾部动作行:「查看全部命中 ›」带词进本地搜索
         val display = keyword.display.trim()
         if (onSearchTerm != null) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
+            val searchLabel = stringResource(R.string.trends_search_all)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(onClickLabel = searchLabel) { onSearchTerm(display) }
+                    .padding(horizontal = 2.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (onSearchTerm != null) {
-                    val searchLabel = stringResource(R.string.trends_search_all)
-                    Row(
-                        modifier = Modifier
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable(onClickLabel = searchLabel) { onSearchTerm(display) }
-                            // 触控边距撑到 ~40dp 高(caption 裸行仅 ~20dp,太薄)
-                            .padding(horizontal = 4.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = searchLabel,
-                            style = AppText.caption,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.primary
-                        )
-                        Text(
-                            text = "›",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = cs.primary
-                        )
-                    }
-                }
+                Text(
+                    text = searchLabel,
+                    style = AppText.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.primary
+                )
+                Text(
+                    text = "›",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.primary
+                )
             }
         }
     }

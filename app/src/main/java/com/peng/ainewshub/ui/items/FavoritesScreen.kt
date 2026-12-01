@@ -1,6 +1,8 @@
 package com.peng.ainewshub.ui.items
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -14,11 +16,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,9 +51,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,6 +111,16 @@ fun FavoritesScreen(
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
+    var filterQuery by rememberSaveable { mutableStateOf("") }
+    val filteredFavorites = remember(favorites, filterQuery) {
+        val q = filterQuery.trim().lowercase()
+        if (q.isEmpty()) favorites
+        else favorites.filter { e ->
+            e.title.lowercase().contains(q) ||
+                e.host.lowercase().contains(q) ||
+                (e.source?.lowercase()?.contains(q) == true)
+        }
+    }
     val context = LocalContext.current
 
     if (showClearDialog) {
@@ -150,32 +168,103 @@ fun FavoritesScreen(
             )
         }
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (favorites.isEmpty()) {
                 EmptyState(
                     title = stringResource(R.string.favorites_empty_title),
                     subtitle = stringResource(R.string.favorites_empty_subtitle),
                 )
             } else {
-                FavoritesList(
-                    items = favorites,
-                    hasMore = hasMore,
-                    listState = listState,
-                    onClick = { e -> onOpenUrl(e.url, e.title, e.source) },
-                    onSwipeDelete = { e ->
-                        vm.delete(e.url)
-                        // 撤销走全局顶部胶囊(与全 App 轻提示同宿主;此前为页底 Snackbar)
-                        UiToasts.show(
-                            context.getString(R.string.history_deleted),
-                            context.getString(R.string.history_undo)
-                        ) {
-                            // 撤销 = 原样恢复实体(保留原 savedAt,不刷新收藏时间)
-                            vm.restore(e)
-                        }
-                    },
-                    onLoadMore = vm::loadMore
+                // 页内轻量关键词筛选条
+                FavoritesFilterBar(
+                    query = filterQuery,
+                    onQueryChange = { filterQuery = it }
                 )
+                if (filteredFavorites.isEmpty()) {
+                    EmptyState(
+                        title = stringResource(R.string.search_no_result_title),
+                        subtitle = stringResource(R.string.items_try_other_keyword)
+                    )
+                } else {
+                    FavoritesList(
+                        items = filteredFavorites,
+                        hasMore = hasMore && filterQuery.isBlank(),
+                        listState = listState,
+                        onClick = { e -> onOpenUrl(e.url, e.title, e.source) },
+                        onSwipeDelete = { e ->
+                            vm.delete(e.url)
+                            UiToasts.show(
+                                context.getString(R.string.history_deleted),
+                                context.getString(R.string.history_undo)
+                            ) {
+                                vm.restore(e)
+                            }
+                        },
+                        onLoadMore = vm::loadMore
+                    )
+                }
             }
+        }
+    }
+}
+
+/** 收藏页内轻量关键词筛选条。 */
+@Composable
+private fun FavoritesFilterBar(
+    query: String,
+    onQueryChange: (String) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(CircleShape)
+            .background(cs.surfaceContainerHigh)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Search,
+            contentDescription = null,
+            tint = cs.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = TextStyle(
+                color = cs.onSurface,
+                fontSize = AppText.bodySmall.fontSize,
+                lineHeight = AppText.bodySmall.lineHeight
+            ),
+            cursorBrush = SolidColor(cs.primary),
+            decorationBox = { inner ->
+                if (query.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.favorites_filter_hint),
+                        style = AppText.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                } else {
+                    inner()
+                }
+            },
+            modifier = Modifier.weight(1f)
+        )
+        if (query.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "×",
+                style = AppText.body,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { onQueryChange("") }
+                    .padding(horizontal = 4.dp)
+            )
         }
     }
 }
@@ -288,7 +377,10 @@ private fun FavoriteRow(
 
     SwipeToDismissBox(
         state = dismissState,
-        modifier = modifier,
+        modifier = modifier
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .border(BorderStroke(1.dp, cs.outlineVariant), MaterialTheme.shapes.medium),
         backgroundContent = {
             Box(
                 modifier = Modifier
@@ -310,13 +402,13 @@ private fun FavoriteRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(cs.surface)
+                .background(cs.surfaceContainerLow)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = androidx.compose.material3.ripple(),
                     onClick = onClick
                 )
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {

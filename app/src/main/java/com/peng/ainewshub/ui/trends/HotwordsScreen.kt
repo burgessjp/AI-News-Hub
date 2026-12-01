@@ -6,15 +6,20 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,20 +34,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.SectionNotice
 import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.components.AppClickableCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.RankRowSkeletonList
 import com.peng.ainewshub.ui.theme.AppText
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ModalBottomSheet
-import com.peng.ainewshub.ui.UiState
 
 /**
  * 「热词」二级页 —— 近 N 天热词榜 + 词云入口(原「热词」根 tab 下段拆出)。
@@ -129,10 +136,13 @@ fun HotwordsScreen(
                         digest = s.digest,
                         listState = listState,
                         onOpenUrl = onOpenUrl,
-                        onOpenCloud = onOpenCloud,
+                        onOpenCloud = null,
                         onSearchTerm = onOpenLocalSearch,
                         header = {
-                            HistoryTrendsRow(onClick = { showHistory = true })
+                            HotwordsQuickActions(
+                                onOpenCloud = onOpenCloud,
+                                onOpenHistory = { showHistory = true }
+                            )
                         },
                         expandedTerm = expandedTerm,
                         onToggleTerm = { trendsVm.setExpandedTerm(it) }
@@ -160,29 +170,68 @@ fun HotwordsScreen(
 }
 
 /**
- * 「历史热词」入口行 —— 页首轻量文字行(无底衬):标签 + 尾随 ›,点击开日期弹层。
+ * 热词页顶部双入口操作条 —— 「词云全景」与「历史热词」并排轻卡片,清晰直达。
  */
 @Composable
-private fun HistoryTrendsRow(onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
+private fun HotwordsQuickActions(
+    onOpenCloud: () -> Unit,
+    onOpenHistory: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            // 触控边距撑到 ~42dp 高(bodySmall 裸行仅 ~18dp,太薄)
-            .padding(horizontal = 30.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = stringResource(R.string.trends_history_row),
-            style = AppText.bodySmall,
-            color = cs.onSurfaceVariant,
+        QuickActionCard(
+            icon = Icons.Outlined.Cloud,
+            label = stringResource(R.string.trends_cloud_entry),
+            onClick = onOpenCloud,
             modifier = Modifier.weight(1f)
         )
-        Text(
-            text = "›",
-            style = MaterialTheme.typography.titleMedium,
-            color = cs.onSurfaceVariant
+        QuickActionCard(
+            icon = Icons.Outlined.History,
+            label = stringResource(R.string.trends_history_row),
+            onClick = onOpenHistory,
+            modifier = Modifier.weight(1f)
         )
+    }
+}
+
+@Composable
+private fun QuickActionCard(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    AppClickableCard(onClick = onClick, modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = cs.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = AppText.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "›",
+                style = MaterialTheme.typography.titleMedium,
+                color = cs.onSurfaceVariant
+            )
+        }
     }
 }

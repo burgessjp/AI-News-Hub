@@ -67,6 +67,13 @@
     <string name="search_local_empty_subtitle">The on-device index only covers feeds you\'ve browsed — try another keyword</string>
     <!-- Trailing link of the search page trending section → hotwords page -->
     <string name="search_trends_full_list">Full list</string>
+    <!-- On-device search result count -->
+    <plurals name="local_search_result_count">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <!-- Favorites in-page filter placeholder -->
+    <string name="favorites_filter_hint">Filter favorites…</string>
 
     <!-- ===== Browsing history ===== -->
     <string name="history_title">History</string>

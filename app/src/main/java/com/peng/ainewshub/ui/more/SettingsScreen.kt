@@ -54,8 +54,10 @@ import com.peng.ainewshub.data.prefs.AppLanguage
 import com.peng.ainewshub.data.prefs.FontScale
 import com.peng.ainewshub.data.prefs.ThemeMode
 import kotlinx.coroutines.launch
+import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.copyToClipboard
 import com.peng.ainewshub.ui.components.SegmentedOptionRow
 import com.peng.ainewshub.ui.components.SectionHeader
@@ -149,33 +151,13 @@ fun SettingsScreen(
     ) { padding ->
         LazyColumn(
             modifier = Modifier.padding(padding),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
         ) {
-            // 外观 section —— 主题三段式(轨道式);皮肤/动态取色已随 v1.4.0 纸墨日报移除
-            item { SectionHeader(stringResource(R.string.settings_section_appearance)) }
-            item {
-                SegmentedOptionRow(
-                    options = themeOptions,
-                    selectedIndex = themeMode.ordinal,
-                    onSelect = { idx -> onSelectTheme(ThemeMode.entries[idx]) },
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
-                )
+            // 外观与显示分组卡:主题 / 字号 / 语言
+            item(key = "sec_appearance") {
+                SectionHeader(stringResource(R.string.settings_section_appearance))
             }
-            // 字体 section —— 字号轨道式选择器(字体族选择已删,恒系统默认)
-            item { SectionHeader(stringResource(R.string.settings_section_font)) }
-            item {
-                GroupLabel(stringResource(R.string.settings_font_scale))
-                SegmentedOptionRow(
-                    options = fontScaleOptions,
-                    selectedIndex = fontScale.ordinal,
-                    onSelect = { idx -> onSelectFontScale(FontScale.entries[idx]) },
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
-                )
-            }
-
-            // 语言 section —— 跟随系统 / 简体中文 / English,切换后 Activity 重建生效
-            item { SectionHeader(stringResource(R.string.settings_language)) }
-            item {
+            item(key = "card_display") {
                 val languageOptions = AppLanguage.entries.map {
                     when (it) {
                         AppLanguage.SYSTEM -> stringResource(R.string.language_follow_system)
@@ -183,35 +165,80 @@ fun SettingsScreen(
                         AppLanguage.EN -> stringResource(R.string.language_en)
                     }
                 }
-                SegmentedOptionRow(
-                    options = languageOptions,
-                    selectedIndex = language.ordinal,
-                    onSelect = { idx -> onSelectLanguage(AppLanguage.entries[idx]) },
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
-                )
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        SegmentedOptionRow(
+                            options = themeOptions,
+                            selectedIndex = themeMode.ordinal,
+                            onSelect = { idx -> onSelectTheme(ThemeMode.entries[idx]) }
+                        )
+                    }
+                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        GroupLabel(stringResource(R.string.settings_font_scale))
+                        Spacer(Modifier.height(6.dp))
+                        SegmentedOptionRow(
+                            options = fontScaleOptions,
+                            selectedIndex = fontScale.ordinal,
+                            onSelect = { idx -> onSelectFontScale(FontScale.entries[idx]) }
+                        )
+                    }
+                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        GroupLabel(stringResource(R.string.settings_language))
+                        Spacer(Modifier.height(6.dp))
+                        SegmentedOptionRow(
+                            options = languageOptions,
+                            selectedIndex = language.ordinal,
+                            onSelect = { idx -> onSelectLanguage(AppLanguage.entries[idx]) }
+                        )
+                    }
+                }
             }
 
-            // 数据清理 section —— 一键清理已加载的网页/图片/浏览历史/搜索历史等可恢复数据
-            item { SectionHeader(stringResource(R.string.settings_section_data_cleanup)) }
-            item {
-                CacheSection(cacheSizeBytes = cacheSizeBytes, onClearCache = onClearCache)
+            // 数据清理与诊断分组卡
+            item(key = "sec_data") {
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(stringResource(R.string.settings_section_data_cleanup))
             }
-
-            // 诊断 section —— 零遥测的排障出口:崩溃标记 + 错误环形记录,仅本机生成,用户主动导出
-            item { SectionHeader(stringResource(R.string.settings_section_diagnostics)) }
-            item { DiagnosticsSection() }
+            item(key = "card_data") {
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    CacheSection(cacheSizeBytes = cacheSizeBytes, onClearCache = onClearCache)
+                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                    DiagnosticsSection()
+                }
+            }
         }
     }
 }
 
-/** 小节标签(如「字体族」「字号」),引导下方选择器。 */
+/** 小节标签(如「字号」「语言」),引导下方选择器。 */
 @Composable
 private fun GroupLabel(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 18.dp, top = 6.dp)
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
 

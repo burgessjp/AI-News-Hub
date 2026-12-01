@@ -1,6 +1,8 @@
 package com.peng.ainewshub.ui.items
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.animation.core.spring
@@ -65,6 +68,7 @@ import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.SectionHeader
+import com.peng.ainewshub.ui.components.archiveDateLabel
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
@@ -138,22 +142,24 @@ fun BrowseHistoryScreen(
                     }
                 },
                 actions = {
-                    // 分组切换(有数据时才有意义)
+                    // 分组切换(胶囊样式) + 清空(有数据时才有意义)
                     if (history.isNotEmpty()) {
-                        IconButton(onClick = vm::toggleGroupByHost) {
-                            Text(
-                                text = stringResource(if (groupByHost) R.string.history_group_by_time else R.string.history_group_by_host),
-                                style = AppText.caption,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        // 清空
-                        // 「清空」文字按钮(去图标),确认弹窗流程不变
+                        val cs = MaterialTheme.colorScheme
+                        Text(
+                            text = stringResource(if (groupByHost) R.string.history_group_by_time else R.string.history_group_by_host),
+                            style = AppText.caption,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.primary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                                .clickable(onClick = vm::toggleGroupByHost)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
                         Text(
                             text = stringResource(R.string.items_clear),
                             style = AppText.caption,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = cs.onSurfaceVariant,
                             modifier = Modifier
                                 .clickable { showClearDialog = true }
                                 .padding(horizontal = 14.dp, vertical = 14.dp)
@@ -241,11 +247,16 @@ private fun HistoryList(
         if (reachedBottom && hasMore) onLoadMore()
     }
 
-    // 按 host 分组,保留组内时间倒序(DB 已按 visitedAt DESC 返回)。
-    // remember:分页累积/滑删等任何重组不再每次全量 groupBy(列表 content 内不能
-    // 调 remember,故上提到 LazyColumn 之前)
-    val grouped = remember(items, groupByHost) {
+    // 按 host 或按日期分组(均保留组内时间倒序)
+    val context = LocalContext.current
+    val groupedByHost = remember(items, groupByHost) {
         if (groupByHost) items.groupBy { it.host } else emptyMap()
+    }
+    val groupedByDay = remember(items, groupByHost) {
+        if (!groupByHost) {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            items.groupBy { fmt.format(Date(it.visitedAt)) }
+        } else emptyMap()
     }
 
     LazyColumn(
@@ -254,11 +265,9 @@ private fun HistoryList(
         contentPadding = PaddingValues(vertical = 8.dp)
     ) {
         if (groupByHost) {
-            grouped.forEach { (host, group) ->
+            groupedByHost.forEach { (host, group) ->
                 item(key = "header_$host") {
-                    SectionHeader(
-                        title = host
-                    )
+                    SectionHeader(title = host)
                 }
                 items(items = group, key = { e -> "g:${e.url}" }) { e ->
                     HistoryRow(
@@ -275,18 +284,23 @@ private fun HistoryList(
                 }
             }
         } else {
-            items(items = items, key = { e -> "t:${e.url}" }) { e ->
-                HistoryRow(
-                    entity = e,
-                    showHost = true,
-                    onClick = { onClick(e) },
-                    onSwipeDelete = { onSwipeDelete(e) },
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = null,
-                        fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
-                        placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+            groupedByDay.forEach { (dayKey, group) ->
+                item(key = "day_$dayKey") {
+                    SectionHeader(title = archiveDateLabel(context, dayKey))
+                }
+                items(items = group, key = { e -> "t:${e.url}" }) { e ->
+                    HistoryRow(
+                        entity = e,
+                        showHost = true,
+                        onClick = { onClick(e) },
+                        onSwipeDelete = { onSwipeDelete(e) },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
+                            placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -333,7 +347,10 @@ private fun HistoryRow(
 
     SwipeToDismissBox(
         state = dismissState,
-        modifier = modifier,
+        modifier = modifier
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .border(BorderStroke(1.dp, cs.outlineVariant), MaterialTheme.shapes.medium),
         backgroundContent = {
             Box(
                 modifier = Modifier
@@ -355,13 +372,13 @@ private fun HistoryRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(cs.surface)
+                .background(cs.surfaceContainerLow)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = androidx.compose.material3.ripple(),
                     onClick = onClick
                 )
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {

@@ -1,18 +1,28 @@
 package com.peng.ainewshub.ui.more
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -21,31 +31,31 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
+import com.peng.ainewshub.data.source.DEFAULT_SOURCE_ORDER
+import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.SectionHeader
+import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
-import com.peng.ainewshub.data.source.DEFAULT_SOURCE_ORDER
 
 /**
- * 「更多」页 —— 聚合次要入口的二级页(`Page.More`),从今天页报头右耳进入。
- * 2026-11-29 去底栏:原「更多」根 tab 改为二级页,字标报头换成标准的返回箭头顶栏。
+ * 「更多」页 —— 聚合次要入口的二级页(`Page.More`),从今天页报头进入。
  *
- * 结构(自顶向下,简洁直入):
-     *  - 信息源入口:点开 [SourcesScreen] 二级页(Hub 浏览区,8 个源全集,
-     *    原内嵌在更多页的「浏览」组,现独立成页)
- *  - 历史组(tertiary 强调):过刊(按日回看完整日报,刊期条直达)/ 浏览历史 / 收藏
- *  - 偏好组(secondary 强调):AI 服务 / 设置 / 关于
- *
- * 「AIHot 精选」原为首页独立根 tab,现收进 [SourcesScreen] 作为末位二级页(复用 FeaturedTab,
- * UI 完全不变:今日热点 + 最新精选列表 + 「全部 ›」入口)。
- * 日报及其历史归档入口已移至「全部动态」页(精选 → 全部 → 日报,日报页内含历史归档按钮)。
- * 搜索入口已随 2026-11-29 去底栏移到今天页右下角的浮动块;热词并入搜索页。
+ * 现代杂志分组卡结构:
+ *  - 信息源入口卡(primary 柔底图标):8 源全集 Hub
+ *  - 历史组卡(tertiary 柔底图标):过刊 / 浏览历史 / 收藏
+ *  - 偏好组卡(secondary 柔底图标):AI 服务 / 设置 / 关于
  */
 @Composable
 fun MoreScreen(
@@ -53,24 +63,25 @@ fun MoreScreen(
     onOpenSources: () -> Unit,
     onOpenBrowseHistory: () -> Unit,
     onOpenFavorites: () -> Unit,
-    // 过刊(按日回看「那天的日报」,单入口)
     onOpenHistoryHub: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAiService: () -> Unit,
     onOpenAbout: () -> Unit,
-    // 滚动状态由 AiNewsHubApp 按 Page 持有:进二级页返回后保持位置
     listState: LazyListState
 ) {
+    val cs = MaterialTheme.colorScheme
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = cs.surface,
         topBar = {
-            // 二级页标准顶栏:返回箭头 + 标题「更多」
             AppTopBar(
                 title = stringResource(R.string.tab_more),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.common_back)
+                        )
                     }
                 }
             )
@@ -78,88 +89,139 @@ fun MoreScreen(
     ) { padding ->
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxWidth().padding(padding),
-            // 二级页无页脚条底栏,只留呼吸空间
-            contentPadding = PaddingValues(bottom = 24.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(padding),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)
         ) {
-            // 信息源入口 —— 进入 Hub 浏览区独立页(SourcesScreen):8 源全集。
-            // 用 primary 强调色块(聚合入口非单一源,不挂品牌色),与下方「历史」组同档。
-            // 源数量跟随 DEFAULT_SOURCE_ORDER 动态计算,增删源时自动同步,避免再次漏改。
-            item {
-                MenuRow(
-                    title = stringResource(R.string.sources_title),
-                    subtitle = pluralStringResource(
-                        R.plurals.more_sources_subtitle,
-                        DEFAULT_SOURCE_ORDER.size,
-                        DEFAULT_SOURCE_ORDER.size
-                    ),
-                    onClick = onOpenSources
-                )
+            // 信息源入口卡
+            item(key = "sources_card") {
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    MenuRow(
+                        title = stringResource(R.string.sources_title),
+                        subtitle = pluralStringResource(
+                            R.plurals.more_sources_subtitle,
+                            DEFAULT_SOURCE_ORDER.size,
+                            DEFAULT_SOURCE_ORDER.size
+                        ),
+                        leading = { MenuIconBadge(Icons.Outlined.Explore, cs.primary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenSources
+                    )
+                }
             }
 
-            // 历史组(tertiary 强调)—— 过刊(按日回看「那天的日报」,单入口)/
-            // 浏览历史 / 收藏
-            item { SectionHeader(stringResource(R.string.more_section_history)) }
-            item {
-                MenuRow(
-                    title = stringResource(R.string.history_hub_title),
-                    subtitle = stringResource(R.string.more_history_hub_subtitle),
-                    onClick = onOpenHistoryHub
-                )
+            // 历史与收藏组
+            item(key = "history_head") {
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(stringResource(R.string.more_section_history), accent = cs.tertiary)
             }
-            item {
-                MenuRow(
-                    title = stringResource(R.string.more_browse_history_title),
-                    subtitle = stringResource(R.string.more_browse_history_subtitle),
-                    onClick = onOpenBrowseHistory
-                )
-            }
-            // 收藏(稍后读):WebView 顶栏星标的文章列表
-            item {
-                MenuRow(
-                    title = stringResource(R.string.more_favorites_title),
-                    subtitle = stringResource(R.string.more_favorites_subtitle),
-                    onClick = onOpenFavorites
-                )
+            item(key = "history_card") {
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    MenuRow(
+                        title = stringResource(R.string.history_hub_title),
+                        subtitle = stringResource(R.string.more_history_hub_subtitle),
+                        leading = { MenuIconBadge(Icons.AutoMirrored.Outlined.LibraryBooks, cs.tertiary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenHistoryHub
+                    )
+                    HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
+                    MenuRow(
+                        title = stringResource(R.string.more_browse_history_title),
+                        subtitle = stringResource(R.string.more_browse_history_subtitle),
+                        leading = { MenuIconBadge(Icons.Outlined.History, cs.tertiary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenBrowseHistory
+                    )
+                    HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
+                    MenuRow(
+                        title = stringResource(R.string.more_favorites_title),
+                        subtitle = stringResource(R.string.more_favorites_subtitle),
+                        leading = { MenuIconBadge(Icons.Outlined.BookmarkBorder, cs.tertiary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenFavorites
+                    )
+                }
             }
 
-            // 偏好组(secondary 强调)—— AI 服务 / 设置 / 关于
-            item { SectionHeader(stringResource(R.string.more_section_preferences)) }
-            item {
-                MenuRow(
-                    title = stringResource(R.string.more_ai_service_title),
-                    subtitle = stringResource(R.string.more_ai_service_subtitle),
-                    onClick = onOpenAiService
-                )
+            // 偏好设置组
+            item(key = "prefs_head") {
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(stringResource(R.string.more_section_preferences), accent = cs.secondary)
             }
-            item {
-                MenuRow(
-                    title = stringResource(R.string.settings_title),
-                    subtitle = stringResource(R.string.more_settings_subtitle),
-                    onClick = onOpenSettings
-                )
-            }
-            item {
-                MenuRow(
-                    title = stringResource(R.string.about_title),
-                    subtitle = stringResource(R.string.more_about_subtitle),
-                    onClick = onOpenAbout
-                )
+            item(key = "prefs_card") {
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    MenuRow(
+                        title = stringResource(R.string.more_ai_service_title),
+                        subtitle = stringResource(R.string.more_ai_service_subtitle),
+                        leading = { MenuIconBadge(Icons.Outlined.AutoAwesome, cs.primary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenAiService
+                    )
+                    HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
+                    MenuRow(
+                        title = stringResource(R.string.settings_title),
+                        subtitle = stringResource(R.string.more_settings_subtitle),
+                        leading = { MenuIconBadge(Icons.Outlined.Settings, cs.secondary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenSettings
+                    )
+                    HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
+                    MenuRow(
+                        title = stringResource(R.string.about_title),
+                        subtitle = stringResource(R.string.more_about_subtitle),
+                        leading = { MenuIconBadge(Icons.Outlined.Info, cs.secondary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenAbout
+                    )
+                }
             }
         }
     }
 }
 
+/** 轻量圆角图标徽章:34dp 柔底 + 18dp 线性图标,建立分组扫描锚点而不喧宾夺主。 */
+@Composable
+private fun MenuIconBadge(icon: ImageVector, tint: Color) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(34.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(tint.copy(alpha = AppAlpha.badgeOverlay))
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
 /**
- * 目录菜单行 —— 报纸目录页语言(全 App 去图标改版):标题 + 副题 + 右「›」,
- * 无图标块、无行间线,靠留白分层;[trailing] 供行尾徽标(信息源页断供标注)。
+ * 目录菜单行 —— 支持可选 [leading](图标/品牌色块)与 [trailing](徽标/拖拽手柄)。
  */
 @Composable
 internal fun MenuRow(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    horizontalPadding: Dp = 18.dp,
     onClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -167,27 +229,32 @@ internal fun MenuRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = horizontalPadding, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(12.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = AppText.titleCompact,
                 fontWeight = FontWeight.SemiBold,
                 color = cs.onSurface
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = AppText.caption,
+                style = AppText.bodySmall,
                 color = cs.onSurfaceVariant
             )
         }
-        if (trailing != null) trailing()
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
+        }
         Spacer(Modifier.width(8.dp))
-        // 「›」文字箭头:功能符号,菜单可点击暗示(onSurfaceVariant —— outlineVariant
-        // 在纸白/墨底上都近乎不可见,箭头失去「可点」暗示)
         Text(
             text = "›",
             style = MaterialTheme.typography.titleMedium,

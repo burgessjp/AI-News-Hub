@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -56,22 +57,21 @@ import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.SectionNotice
 import com.peng.ainewshub.ui.SummaryArchiveViewModel
 import com.peng.ainewshub.ui.UiState
+import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.archiveDateLabel
 import com.peng.ainewshub.ui.components.rememberReadUrls
+import com.peng.ainewshub.ui.overview.BreakingHeroCard
 import com.peng.ainewshub.ui.overview.OverviewArchiveViewModel
 import com.peng.ainewshub.ui.overview.OverviewFooter
 import com.peng.ainewshub.ui.overview.OverviewLead
-import com.peng.ainewshub.ui.overview.SourcePlainLineRow
-import com.peng.ainewshub.ui.overview.SourceSectionHeader
-import com.peng.ainewshub.ui.overview.SourceSectionSkeleton
-import com.peng.ainewshub.ui.overview.SourceSummaryItemRow
-import com.peng.ainewshub.ui.overview.SOURCE_SECTION_MAX_ITEMS
+import com.peng.ainewshub.ui.overview.SourceListSheet
+import com.peng.ainewshub.ui.overview.SourcePreviewCard
 import com.peng.ainewshub.ui.overview.TopEntryRow
-import com.peng.ainewshub.ui.summary.sourceAccentOf
 import com.peng.ainewshub.ui.theme.AppText
 import kotlinx.coroutines.launch
 
@@ -334,7 +334,10 @@ private fun IssueDayContent(
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val readUrls = rememberReadUrls()
-    // Top10 稳定 key:url 优先,重复/空 url 以出现序号消歧保证唯一(重复 key 直接崩溃)
+    // 当日某源全量摘要弹层(null = 关闭)
+    var sheetSource by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Top10 稳定 key:url 优先,重复/空 url 以出现序号消歧保证唯一
     val topItems = (digestState as? UiState.Success)?.data?.items.orEmpty()
     val topKeys = remember(topItems) {
         val seen = mutableMapOf<String, Int>()
@@ -349,10 +352,9 @@ private fun IssueDayContent(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        // 二级页无悬浮底栏,只留呼吸空间
-        contentPadding = PaddingValues(bottom = 24.dp)
+        contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp)
     ) {
-        // ===== 总览段:综述 Hero + 当日重点 Top10 =====
+        // ===== 总览段:综述卡片 + Breaking 头条卡 + 当日重点分组卡 =====
         when (val s = digestState) {
             is UiState.Loading -> item(key = "digest-skeleton", contentType = "skeleton") {
                 NewsCardSkeletonList(count = 6)
@@ -369,17 +371,23 @@ private fun IssueDayContent(
                 if (digest.dataFetchedAt > 0 || digest.digest.isNotBlank()) {
                     item(key = "lead", contentType = "lead") { OverviewLead(digest = digest) }
                 }
-                if (digest.items.isNotEmpty()) {
-                    item(key = "focus_head", contentType = "focus-head") {
-                        SectionHeader(title = stringResource(R.string.history_hub_focus_section), large = true)
+                val indexedItems = digest.items.mapIndexed { idx, entry -> idx to entry }
+                val breakingEntries = indexedItems.filter { it.second.breaking }
+                val regularEntries = indexedItems.filterNot { it.second.breaking }
+
+                if (breakingEntries.isNotEmpty()) {
+                    item(key = "breaking_head", contentType = "section-head") {
+                        SectionHeader(
+                            title = stringResource(R.string.today_breaking_section),
+                            large = true
+                        )
                     }
-                    itemsIndexed(
-                        digest.items,
-                        key = { i, _ -> topKeys[i] },
-                        contentType = { _, e -> if (e.breaking) "top10-breaking" else "top10" }
-                    ) { index, entry ->
-                        TopEntryRow(
-                            rank = index + 1,
+                    items(
+                        items = breakingEntries,
+                        key = { (idx, _) -> "breaking-${topKeys[idx]}" },
+                        contentType = { "breaking-card" }
+                    ) { (_, entry) ->
+                        BreakingHeroCard(
                             entry = entry,
                             isRead = entry.url in readUrls,
                             onClick = {
@@ -388,79 +396,80 @@ private fun IssueDayContent(
                         )
                     }
                 }
+
+                if (regularEntries.isNotEmpty()) {
+                    item(key = "focus_head", contentType = "focus-head") {
+                        Spacer(Modifier.height(6.dp))
+                        SectionHeader(title = stringResource(R.string.history_hub_focus_section), large = true)
+                    }
+                    item(key = "focus_card", contentType = "focus-card") {
+                        AppCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        ) {
+                            regularEntries.forEachIndexed { pos, (origIdx, entry) ->
+                                TopEntryRow(
+                                    rank = origIdx + 1,
+                                    entry = entry,
+                                    isRead = entry.url in readUrls,
+                                    horizontalPadding = 14.dp,
+                                    onClick = {
+                                        onOpenUrl(
+                                            entry.url,
+                                            entry.title,
+                                            SummaryRepository.titleOf(context, entry.source)
+                                        )
+                                    }
+                                )
+                                if (pos < regularEntries.lastIndex) {
+                                    HairlineDivider(startIndent = 50.dp, endIndent = 14.dp)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        // ===== 分源摘要段:仅当该日在 31 天摘要归档窗口内 =====
+        // ===== 分源速览段(横向轮播,对齐今天页):仅当该日在 31 天摘要归档窗口内 =====
         if (summaryAvailable) {
-            SummaryRepository.SOURCE_KEYS.forEach { key ->
-                val state = summaryStates[key] ?: UiState.Loading
-                item(key = "src-$key-head", contentType = "src-head") {
-                    // 回看无「新内容未查看」语义,圆点恒灭(hasUnseen 恒 false);
-                    // 「查看全部」出口指向今日列表页,历史日期跳转语义不符 → 隐藏
-                    SourceSectionHeader(
-                        source = key,
-                        state = state,
-                        hasUnseen = false,
-                        onOpen = {},
-                        viewAllEnabled = false
-                    )
-                }
-                when (state) {
-                    is UiState.Loading -> item(key = "src-$key-skeleton", contentType = "skeleton") {
-                        SourceSectionSkeleton()
-                    }
-                    is UiState.Error -> item(key = "src-$key-error", contentType = "notice") {
-                        ErrorState(
-                            message = state.message,
-                            title = stringResource(R.string.summary_error_title),
-                            onRetry = { onRetrySource(key) }
-                        )
-                    }
-                    is UiState.Success -> when (val content = state.data.content) {
-                        is SummaryContent.Structured -> {
-                            val items = content.items.take(SOURCE_SECTION_MAX_ITEMS)
-                            val itemKeys = run {
-                                val seenUrls = mutableMapOf<String, Int>()
-                                items.map { item ->
-                                    val base = item.url.ifBlank { "item" }
-                                    val dup = seenUrls.getOrPut(base) { 0 }
-                                    seenUrls[base] = dup + 1
-                                    base + if (dup == 0) "" else "#$dup"
+            item(key = "sources_head", contentType = "section-head") {
+                Spacer(Modifier.height(10.dp))
+                SectionHeader(
+                    title = stringResource(R.string.today_sources_section),
+                    large = true
+                )
+            }
+            item(key = "sources_deck", contentType = "sources-deck") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(
+                        items = SummaryRepository.SOURCE_KEYS,
+                        key = { "hist-deck-$it" },
+                        contentType = { "source-card" }
+                    ) { key ->
+                        val state = summaryStates[key] ?: UiState.Loading
+                        SourcePreviewCard(
+                            source = key,
+                            state = state,
+                            hasUnseen = false,
+                            readUrls = readUrls,
+                            onOpen = {
+                                val content = (state as? UiState.Success)?.data?.content
+                                val hasItems = when (content) {
+                                    is SummaryContent.Structured -> content.items.isNotEmpty()
+                                    is SummaryContent.Plain -> content.text.lines().any { it.isNotBlank() }
+                                    else -> false
                                 }
-                            }
-                            itemsIndexed(
-                                items,
-                                key = { i, _ -> "src-$key-item-${itemKeys[i]}" },
-                                contentType = { _, _ -> "src-item" }
-                            ) { index, item ->
-                                SourceSummaryItemRow(
-                                    index = index,
-                                    item = item,
-                                    accent = sourceAccentOf(key),
-                                    isRead = item.url.isNotBlank() && item.url in readUrls,
-                                    onClick = {
-                                        onOpenUrl(item.url, item.title, SummaryRepository.titleOf(context, key))
-                                    }
-                                )
-                            }
-                        }
-                        is SummaryContent.Plain -> {
-                            val lines = content.text.lines().filter { it.isNotBlank() }.take(SOURCE_SECTION_MAX_ITEMS)
-                            itemsIndexed(
-                                lines,
-                                key = { i, _ -> "src-$key-line-$i" },
-                                contentType = { _, _ -> "src-item" }
-                            ) { index, line ->
-                                SourcePlainLineRow(index = index, line = line, accent = sourceAccentOf(key))
-                            }
-                        }
-                        is SummaryContent.Unavailable -> item(key = "src-$key-unavailable", contentType = "notice") {
-                            SectionNotice(
-                                title = stringResource(R.string.summary_unavailable_title),
-                                message = stringResource(R.string.summary_unavailable_subtitle)
-                            )
-                        }
+                                if (hasItems) sheetSource = key
+                            },
+                            onRetry = { onRetrySource(key) },
+                            onOpenUrl = onOpenUrl
+                        )
                     }
                 }
             }
@@ -482,8 +491,23 @@ private fun IssueDayContent(
         val digest = (digestState as? UiState.Success)?.data
         if (digest != null) {
             item(key = "footer", contentType = "footer") {
+                Spacer(Modifier.height(10.dp))
                 OverviewFooter(digest = digest)
             }
+        }
+    }
+
+    // 当日分源全量弹层
+    sheetSource?.let { key ->
+        val content = (summaryStates[key] as? UiState.Success)?.data?.content
+        if (content != null) {
+            SourceListSheet(
+                source = key,
+                content = content,
+                readUrls = readUrls,
+                onDismiss = { sheetSource = null },
+                onOpenUrl = onOpenUrl
+            )
         }
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,11 +18,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -59,16 +64,19 @@ import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.ErrorKind
 import com.peng.ainewshub.ui.UiState
+import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
-import com.peng.ainewshub.ui.components.DoubleRule
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.archiveDateLabel
 import com.peng.ainewshub.ui.components.rememberReadUrls
+import com.peng.ainewshub.ui.summary.sourceAccentOf
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import com.peng.ainewshub.ui.theme.TrackingWide
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -154,16 +162,20 @@ fun WeeklyScreen(
                     }
                 },
                 actions = {
-                    // 往期入口文字按钮(去图标,同词云页布局切换动作语言);
-                    // 索引就绪且有多期才值得切,单期时隐藏
+                    // 往期入口柔底胶囊按钮:索引就绪且有多期才显示
                     if (dates.size > 1) {
+                        val cs = MaterialTheme.colorScheme
                         Text(
                             text = stringResource(R.string.weekly_history_action),
                             style = AppText.caption,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.primary,
                             modifier = Modifier
+                                .padding(end = 14.dp)
+                                .clip(CircleShape)
+                                .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
                                 .clickable { showHistory = true }
-                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -334,110 +346,115 @@ private fun WeeklyIssueContent(
             is UiState.Success -> {
                 val digest = s.data
 
-                // ===== 刊头:覆盖注记 + 生成时刻,双细线收底
-                //(期号与周区间已上移顶栏标题/副标题,此处不重复) =====
+                // ===== 刊头元数据注记(覆盖天数 / 生成时刻) =====
                 item(key = "weekly-head", contentType = "lead") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 18.dp, end = 18.dp, top = 10.dp)
-                    ) {
-                        // 如实标注覆盖不足(流水线如实记录实际读到归档的天数)
+                    val metaText = buildList {
                         if (digest.coverageDays in 1..6) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = stringResource(R.string.weekly_coverage_partial, digest.coverageDays),
-                                style = AppText.caption,
-                                color = cs.onSurfaceVariant
-                            )
+                            add(stringResource(R.string.weekly_coverage_partial, digest.coverageDays))
                         }
-                        Spacer(Modifier.height(2.dp))
+                        if (digest.generatedAt > 0) {
+                            add(stringResource(R.string.weekly_generated_at, formatIssueClock(digest.generatedAt)))
+                        }
+                    }.joinToString(" · ")
+                    if (metaText.isNotBlank()) {
                         Text(
-                            text = stringResource(R.string.weekly_generated_at, formatIssueClock(digest.generatedAt)),
+                            text = metaText,
                             style = AppText.caption,
-                            color = cs.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        DoubleRule()
-                    }
-                }
-
-                // ===== 本周综述(AI 总综述;空串不渲染) =====
-                if (digest.digest.isNotBlank()) {
-                    stickyHeader(key = "weekly-digest-head", contentType = "digest-head") {
-                        // 吸顶节头:实底 surface 遮住底下滚过的内容(SectionHeader 本身透明底)
-                        SectionHeader(
-                            title = stringResource(R.string.weekly_digest_heading),
-                            large = true,
-                            modifier = Modifier.background(cs.surface)
-                        )
-                    }
-                    item(key = "weekly-digest-body", contentType = "digest-body") {
-                        Text(
-                            text = digest.digest,
-                            style = AppText.body,
-                            color = cs.onSurface,
+                            color = cs.onSurfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 18.dp, end = 18.dp, bottom = 8.dp)
+                                .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 2.dp)
                         )
                     }
                 }
 
-                // ===== 主题板块 ×N:章节头 + AI 短评 + 精选条目行 =====
-                digest.sections.forEachIndexed { si, section ->
-                    stickyHeader(key = "weekly-sec-$si-head", contentType = "sec-head") {
-                        // 吸顶实底 + 底部 6dp 呼吸(下方短评行无自带上边距,
-                        // 只靠节头自带 6dp 底距吸顶时会贴死;background 在
-                        // padding 外层,实底覆盖到垫高层)
-                        SectionHeader(
-                            title = section.title,
+                // ===== 本周综述轻卡片(对齐首页综述卡风格) =====
+                if (digest.digest.isNotBlank()) {
+                    item(key = "weekly-digest-card", contentType = "digest-body") {
+                        AppCard(
                             modifier = Modifier
-                                .background(cs.surface)
-                                .padding(bottom = 6.dp)
-                        )
-                    }
-                    if (section.summary.isNotBlank()) {
-                        item(key = "weekly-sec-$si-summary", contentType = "sec-summary") {
-                            Text(
-                                text = section.summary,
-                                style = AppText.bodySmall,
-                                color = cs.onSurfaceVariant,
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 18.dp, end = 18.dp, bottom = 4.dp)
-                            )
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 3.dp, height = 12.dp)
+                                            .clip(MaterialTheme.shapes.small)
+                                            .background(cs.primary)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.weekly_digest_heading),
+                                        style = AppText.caption,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.primary,
+                                        letterSpacing = TrackingWide
+                                    )
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = digest.digest,
+                                    style = AppText.body,
+                                    color = cs.onSurface
+                                )
+                            }
                         }
-                    }
-                    // 条目稳定 key:url 优先,重复/空以出现序号消歧(重复 key 直接崩溃)。
-                    // (LazyListScope 非组合上下文不能 remember;小列表逐次重算可忽略)
-                    val itemKeys = run {
-                        val seen = mutableMapOf<String, Int>()
-                        section.items.map { item ->
-                            val base = item.url.ifBlank { "item" }
-                            val dup = seen.getOrPut(base) { 0 }
-                            seen[base] = dup + 1
-                            base + if (dup == 0) "" else "#$dup"
-                        }
-                    }
-                    itemsIndexed(
-                        section.items,
-                        key = { i, _ -> "weekly-sec-$si-item-${itemKeys[i]}" },
-                        contentType = { _, _ -> "weekly-item" }
-                    ) { _, item ->
-                        WeeklyItemRow(
-                            item = item,
-                            isRead = item.url.isNotBlank() && item.url in readUrls,
-                            onClick = {
-                                onOpenUrl(item.url, item.title,
-                                          SummaryRepository.titleOf(context, item.source))
-                            },
-                            modifier = Modifier.animateItem()
-                        )
                     }
                 }
 
-                // ===== 终章符:一期读完的完稿记号(与今天页同款) =====
+                // ===== 主题板块 ×N:章节头 + 卡片分组(短评 + 精选条目) =====
+                digest.sections.forEachIndexed { si, section ->
+                    item(key = "weekly-sec-$si-head", contentType = "sec-head") {
+                        Spacer(Modifier.height(6.dp))
+                        SectionHeader(title = section.title, large = true)
+                    }
+                    item(key = "weekly-sec-$si-card", contentType = "sec-card") {
+                        AppCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        ) {
+                            if (section.summary.isNotBlank()) {
+                                Text(
+                                    text = section.summary,
+                                    style = AppText.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(cs.surfaceContainer)
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                )
+                                if (section.items.isNotEmpty()) {
+                                    HairlineDivider(startIndent = 0.dp, endIndent = 0.dp)
+                                }
+                            }
+                            section.items.forEachIndexed { idx, item ->
+                                WeeklyItemRow(
+                                    item = item,
+                                    isRead = item.url.isNotBlank() && item.url in readUrls,
+                                    onClick = {
+                                        onOpenUrl(
+                                            item.url,
+                                            item.title,
+                                            SummaryRepository.titleOf(context, item.source)
+                                        )
+                                    }
+                                )
+                                if (idx < section.items.lastIndex) {
+                                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ===== 终章符:一期读完的完稿记号 =====
                 item(key = "weekly-end-mark", contentType = "end-mark") {
                     Text(
                         text = "■",
@@ -479,15 +496,17 @@ private fun WeeklyItemRow(
             append(item.title)
         }
     }
+    val sourceAccent = sourceAccentOf(item.source)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(
             text = title,
-            style = AppText.body,
+            style = AppText.titleCompact,
+            fontWeight = FontWeight.SemiBold,
             color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
@@ -503,21 +522,28 @@ private fun WeeklyItemRow(
             )
         }
         Spacer(Modifier.height(6.dp))
-        // 文末署名行(同 TopEntryRow 的报纸署名语言):源名 · 上榜日期 · 原始指标
         val sourceTitle = SummaryRepository.titleOf(LocalContext.current, item.source)
         val meta = buildList {
             add(sourceTitle)
-            // "2026-10-15" → "10-15"(同年内短形;异常长度原样展示)
             if (item.date.length >= 5) add(item.date.takeLast(5))
             if (item.metrics.isNotBlank()) add(item.metrics)
         }.joinToString(" · ")
-        Text(
-            text = "—— $meta",
-            style = AppText.caption,
-            color = cs.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(sourceAccent)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = meta,
+                style = AppText.caption,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

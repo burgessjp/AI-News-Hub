@@ -83,6 +83,12 @@
     <string name="search_local_empty_subtitle">本地索引只收录你浏览过的资讯，换个关键词试试</string>
     <!-- 搜索页热词栏行尾入口 → 热词页(榜单 / 词云 / 历史热词) -->
     <string name="search_trends_full_list">完整榜单</string>
+    <!-- 本地搜索结果计数 -->
+    <plurals name="local_search_result_count">
+        <item quantity="other">共 %1$d 条结果</item>
+    </plurals>
+    <!-- 收藏页内关键词筛选占位 -->
+    <string name="favorites_filter_hint">筛选收藏标题或来源…</string>
 
     <!-- ===== 浏览历史 ===== -->
     <string name="history_title">浏览历史</string>

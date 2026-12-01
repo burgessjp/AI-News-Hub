@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -55,12 +56,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -68,9 +74,12 @@ import com.peng.ainewshub.R
 import com.peng.ainewshub.data.repo.SearchIndexRepository
 import com.peng.ainewshub.data.db.SearchItemEntity
 import com.peng.ainewshub.ui.EmptyState
+import com.peng.ainewshub.ui.components.AppCard
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.rememberReadUrls
 import com.peng.ainewshub.ui.more.sourceMeta
+import com.peng.ainewshub.ui.summary.sourceAccentOf
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.ui.trends.TrendsState
@@ -123,6 +132,16 @@ fun LocalSearchScreen(
     }
     val results by remember(query) { SearchIndexRepository.search(query) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    // 结果页来源筛选(null = 全部),查询词变化时自动复位
+    var selectedSource by remember(query) { mutableStateOf<String?>(null) }
+    val sourceCounts = remember(results) {
+        results.groupingBy { it.source }.eachCount()
+            .entries.sortedByDescending { it.value }
+    }
+    val filteredResults = remember(results, selectedSource) {
+        val src = selectedSource
+        if (src == null) results else results.filter { it.source == src }
+    }
 
     // 已读判定:与各列表共用同一来源(浏览历史 URL 集合)
     val readUrls = rememberReadUrls()
@@ -199,9 +218,9 @@ fun LocalSearchScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
+                                .padding(top = 6.dp, bottom = 24.dp)
                         ) {
-                            // 热词排在历史前面:今天的词就是现成的搜索词。完整榜单、词云与
-                            // 历史热词仍在热词页,经行尾「完整榜单 ›」进入
+                            // 热词发现卡:榜单前 8,前三带红色排名标记
                             if (hotTerms.isNotEmpty()) {
                                 SectionHeader(
                                     title = stringResource(R.string.tab_hotwords),
@@ -212,7 +231,7 @@ fun LocalSearchScreen(
                                             modifier = Modifier
                                                 .clip(MaterialTheme.shapes.small)
                                                 .clickable(onClickLabel = fullListLabel, onClick = onOpenTrends)
-                                                .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
+                                                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
                                         ) {
                                             Text(
                                                 text = fullListLabel,
@@ -228,44 +247,60 @@ fun LocalSearchScreen(
                                         }
                                     }
                                 )
-                                FlowRow(
+                                AppCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 18.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        .padding(horizontal = 16.dp, vertical = 4.dp)
                                 ) {
-                                    hotTerms.forEach { term ->
-                                        WordChip(text = term, onClick = { submitSearch(term) })
+                                    FlowRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        hotTerms.forEachIndexed { idx, term ->
+                                            WordChip(
+                                                text = term,
+                                                rank = if (idx < 3) idx + 1 else null,
+                                                onClick = { submitSearch(term) }
+                                            )
+                                        }
                                     }
                                 }
                             }
                             if (searchHistory.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
                                 SectionHeader(
                                     title = stringResource(R.string.search_history_title),
                                     trailing = {
-                                        // 弹确认框后再清(破坏性操作统一范式)
                                         Text(
                                             text = stringResource(R.string.items_clear),
-                                            style = MaterialTheme.typography.labelLarge,
+                                            style = AppText.caption,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = androidx.compose.material3.ripple(bounded = false),
-                                                onClick = { showClearHistoryDialog = true }
-                                            )
+                                            modifier = Modifier
+                                                .clip(MaterialTheme.shapes.small)
+                                                .clickable { showClearHistoryDialog = true }
+                                                .padding(horizontal = 6.dp, vertical = 6.dp)
                                         )
                                     }
                                 )
-                                FlowRow(
+                                AppCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 18.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        .padding(horizontal = 16.dp, vertical = 4.dp)
                                 ) {
-                                    searchHistory.forEach { term ->
-                                        WordChip(text = term, onClick = { submitSearch(term) })
+                                    FlowRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        searchHistory.forEach { term ->
+                                            WordChip(text = term, onClick = { submitSearch(term) })
+                                        }
                                     }
                                 }
                             }
@@ -277,26 +312,82 @@ fun LocalSearchScreen(
                     title = stringResource(R.string.search_local_empty_title),
                     subtitle = stringResource(R.string.search_local_empty_subtitle),
                 )
-                // 结果列表:点击直达 WebView;已读弱化标题
+                // 结果列表:计数 + 来源筛选胶囊 + 卡片化结果(带关键词高亮)
                 else -> LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(vertical = 4.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(items = results, key = { it.url }) { e ->
-                        val label = localSourceLabel(e.source)
-                        LocalSearchRow(
-                            entity = e,
-                            sourceLabel = label,
-                            isRead = e.url in readUrls,
-                            onClick = { onOpenUrl(e.url, e.title, label) }
+                    item(key = "result-meta") {
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.local_search_result_count,
+                                filteredResults.size,
+                                filteredResults.size
+                            ),
+                            style = AppText.caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
                         )
-                        if (e.url != results.last().url) {
-                            androidx.compose.material3.HorizontalDivider(
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier.padding(start = 18.dp, end = 18.dp)
-                            )
+                    }
+                    if (sourceCounts.size > 1) {
+                        item(key = "source-filter") {
+                            val cs = MaterialTheme.colorScheme
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                item(key = "filter-all") {
+                                    val selected = selectedSource == null
+                                    Text(
+                                        text = "${stringResource(R.string.items_category_all)} (${results.size})",
+                                        style = AppText.caption,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (selected) cs.primary else cs.surfaceContainerHigh)
+                                            .clickable { selectedSource = null }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                                items(sourceCounts, key = { it.key }) { (src, cnt) ->
+                                    val selected = selectedSource == src
+                                    Text(
+                                        text = "${localSourceLabel(src)} ($cnt)",
+                                        style = AppText.caption,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (selected) cs.primary else cs.surfaceContainerHigh)
+                                            .clickable { selectedSource = if (selected) null else src }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item(key = "results-card") {
+                        AppCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            filteredResults.forEachIndexed { idx, e ->
+                                val label = localSourceLabel(e.source)
+                                LocalSearchRow(
+                                    entity = e,
+                                    query = query,
+                                    sourceLabel = label,
+                                    isRead = e.url in readUrls,
+                                    onClick = { onOpenUrl(e.url, e.title, label) }
+                                )
+                                if (idx < filteredResults.lastIndex) {
+                                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                                }
+                            }
                         }
                     }
                 }
@@ -311,17 +402,28 @@ private fun localSourceLabel(source: String): String =
     if (source in DEFAULT_SOURCE_ORDER) sourceMeta(source).title else source
 
 /**
- * 本地搜索结果行 —— 结构对齐 NewsCard(标题/摘要/来源)但无时间栏与热度徽章
- * (索引不含这些字段);已读时标题降透明弱化(与各列表一致)。
+ * 本地搜索结果行 —— 支持命中关键词 [query] 的 primary 强调高亮与来源色点。
  */
 @Composable
 private fun LocalSearchRow(
     entity: SearchItemEntity,
+    query: String,
     sourceLabel: String,
     isRead: Boolean,
     onClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val highlightColor = cs.primary
+    val titleText = remember(entity.title, query, highlightColor) {
+        highlightKeyword(entity.title, query, highlightColor)
+    }
+    val summaryText = remember(entity.summary, query, highlightColor) {
+        highlightKeyword(entity.summary, query, highlightColor)
+    }
+    val accent = if (entity.source in DEFAULT_SOURCE_ORDER) {
+        sourceAccentOf(entity.source)
+    } else cs.onSurfaceVariant
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -330,11 +432,12 @@ private fun LocalSearchRow(
                 indication = androidx.compose.material3.ripple(),
                 onClick = onClick
             )
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(
-            text = entity.title,
-            style = AppText.titleItem,
+            text = titleText,
+            style = AppText.titleCompact,
+            fontWeight = FontWeight.SemiBold,
             color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
@@ -342,44 +445,96 @@ private fun LocalSearchRow(
         if (entity.summary.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = entity.summary,
+                text = summaryText,
                 style = AppText.bodySmall,
                 color = cs.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = sourceLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = cs.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = sourceLabel,
+                style = AppText.caption,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** 将文本中不区分大小写命中的 [query] 段标为 [highlightColor] + SemiBold。 */
+private fun highlightKeyword(
+    text: String,
+    query: String,
+    highlightColor: androidx.compose.ui.graphics.Color
+): AnnotatedString {
+    val q = query.trim()
+    if (q.isEmpty() || text.isEmpty()) return AnnotatedString(text)
+    val lower = text.lowercase()
+    val lowerQ = q.lowercase()
+    return buildAnnotatedString {
+        var start = 0
+        while (start < text.length) {
+            val idx = lower.indexOf(lowerQ, start)
+            if (idx < 0) {
+                append(text.substring(start))
+                break
+            }
+            if (idx > start) append(text.substring(start, idx))
+            withStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.SemiBold)) {
+                append(text.substring(idx, idx + q.length))
+            }
+            start = idx + q.length
+        }
     }
 }
 
 /**
- * 词条 chip —— surfaceContainerHigh 底胶囊,点击 = 填入并立即搜索。
- * 限宽 320dp 防长词条撑破行,超出单行省略。
+ * 词条 chip —— surfaceContainerHigh 底胶囊,前三热词带红色序号标记,点击填入并立即搜索。
  */
 @Composable
-private fun WordChip(text: String, onClick: () -> Unit) {
+private fun WordChip(
+    text: String,
+    rank: Int? = null,
+    onClick: () -> Unit
+) {
     val cs = MaterialTheme.colorScheme
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = cs.onSurface,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .widthIn(max = 320.dp)
             .clip(CircleShape)
             .background(cs.surfaceContainerHigh)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    )
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    ) {
+        if (rank != null) {
+            Text(
+                text = "%02d".format(rank),
+                style = AppText.caption,
+                fontWeight = FontWeight.Bold,
+                color = cs.primary
+            )
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(
+            text = text,
+            style = AppText.bodySmall,
+            color = cs.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 /**

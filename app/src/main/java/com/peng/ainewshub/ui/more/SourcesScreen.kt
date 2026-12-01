@@ -1,18 +1,25 @@
 package com.peng.ainewshub.ui.more
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -23,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -121,23 +129,56 @@ fun SourcesScreen(
                 .padding(padding)
                 .reorderable(reorderState)
                 .detectReorderAfterLongPress(reorderState),
-            // 二级页无页脚条底栏,无需预留底栏高度
-            contentPadding = PaddingValues(bottom = 18.dp)
+            contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp)
         ) {
-            itemsIndexed(localOrder, key = { _, key -> key }) { idx, key ->
+            itemsIndexed(localOrder, key = { _, key -> key }) { _, key ->
                 val meta = sourceMeta(key)
+                val cs = MaterialTheme.colorScheme
                 ReorderableItem(reorderState, key = key) { isDragging ->
-                    // 长按拾起瞬间一次重触感(reorderable 0.9.6 无 onDragStart 回调,
-                    // 以 isDragging 翻转为 true 的时刻等效实现)
+                    // 长按拾起瞬间一次重触感
                     LaunchedEffect(isDragging) { if (isDragging) haptics.grab() }
                     val stale = staleDays[key]
-                    MenuRow(
-                        title = meta.title,
-                        subtitle = meta.subtitle,
-                        // let 内不是可组合上下文,须在 composable 作用域现建 lambda
-                        trailing = if (stale == null) null else ({ StaleBadge(stale) }),
-                        onClick = { onOpen(key) }
-                    )
+                    Surface(
+                        color = if (isDragging) cs.surfaceContainerHigh else cs.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isDragging) cs.primary else cs.outlineVariant
+                        ),
+                        shadowElevation = if (isDragging) 4.dp else 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        MenuRow(
+                            title = meta.title,
+                            subtitle = meta.subtitle,
+                            horizontalPadding = 14.dp,
+                            leading = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(meta.brand.container)
+                                )
+                            },
+                            trailing = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (stale != null) StaleBadge(stale)
+                                    Icon(
+                                        imageVector = Icons.Rounded.DragHandle,
+                                        contentDescription = null,
+                                        tint = cs.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            },
+                            onClick = { onOpen(key) }
+                        )
+                    }
                 }
             }
         }
