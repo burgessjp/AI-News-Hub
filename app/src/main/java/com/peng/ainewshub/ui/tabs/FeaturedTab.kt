@@ -100,8 +100,6 @@ fun FeaturedTab(
             onItemClick = onItemClick,
             vm = vm,
             listState = listState,
-            // 二级页底栏不悬浮,列表底部不再预留浮动药丸底栏高度
-            reserveBottomBarSpace = false,
             // 下拉刷新时联动刷新「今日热点」
             onRefreshExtra = { hotVm.refresh() },
             reselectSignal = reselectSignal,

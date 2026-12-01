@@ -49,9 +49,9 @@ import com.peng.ainewshub.ui.UiState
  *
  * 内容复用 [TrendsContent](与「历史热词」日期页共享:caption + 榜单 + 页脚),
  * 展开区动作「查看全部命中」保留;词云经 caption 行进入。
- * 入口:今天页报头「热词」、ainewshub://tab/hotwords 深链。
+ * 入口:搜索页热词栏的「完整榜单 ›」、ainewshub://tab/hotwords 深链。
  *
- * 二级页语义:顶栏带返回、无下拉刷新、底部不预留浮动底栏高度;
+ * 二级页语义:顶栏带返回、无下拉刷新、底部不额外预留空间;
  * [listState] 由 AiNewsHubApp 按 Page 值上提持有(pageListStates)。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -131,7 +131,6 @@ fun HotwordsScreen(
                         onOpenUrl = onOpenUrl,
                         onOpenCloud = onOpenCloud,
                         onSearchTerm = onOpenLocalSearch,
-                        bottomReserve = false,
                         header = {
                             HistoryTrendsRow(onClick = { showHistory = true })
                         },

@@ -18,7 +18,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Surface
@@ -46,11 +45,8 @@ import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
 import com.peng.ainewshub.data.PipelineSchedule
 import com.peng.ainewshub.data.source.ArchiveHttpClient
-import com.peng.ainewshub.ui.anim.PageNavStyle
 import com.peng.ainewshub.ui.anim.pageTransition
 import com.peng.ainewshub.ui.anim.predictivePopTransition
-import com.peng.ainewshub.ui.components.AppBottomBar
-import com.peng.ainewshub.ui.components.AppTab
 import com.peng.ainewshub.ui.components.NoticePillHost
 import com.peng.ainewshub.ui.components.editionLabel
 import com.peng.ainewshub.ui.components.rememberNoticePillState
@@ -87,17 +83,16 @@ private const val OFFLINE_NOTICE_DURATION_MS = 5_000L
 private const val OFFLINE_NOTICE_TAG = "offline"
 
 /**
- * App 顶层路由 —— 多栈底部导航。
+ * App 顶层路由 —— 单根页 + 单栈导航。
  *
  * 模型(详见 [AppNavState]):
- *  - currentTab: 当前选中的根 tab 之一(今天 / 更多)
- *  - pageStacks: 每个 tab 独立的二级页栈(栈空 = 处于根)
+ *  - 唯一根页「今天」(报头左耳「周刊」、右耳「更多」;右下角浮动块 = 搜索 + 回顶)
+ *  - pages: 一条二级页栈(栈空 = 处于根)
  *
  * 行为:
- *  - 点底栏切 tab:仅换 currentTab(各 tab 二级栈保留)
- *  - 进入二级页:push 到当前 tab 的栈
- *  - 返回:pop 当前 tab 栈;栈空时交系统默认退出 App
- *  - 底栏始终常驻(见下方浮动药丸底栏说明)
+ *  - 进二级页:push 到栈(前进方向)
+ *  - 返回:pop 栈顶;栈空时交系统默认退出 App
+ *  - 二级页整屏替换根容器,结构上不含任何常驻导航件(2026-11-29 去底栏)
  */
 @Composable
 internal fun AiNewsHubApp(
@@ -107,9 +102,9 @@ internal fun AiNewsHubApp(
     /** 外部 WebView 深链(待消费,ainewshub://web):非 null 时经 openUrl 统一入口打开,随后回调清空。 */
     pendingOpenUrl: Triple<String, String, String?>? = null,
     onPendingUrlConsumed: () -> Unit = {},
-    /** ainewshub://tab/<name> 深链(待消费):非 null 时切到该根 tab(清空其二级栈),随后回调清空。 */
-    pendingTab: AppTab? = null,
-    onPendingTabConsumed: () -> Unit = {},
+    /** ainewshub://tab/<today|more> 深链(待消费):回「今天」根页(清空栈),more 再进「更多」页;消费后回调清空。 */
+    pendingRoot: RootTarget? = null,
+    onPendingRootConsumed: () -> Unit = {},
     /** 「直达热词页」(待消费):ainewshub://tab/hotwords|trends 深链映射到热词二级页;消费后复位,支持热启动重复触发。 */
     openHotwordsOnLaunch: Boolean = false,
     onHotwordsConsumed: () -> Unit = {}
@@ -205,8 +200,7 @@ internal fun AiNewsHubApp(
         onDispose { }
     }
 
-    // 导航状态机:currentTab + 每 tab 二级页栈 + 转场方向/重击信号,统一收编于
-    // AppNavState(默认「总览」——端侧 AI 当日分析,首屏即默认首页);
+    // 导航状态机:页栈 + 转场方向,统一收编于 AppNavState(默认根页「今天」);
     // rememberSaveable 持久化,转屏/进程被杀后仍可恢复。
     // Web 页占位标题(common_loading):恢复导航栈时 Web 页缺 title 的兜底取词,随语言生效
     val webLoadingTitle = stringResource(R.string.common_loading)
@@ -217,7 +211,6 @@ internal fun AiNewsHubApp(
     var seekMode by remember { mutableStateOf(false) }
     var backSwipeEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
 
-    val currentPages: List<Page> = nav.currentPages
     val isRoot: Boolean = nav.isRoot
 
     // 统一"打开内置 WebView"。
@@ -263,12 +256,13 @@ internal fun AiNewsHubApp(
         }
     }
 
-    // 外部深链切 tab:goToRoot(切 tab + 清空该 tab 二级栈),消费后清空。
-    // 热启动(singleTask onNewIntent)可重复触发 —— 每次深链都是新的非 null 值写入。
-    LaunchedEffect(pendingTab) {
-        pendingTab?.let { tab ->
-            nav.goToRoot(tab)
-            onPendingTabConsumed()
+    // 外部深链回根级位置:tab/today(含旧名 overview/summary/follows)清空栈回「今天」;
+    // tab/more 在此之上进「更多」页(等同在根页点报头右耳)。消费后清空。
+    LaunchedEffect(pendingRoot) {
+        pendingRoot?.let { target ->
+            nav.popToRoot()
+            if (target == RootTarget.More) nav.push(Page.More)
+            onPendingRootConsumed()
         }
     }
 
@@ -348,14 +342,14 @@ internal fun AiNewsHubApp(
         }
     }
 
-    // 当前屏幕:根(tab) 或 二级页。用作转场的 currentState/targetState。
+    // 当前屏幕:根页 或 二级页。用作转场的 currentState/targetState。
     val screen: Screen = nav.screen
 
     // 可寻址转场:普通导航 animateTo 补间;预测返回手势期间按进度 seekTo。
     val navTransitionState = remember { SeekableTransitionState(screen) }
     val navTransition = rememberTransition(navTransitionState, label = "nav")
 
-    // 非手势导航(push / pop / 切 tab / 顶栏返回):screen 变化即补间到目标页。
+    // 非手势导航(push / pop / 切页 / 顶栏返回):screen 变化即补间到目标页。
     // 预测返回手势完成后的 pop 不会触发二次动画(此时 targetState 已是目标页)。
     LaunchedEffect(screen) {
         if (navTransitionState.currentState != screen &&
@@ -372,8 +366,8 @@ internal fun AiNewsHubApp(
     // 走 pageTransition 的 emphasized 返回动画(API < 34 同此路径)。
     PredictiveBackHandler(enabled = !isRoot) { progress ->
         val from = screen
-        val to: Screen = if (currentPages.size > 1) {
-            Screen.Secondary(currentPages[currentPages.lastIndex - 1])
+        val to: Screen = if (nav.pages.size > 1) {
+            Screen.Secondary(nav.pages[nav.pages.lastIndex - 1])
         } else {
             Screen.RootShell
         }
@@ -404,12 +398,12 @@ internal fun AiNewsHubApp(
     // 进程死亡后不保留(数据本身也会重拉,可接受)。
     // 注:「AIHot 精选」原为根 tab 时有独立的 featuredListState;改为二级页后
     // 走 pageListStates.forPage(Page.FeaturedHub),不再上提。
-    // 「今天」tab 的列表滚动状态(总览+分源合一的垂直日报)
+    // 「今天」页的列表滚动状态(综述+分源合一的垂直日报;浮动块「↑」回顶也滚它)
     val todayListState = rememberLazyListState()
     // 二级页滚动状态:以 Page 值(data class,可作 key)索引,页面弹出后清理。
     val pageListStates = remember { mutableMapOf<Page, LazyListState>() }
-    LaunchedEffect(nav.pageStacks) {
-        val alive = nav.pageStacks.values.flatten().toSet()
+    LaunchedEffect(nav.pages) {
+        val alive = nav.pages.toSet()
         pageListStates.keys.removeAll { it !in alive }
     }
 
@@ -434,13 +428,9 @@ internal fun AiNewsHubApp(
         darkTheme = darkTheme,
         fontScale = fontScale.scale
     ) {
-        // 双层转场 + 根容器底栏架构:外层 AnimatedContent 只区分根容器(RootShell)
-        // 与二级页,底栏在根容器内随其整屏转场(显隐为结构性结果);tab 间切换
-        // 在根容器内层转场,底栏跨 tab 稳定。
-        //  - 内容区 edge-to-edge 全屏,内层各 Tab 的 Scaffold 负责自己的状态栏 inset;
-        //    这里只补 statusBarsPadding 防止 AnimatedContent 与系统栏重叠错位。
-        //  - 底栏作为 overlay 浮在 tab 内容上(BottomCenter + navigationBarsPadding),
-        //    由调用方在列表 contentPadding 留出空间避免末项被遮挡。
+        // 外层 AnimatedContent 只区分根容器(RootShell = 今天页)与二级页,二级页整屏
+        // 替换根容器(2026-11-29 去底栏:根容器内层的 tab 切换转场与页脚条底栏已退场);
+        // 转场规格见 pageTransition()/predictivePopTransition()。
         Surface {
             Box(modifier = Modifier.fillMaxSize()) {
                 navTransition.AnimatedContent(
@@ -467,36 +457,12 @@ internal fun AiNewsHubApp(
                     modifier = Modifier.fillMaxSize()
                 ) { s ->
                     when (s) {
-                        is Screen.RootShell -> Box(modifier = Modifier.fillMaxSize()) {
-                            // tab 间切换在根容器内层转场:外层 state 无 tab 维度,
-                            // 切 tab 不重组外层 → 底栏跨 tab 稳定。规格沿用原外层
-                            // Root→Root 组合(NONE/NONE,带 delay 的 fade)。
-                            AnimatedContent(
-                                targetState = nav.currentTab,
-                                transitionSpec = {
-                                    pageTransition(PageNavStyle.NONE, PageNavStyle.NONE)
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            ) { tab ->
-                                TabRoot(
-                                    tab = tab,
-                                    nav = nav,
-                                    reselectTick = nav.reselectTick,
-                                    todayListState = todayListState,
-                                    onOpenUrl = openUrl
-                                )
-                            }
-                            // 浮动药丸底栏:根容器的组成部分,随根容器整屏转场;
-                            // 二级页结构上不包含它 —— 显隐是结构性结果,无需
-                            // AnimatedVisibility 手工同步(预测返回 seek 亦自动跟随)。
-                            AppBottomBar(
-                                current = nav.currentTab,
-                                onSelect = { nav.selectTab(it) },
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .navigationBarsPadding()
-                            )
-                        }
+                        // 根容器 = 唯一根页「今天」;二级页结构上不含常驻导航件
+                        is Screen.RootShell -> TodayRoot(
+                            nav = nav,
+                            todayListState = todayListState,
+                            onOpenUrl = openUrl
+                        )
                         is Screen.Secondary -> PageView(
                             page = s.page,
                             nav = nav,
@@ -521,7 +487,7 @@ internal fun AiNewsHubApp(
                 )
             }
 
-            // 首次启动引导:一次性 BottomSheet,悬浮于任意 tab / 二级页之上。须挂在
+            // 首次启动引导:一次性 BottomSheet,悬浮于任意页面 / 二级页之上。须挂在
             // AiNewsHubTheme 内 —— ModalBottomSheet 沿调用处 CompositionLocal 取主题色,
             // 放主题外深色模式会退化成默认浅色。
             // (冷启动新数据弹窗 NewDataPrompt 已随 v1.4.0 日刊化移除:每日通知 +

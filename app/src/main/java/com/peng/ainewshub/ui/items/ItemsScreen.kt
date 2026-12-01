@@ -11,9 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import com.peng.ainewshub.ui.anim.Motion
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,7 +51,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.debounce
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -67,7 +63,8 @@ import com.peng.ainewshub.ui.ItemsViewModel
 import com.peng.ainewshub.ui.NewsCard
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.dayKeyOf
-import com.peng.ainewshub.ui.components.BottomBarPillHeight
+import com.peng.ainewshub.ui.components.FloatingBlock
+import com.peng.ainewshub.ui.components.FloatingBlockCell
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.rememberHaptics
@@ -87,9 +84,6 @@ private data class GroupedDay(val dayKey: String, val items: List<NewsItem>)
  *  - 下拉刷新(PullToRefreshBox);[onRefreshExtra] 用于联动刷新页面自带的
  *    额外模块(如精选 tab 的「今日热点」)
  *  - [reselectSignal] 递增(重击当前 tab)时:滚回顶部并刷新
- *
- * @param reserveBottomBarSpace 底部是否预留浮动药丸底栏高度。根 tab(底栏悬浮)
- *        传 true;二级页(底栏已隐藏,如「全部动态」)传 false,避免底部多余留白。
  */
 @OptIn(ExperimentalMaterial3Api::class, kotlinx.coroutines.FlowPreview::class)
 @Composable
@@ -100,7 +94,6 @@ fun ItemsScreen(
     modifier: Modifier = Modifier,
     vm: ItemsViewModel = viewModel(),
     header: (@Composable () -> Unit)? = null,
-    reserveBottomBarSpace: Boolean = true,
     onRefreshExtra: (() -> Unit)? = null,
     reselectSignal: Int = 0
 ) {
@@ -226,15 +219,8 @@ fun ItemsScreen(
                                 ) {
                                     LazyColumn(
                                         state = listState,
-                                        // 根 tab 底部预留页脚条高度 + 呼吸空间
-                                        //(reserveBottomBarSpace;与「今天」页同口径,
-                                        // 底栏为不透明页脚条,不再沿用悬浮药丸时代预留);
-                                        // 二级页底栏已隐藏,只留常规间距。
-                                        // 顶部留 4dp 与顶栏发丝线拉开间距。
-                                        contentPadding = PaddingValues(
-                                            top = 4.dp,
-                                            bottom = if (reserveBottomBarSpace) BottomBarPillHeight + 16.dp else 16.dp
-                                        ),
+                                        // 二级页:底部只留常规间距;顶部留 4dp 与顶栏发丝线拉开
+                                        contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
                                         modifier = Modifier.fillMaxSize()
                                     ) {
                                         // 顶部装饰区(如「今日热点」卡片 + 区块标题)。仅非搜索时
@@ -307,28 +293,18 @@ fun ItemsScreen(
             ) + fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel)),
             modifier = Modifier.align(Alignment.BottomEnd)
         ) {
-            // 回顶按钮:直角纸面块 + 发丝描边(刊物语言,替代 MD3 彩色 FAB)。
-            // 根 tab 底部留白避开页脚条底栏;二级页无底栏只留常规间距;左右 18dp 与列表对齐
-            Box(
-                modifier = Modifier
-                    .padding(
-                        end = 18.dp,
-                        bottom = if (reserveBottomBarSpace) BottomBarPillHeight + 24.dp else 24.dp
+            // 回顶按钮:共享浮动块(FloatingBlock)里的一格;左右 18dp 与列表对齐,距底 24dp
+            FloatingBlock(modifier = Modifier.padding(end = 18.dp, bottom = 24.dp)) {
+                FloatingBlockCell(onClick = { scope.launch { listState.animateScrollToItem(0) } }) {
+                    // 「↑」文字符回顶,读屏语义经 semantics 保留
+                    val backToTopLabel = stringResource(R.string.common_back_to_top)
+                    Text(
+                        text = "↑",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { contentDescription = backToTopLabel }
                     )
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.extraSmall)
-                    .clickable { scope.launch { listState.animateScrollToItem(0) } }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                // 「↑」文字符回顶,读屏语义经 semantics 保留
-                val backToTopLabel = stringResource(R.string.common_back_to_top)
-                Text(
-                    text = "↑",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { contentDescription = backToTopLabel }
-                )
+                }
             }
         }
     }

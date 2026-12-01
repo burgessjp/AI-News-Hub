@@ -87,7 +87,6 @@ fun TrendsDateScreen(
                     digest = s.data,
                     listState = listState,
                     onOpenUrl = onOpenUrl,
-                    bottomReserve = false,
                     expandedTerm = expandedTerm,
                     onToggleTerm = { expandedTerm = it }
                 )

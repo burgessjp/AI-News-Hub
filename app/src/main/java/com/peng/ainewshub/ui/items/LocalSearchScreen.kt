@@ -57,11 +57,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.repo.SearchIndexRepository
 import com.peng.ainewshub.data.db.SearchItemEntity
@@ -71,6 +73,8 @@ import com.peng.ainewshub.ui.components.rememberReadUrls
 import com.peng.ainewshub.ui.more.sourceMeta
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import com.peng.ainewshub.ui.trends.TrendsState
+import com.peng.ainewshub.ui.trends.TrendsViewModel
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
@@ -78,7 +82,7 @@ import com.peng.ainewshub.data.prefs.SettingsStore
 import com.peng.ainewshub.data.source.DEFAULT_SOURCE_ORDER
 
 /**
- * 本地搜索页(独立二级页,总览顶栏进入)—— 查设备内 Room 索引,只覆盖本 App
+ * 本地搜索页(独立二级页,今天页右下角浮动块进入)—— 查设备内 Room 索引,只覆盖本 App
  * 自己的数据:联网浏览 8 源时各 Repository 自动回填的批次条目(见
  * [SearchIndexRepository]),与「全部动态」页的联网搜索(aihot 第三方 API)完全独立,
  * 互不影响、互不共用页面。
@@ -86,14 +90,16 @@ import com.peng.ainewshub.data.source.DEFAULT_SOURCE_ORDER
  * 行为:
  *  - 输入 ≥2 字 150ms 防抖后查索引(LIKE,FTS 分词不支持中文;索引万级以内即时返回)
  *  - 结果行:标题/摘要/来源,已读(打开 URL 命中浏览历史)标题弱化,点击直达内置 WebView
- *  - 查询为空时展示「搜索历史」(与联网搜索页共用同一份 —— 都是用户的搜索行为;
- *    热词发现区不出现在本页,那来自第三方 API)
- *  - 带初始词进入(趋势词条「查看全部」/词云词条点击,见 Page.LocalSearch):
+ *  - 查询为空时展示发现区:「热词」(2026-11-29 去底栏后自报头并入 —— 热词榜前 8 个
+ *    展示名做 chip,点词即搜;行尾「完整榜单 ›」进热词页,榜单 / 词云 / 历史热词仍只在
+ *    热词页)在上,「搜索历史」(与联网搜索页共用同一份 —— 都是用户的搜索行为)在下
+ *  - 带初始词进入(热词词条「查看全部」/词云词条点击,见 Page.LocalSearch):
  *    初始词首帧自动查询、**不落搜索历史**(历史只记用户主动搜索行为)
  *
- * @param initialQuery 初始查询词(带词入口传入;默认空 = 总览顶栏手动进入)
+ * @param initialQuery 初始查询词(带词入口传入;默认空 = 今天页浮动块手动进入)
  * @param onBack 返回回调
  * @param onOpenUrl 结果点击直达内置 WebView(source 标签传条目自身来源)
+ * @param onOpenTrends 热词栏行尾「完整榜单 ›」→ 热词页(Page.Hotwords)
  * @param listState 滚动状态由 MainActivity 按 Page 持有:进 WebView 返回后保持位置
  */
 @OptIn(FlowPreview::class, ExperimentalLayoutApi::class)
@@ -102,6 +108,7 @@ fun LocalSearchScreen(
     initialQuery: String = "",
     onBack: () -> Unit,
     onOpenUrl: (String, String, String) -> Unit,
+    onOpenTrends: () -> Unit,
     listState: LazyListState
 ) {
     var text by rememberSaveable { mutableStateOf(initialQuery) }
@@ -119,6 +126,15 @@ fun LocalSearchScreen(
 
     // 已读判定:与各列表共用同一来源(浏览历史 URL 集合)
     val readUrls = rememberReadUrls()
+
+    // 热词栏:与热词页共用同一个 TrendsViewModel(进本页即首次读取 trends.json),
+    // 取榜单前 N 个展示名;未就绪 / 失败 / 无词时为空 → 整栏不渲染,历史照常显示
+    val trendsVm: TrendsViewModel = viewModel()
+    val trendsState by trendsVm.state.collectAsStateWithLifecycle()
+    val hotTerms = (trendsState as? TrendsState.Success)
+        ?.digest?.keywords.orEmpty()
+        .take(HOT_TERMS_IN_SEARCH)
+        .map { it.display }
 
     // 搜索历史(display_prefs 持久化,最近 10 条;与联网搜索页共用)
     val context = LocalContext.current
@@ -170,9 +186,10 @@ fun LocalSearchScreen(
         Column(modifier = Modifier.fillMaxSize().padding(padding).imePadding()) {
             val queryActive = text.trim().length >= 2
             when {
-                // 查询为空:搜索历史发现区(无历史时给本页说明的引导空态)
+                // 查询为空:发现区 =「热词」(榜单前 8,点词即搜)+「搜索历史」;
+                // 两者都没有时才给本页说明的引导空态
                 !queryActive -> {
-                    if (searchHistory.isEmpty()) {
+                    if (searchHistory.isEmpty() && hotTerms.isEmpty()) {
                         EmptyState(
                             title = stringResource(R.string.local_search_intro_title),
                             subtitle = stringResource(R.string.local_search_intro_subtitle),
@@ -183,31 +200,73 @@ fun LocalSearchScreen(
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
                         ) {
-                            SectionHeader(
-                                title = stringResource(R.string.search_history_title),
-                                trailing = {
-                                    // 弹确认框后再清(破坏性操作统一范式)
-                                    Text(
-                                        text = stringResource(R.string.items_clear),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = androidx.compose.material3.ripple(bounded = false),
-                                            onClick = { showClearHistoryDialog = true }
-                                        )
-                                    )
+                            // 热词排在历史前面:今天的词就是现成的搜索词。完整榜单、词云与
+                            // 历史热词仍在热词页,经行尾「完整榜单 ›」进入
+                            if (hotTerms.isNotEmpty()) {
+                                SectionHeader(
+                                    title = stringResource(R.string.tab_hotwords),
+                                    trailing = {
+                                        val fullListLabel = stringResource(R.string.search_trends_full_list)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .clip(MaterialTheme.shapes.small)
+                                                .clickable(onClickLabel = fullListLabel, onClick = onOpenTrends)
+                                                .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
+                                        ) {
+                                            Text(
+                                                text = fullListLabel,
+                                                style = AppText.caption,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = "›",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                )
+                                FlowRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    hotTerms.forEach { term ->
+                                        WordChip(text = term, onClick = { submitSearch(term) })
+                                    }
                                 }
-                            )
-                            FlowRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 18.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                searchHistory.forEach { term ->
-                                    WordChip(text = term, onClick = { submitSearch(term) })
+                            }
+                            if (searchHistory.isNotEmpty()) {
+                                SectionHeader(
+                                    title = stringResource(R.string.search_history_title),
+                                    trailing = {
+                                        // 弹确认框后再清(破坏性操作统一范式)
+                                        Text(
+                                            text = stringResource(R.string.items_clear),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = androidx.compose.material3.ripple(bounded = false),
+                                                onClick = { showClearHistoryDialog = true }
+                                            )
+                                        )
+                                    }
+                                )
+                                FlowRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    searchHistory.forEach { term ->
+                                        WordChip(text = term, onClick = { submitSearch(term) })
+                                    }
                                 }
                             }
                         }
@@ -431,3 +490,6 @@ private fun LocalSearchTopBar(
         )
     }
 }
+
+/** 搜索页热词栏展示的词条数(榜单前 N 名)。 */
+private const val HOT_TERMS_IN_SEARCH = 8

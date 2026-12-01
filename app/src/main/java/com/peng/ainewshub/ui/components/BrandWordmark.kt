@@ -8,7 +8,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * 品牌字标("AI NEWS HUB")—— 根页顶栏共用。
+ * 品牌字标("AI NEWS HUB")—— 今天页报头的字标(2026-11-29 去底栏后只剩这一处使用)。
  *
  * v1.4.0 纸墨日报改版:由四套矢量 drawable(皮肤 × 明暗)改为**排版字标**——
  * 宽字距 + onSurface 墨色,随 colorScheme 自动适配明暗,字体随全局纸墨宋体,

@@ -58,62 +58,53 @@ private const val FADE_SLOW_MS = 250
  *
  * @property PUSH 普通二级页(Search / Settings / Detail / Web 等):横向位移 + 淡化。
  *  Web 页曾因 WebView 位移撕裂单独 override 为 FADE,实测无此问题后已统一 PUSH。
- * @property NONE tab 根页之间切换:带 stagger 的 crossfade(防中间变暗)。
+ * @property NONE 根容器(今天页):与二级页之间的进出仍走横向推入。
  */
 enum class PageNavStyle { PUSH, NONE }
 
 /**
- * 统一的页面转场工厂(常规导航:push / 返回键 / 顶栏返回 / 切 tab)。
+ * 统一的页面转场工厂(常规导航:push / 返回键 / 顶栏返回)。
  * 预测返回手势不走这里,见 [predictivePopTransition]。
  *
  * 调用方告知 [enter]/[exit] 两个页面的 [PageNavStyle] 与是否为返回([back]),
- * 由此函数集中产出进/出动画对,实现"一处配置,处处生效"。
+ * 由此函数集中产出进/出动画对,实现"一处配置,处处生效"。两个样式参数保留给
+ * 调用方对称传参(2026-11-29 去底栏后已无 tab 间的 crossfade 场景)。
  *
- * ## 决策规则(按优先级,first match wins)
+ * 横向推入 + 淡化,方向由 [back] 决定:
+ * 前进:新页从右滑入并快速淡入,旧页左移 1/3 视差并慢淡出(下层余韵);
+ * 返回:当前页(退出)在最上层整体滑出右缘并快速淡出,上一级页面从左侧
+ * 1/4 处慢淡入被"显露"(targetContentZIndex = -1f 保证退出页在上层)。
+ * 淡化提供纵深线索,避免两个同色 surface 纯位移时"一块平板挪动"的观感。
  *
- * 1. **两边都是 NONE(tab↔tab)→ 带 stagger 的 crossfade。**
- *    旧页先退(150ms Accel)、新页稍迟后进(300ms Decel)——错峰避免两者在
- *    ~50% 透明度时叠加成"中间变暗"。纯 fade,无位移。
- *
- * 2. **其余(NONE↔PUSH / PUSH↔PUSH)→ 横向推入 + 淡化,方向由 [back] 决定。**
- *    前进:新页从右滑入并快速淡入,旧页左移 1/3 视差并慢淡出(下层余韵);
- *    返回:当前页(退出)在最上层整体滑出右缘并快速淡出,上一级页面从左侧
- *    1/4 处慢淡入被"显露"(targetContentZIndex = -1f 保证退出页在上层)。
- *    淡化提供纵深线索,避免两个同色 surface 纯位移时"一块平板挪动"的观感。
- *
- * @param back 是否为返回(pop)。仅影响 PUSH 的位移方向与层级;
- *  NONE 自身对称,但 stagger 的进退时长不同(见规则 1)。
+ * @param back 是否为返回(pop)。只影响位移方向与层级。
  */
-fun pageTransition(enter: PageNavStyle, exit: PageNavStyle, back: Boolean = false): ContentTransform = when {
-    // ===== 规则 1:tab↔tab → 带 stagger 的 crossfade =====
-    enter == PageNavStyle.NONE && exit == PageNavStyle.NONE ->
-        // 新页稍迟进入(避免与旧页同时半透明),用 startDelay 错峰。
-        fadeIn(tween(Motion.MEDIUM, delayMillis = 40, easing = Motion.EmphasizedDecel)) togetherWith
-            fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel))
-
-    // ===== 规则 2:PUSH 类横向推入 + 淡化,方向由 back 决定 =====
-    // 返回:退出页在上层滑出右缘并快速淡出;上一级页面从左侧 1/4 处慢淡入被显露。
-    back -> ContentTransform(
-        targetContentEnter = slideInHorizontally(
-            initialOffsetX = { -it / 4 },
+fun pageTransition(
+    enter: PageNavStyle,
+    exit: PageNavStyle,
+    back: Boolean = false
+): ContentTransform =
+    if (back) {
+        ContentTransform(
+            targetContentEnter = slideInHorizontally(
+                initialOffsetX = { -it / 4 },
+                animationSpec = tween(Motion.LONG, easing = Motion.EmphasizedDecel)
+            ) + fadeIn(tween(FADE_SLOW_MS, easing = Motion.EmphasizedDecel)),
+            initialContentExit = slideOutHorizontally(
+                targetOffsetX = { it },
+                animationSpec = tween(Motion.LONG, easing = Motion.EmphasizedDecel)
+            ) + fadeOut(tween(FADE_FAST_MS, easing = Motion.EmphasizedAccel)),
+            targetContentZIndex = -1f
+        )
+    } else {
+        slideInHorizontally(
+            initialOffsetX = { it },
             animationSpec = tween(Motion.LONG, easing = Motion.EmphasizedDecel)
-        ) + fadeIn(tween(FADE_SLOW_MS, easing = Motion.EmphasizedDecel)),
-        initialContentExit = slideOutHorizontally(
-            targetOffsetX = { it },
-            animationSpec = tween(Motion.LONG, easing = Motion.EmphasizedDecel)
-        ) + fadeOut(tween(FADE_FAST_MS, easing = Motion.EmphasizedAccel)),
-        targetContentZIndex = -1f
-    )
-    // 前进:新页从右滑入并快速淡入;旧页左移 1/3 视差并慢淡出。
-    else -> slideInHorizontally(
-        initialOffsetX = { it },
-        animationSpec = tween(Motion.LONG, easing = Motion.EmphasizedDecel)
-    ) + fadeIn(tween(FADE_FAST_MS, easing = Motion.EmphasizedDecel)) togetherWith
-        slideOutHorizontally(
-            targetOffsetX = { -it / 3 },
-            animationSpec = tween(Motion.LONG, easing = Motion.EmphasizedDecel)
-        ) + fadeOut(tween(FADE_SLOW_MS, easing = Motion.EmphasizedDecel))
-}
+        ) + fadeIn(tween(FADE_FAST_MS, easing = Motion.EmphasizedDecel)) togetherWith
+            slideOutHorizontally(
+                targetOffsetX = { -it / 3 },
+                animationSpec = tween(Motion.LONG, easing = Motion.EmphasizedDecel)
+            ) + fadeOut(tween(FADE_SLOW_MS, easing = Motion.EmphasizedDecel))
+    }
 
 /**
  * 预测返回手势专用转场工厂(对齐官方 Navigation3 默认预测返回规格)。

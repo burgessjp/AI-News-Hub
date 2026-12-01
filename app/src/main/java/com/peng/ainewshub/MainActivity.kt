@@ -11,9 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import com.peng.ainewshub.data.net.UpdateDownloadService
 import com.peng.ainewshub.data.net.UpdateDownloadState
 import com.peng.ainewshub.data.net.UpdateDownloader
-import com.peng.ainewshub.ui.components.AppTab
 import com.peng.ainewshub.ui.i18n.AppLocale
 import com.peng.ainewshub.ui.nav.AiNewsHubApp
+import com.peng.ainewshub.ui.nav.RootTarget
 import com.peng.ainewshub.ui.UiToasts
 
 class MainActivity : ComponentActivity() {
@@ -35,8 +35,8 @@ class MainActivity : ComponentActivity() {
         /** 直达内置 WebView(经 pendingOpenUrl 消费链)。 */
         data class Web(val url: String, val title: String, val source: String?) : DeepLink
 
-        /** 切到指定根 tab(清空该 tab 二级栈)。 */
-        data class Tab(val tab: AppTab) : DeepLink
+        /** 直达根级位置:回「今天」根页,或进「更多」页(原「切到指定根 tab」)。 */
+        data class Root(val target: RootTarget) : DeepLink
 
         /** 直达设置页(冷/热启动均可,经 openSettingsRequest 消费一次)。 */
         data object Settings : DeepLink
@@ -48,8 +48,8 @@ class MainActivity : ComponentActivity() {
     /** 待消费的深链 WebView 请求(Compose 状态:onCreate/onNewIntent 写入,UI 层消费后经回调清空)。 */
     private var pendingOpenUrl by mutableStateOf<Triple<String, String, String?>?>(null)
 
-    /** 待消费的深链 tab 切换请求(同上范式)。 */
-    private var pendingTab by mutableStateOf<AppTab?>(null)
+    /** 待消费的深链根级位置请求(同上范式)。 */
+    private var pendingRoot by mutableStateOf<RootTarget?>(null)
 
     /** 待消费的「直达设置」请求(冷启动 extras 与深链共用;消费后复位以支持热启动重复触发)。 */
     private var openSettingsRequest by mutableStateOf(false)
@@ -80,8 +80,8 @@ class MainActivity : ComponentActivity() {
                 onSettingsConsumed = { openSettingsRequest = false },
                 pendingOpenUrl = pendingOpenUrl,
                 onPendingUrlConsumed = { pendingOpenUrl = null },
-                pendingTab = pendingTab,
-                onPendingTabConsumed = { pendingTab = null },
+                pendingRoot = pendingRoot,
+                onPendingRootConsumed = { pendingRoot = null },
                 openHotwordsOnLaunch = openHotwordsRequest,
                 onHotwordsConsumed = { openHotwordsRequest = false }
             )
@@ -122,13 +122,13 @@ class MainActivity : ComponentActivity() {
 
     /**
      * 从 intent 提取深链请求并写入待消费状态(ainewshub:// uri)。
-     * 映射到一组状态(pendingOpenUrl / pendingTab / openSettingsRequest),
+     * 映射到一组状态(pendingOpenUrl / pendingRoot / openSettingsRequest),
      * UI 层(AiNewsHubApp)统一消费。
      */
     private fun applyDeepLinks(intent: Intent) {
         when (val d = intent.deepLink()) {
             is DeepLink.Web -> pendingOpenUrl = Triple(d.url, d.title, d.source)
-            is DeepLink.Tab -> pendingTab = d.tab
+            is DeepLink.Root -> pendingRoot = d.target
             DeepLink.Settings -> openSettingsRequest = true
             DeepLink.Hotwords -> openHotwordsRequest = true
             null -> Unit
@@ -139,7 +139,7 @@ class MainActivity : ComponentActivity() {
      * 解析 ainewshub:// 深链(非本 scheme 或路由不认识返回 null):
      *  - ainewshub://web?url=<encoded>&title=<encoded>&source=<encoded> → 内置 WebView
      *    (url 仅接受 http/https,防 file:// 等本地 scheme 注入)
-     *  - ainewshub://tab/<today|more> → 切根 tab;热词已成二级页:
+     *  - ainewshub://tab/<today|more> → 回今天根页(more 再进更多页);热词已成二级页:
      *    hotwords(含旧名 trends)直达热词页;旧版名 overview/summary/follows
      *    映射今天(旧版多 tab 深链名;均永久兼容,不 404)
      *  - ainewshub://settings → 设置页
@@ -159,22 +159,25 @@ class MainActivity : ComponentActivity() {
                 )
             }
             "settings" -> DeepLink.Settings
-            "tab" -> when (data.lastPathSegment?.lowercase()) {
-                // 热词 tab 已拆为二级页:两级名字都直达热词页(原 tab 级语义后继)
+            "tab" -> when (val name = data.lastPathSegment?.lowercase()) {
+                // 热词已成二级页:两级旧名都直达热词页(原 tab 级语义后继)
                 "hotwords", "trends" -> DeepLink.Hotwords
-                else -> tabOf(data.lastPathSegment?.lowercase())?.let { DeepLink.Tab(it) }
+                else -> rootTargetOf(name)?.let { DeepLink.Root(it) }
             }
             else -> null
         }
     }
 
-    /** 深链 tab 名 → [AppTab];未知名称返回 null(视为无深链)。 */
-    private fun tabOf(name: String?): AppTab? = when (name) {
-        "today" -> AppTab.Today
-        "more" -> AppTab.More
+    /**
+     * 深链 tab 名 → [RootTarget];未知名称返回 null(视为无深链)。
+     * `more` 原为切到「更多」根 tab,现为回到「今天」后进「更多」页。
+     */
+    private fun rootTargetOf(name: String?): RootTarget? = when (name) {
+        "today" -> RootTarget.Today
+        "more" -> RootTarget.More
         // 旧版多 tab 深链名的永久兼容映射(外部短链/书签可能仍用旧名),
         // 语义后继统一为「今天」
-        "overview", "summary", "follows" -> AppTab.Today
+        "overview", "summary", "follows" -> RootTarget.Today
         else -> null
     }
 }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,7 +40,6 @@ import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.data.repo.TrendKeyword
 import com.peng.ainewshub.data.repo.TrendsDigest
 import com.peng.ainewshub.ui.anim.Motion
-import com.peng.ainewshub.ui.components.BottomBarPillHeight
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.RankBadge
 import com.peng.ainewshub.ui.components.rememberHaptics
@@ -68,8 +66,6 @@ import java.util.Locale
 /**
  * 热词榜内容渲染 —— 热词二级页与「历史热词」日期页共用。
  *
- * [bottomReserve]:根 tab 时代为 true(末项可停到浮动药丸之上);二级页为
- * false(无浮动底栏,不留底部预留)。
  * [onOpenCloud]:词云页入口,仅热词页传入(caption 行右侧出现「词云 ›」
  * 链接);历史日期页保持 null 不显示入口。
  * [onSearchTerm]:展开区尾部动作行(带词查全部命中),仅热词页传入;
@@ -86,7 +82,6 @@ internal fun TrendsContent(
     onOpenUrl: (url: String, title: String, source: String) -> Unit,
     onOpenCloud: (() -> Unit)? = null,
     onSearchTerm: ((String) -> Unit)? = null,
-    bottomReserve: Boolean = true,
     header: (@Composable () -> Unit)? = null,
     expandedTerm: String? = null,
     onToggleTerm: (String?) -> Unit = {}
@@ -95,8 +90,7 @@ internal fun TrendsContent(
     val haptics = rememberHaptics()
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = if (bottomReserve) BottomBarPillHeight + 16.dp else 0.dp)
+        modifier = Modifier.fillMaxSize()
     ) {
         // 页首自定义行(热词页「历史热词」入口行),在时效 caption 之上
         if (header != null) {

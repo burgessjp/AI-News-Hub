@@ -11,7 +11,7 @@
     <string name="onboarding_item_reading_title">A reader that stays out of your way</string>
     <string name="onboarding_item_reading_desc">The built-in reader supports reader mode, AI page translation and resume reading; tap Save while reading to keep it for later</string>
     <string name="onboarding_item_tips_title">A few tips</string>
-    <string name="onboarding_item_tips_desc">Tap the active tab again to scroll to top and refresh; long-press to reorder sources on the Sources page</string>
+    <string name="onboarding_item_tips_desc">After you scroll past the first screen, a back-to-top button appears at the bottom right; long-press to reorder sources on the Sources page</string>
 
     <string name="onboarding_start">Get started</string>
 </resources>

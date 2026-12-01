@@ -16,7 +16,7 @@
     <string name="onboarding_item_reading_title">顺手的阅读体验</string>
     <string name="onboarding_item_reading_desc">内置阅读器支持阅读模式、AI 整页翻译与续读；阅读中点顶部收藏按钮可存稍后读</string>
     <string name="onboarding_item_tips_title">几个小技巧</string>
-    <string name="onboarding_item_tips_desc">重击底部标签页回到顶部并刷新；「信息源」页长按可拖拽排序</string>
+    <string name="onboarding_item_tips_desc">往下滚过一屏后，右下角会多出回到顶部的按钮；「信息源」页长按可拖拽排序</string>
 
     <string name="onboarding_start">开始使用</string>
 </resources>

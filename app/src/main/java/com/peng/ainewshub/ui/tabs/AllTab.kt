@@ -86,8 +86,6 @@ fun AllTab(
             onItemClick = onItemClick,
             vm = vm,
             listState = listState,
-            // 二级页:浮动底栏已隐藏,不再预留其高度
-            reserveBottomBarSpace = false,
             modifier = Modifier.fillMaxSize().padding(padding)
         )
     }

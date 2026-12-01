@@ -2,10 +2,10 @@
 <resources>
     <string name="app_name">AI News Hub</string>
 
-    <!-- Bottom navigation tabs -->
-    <!-- Root tabs (2); tab_hotwords now titles the Hotwords secondary page;
-         tab_overview still labels the overview pseudo-source -->
-    <string name="tab_today">Today</string>
+    <!-- tab_* keys keep their historical names (no bottom tabs since 2026-11-29):
+         tab_hotwords titles the Hotwords secondary page (reused by the search page section);
+         tab_more titles the More secondary page (reused by the WebView "More" menu);
+         tab_overview is currently unreferenced, kept for later cleanup -->
     <string name="tab_hotwords">Trending</string>
     <string name="tab_more">More</string>
     <string name="tab_overview">Overview</string>

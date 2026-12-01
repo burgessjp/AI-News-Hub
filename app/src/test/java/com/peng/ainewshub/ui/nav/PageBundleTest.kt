@@ -4,7 +4,6 @@ import android.os.Bundle
 import com.peng.ainewshub.data.model.HackerNewsStory
 import com.peng.ainewshub.data.model.NewsItem
 import com.peng.ainewshub.ui.anim.PageNavStyle
-import com.peng.ainewshub.ui.components.AppTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -57,7 +56,8 @@ class PageBundleTest {
         Page.TrendsDate("2026-08-01"),
         Page.TrendsCloud,
         Page.Hotwords,
-        Page.Weekly
+        Page.Weekly,
+        Page.More
     )
 
     @Test
@@ -88,32 +88,27 @@ class PageBundleTest {
     }
 
     @Test
-    fun `各 tab 页栈整体序列化往返`() {
-        val stacks = mapOf(
-            AppTab.Today to listOf(Page.Settings, Page.Web("https://e.com", "t", null), Page.LocalSearch("kw")),
-            AppTab.More to listOf(Page.HistoryHub, Page.Favorites, Page.Hotwords)
+    @Suppress("DEPRECATION")
+    fun `页栈整体序列化往返`() {
+        // 单栈:页序自底向上,往返后逐页相等(含「三处同步」的 Bundle 分支正确性)
+        val pages = listOf(
+            Page.More, Page.Settings, Page.Web("https://e.com", "t", null), Page.LocalSearch("kw")
         )
-        assertEquals(stacks, stacksFromBundle(stacksToBundle(stacks), "兜底标题"))
+        val bundle = Bundle().apply { putParcelableArrayList(SAVER_KEY_PAGES, pagesToBundle(pages)) }
+        assertEquals(pages, pagesFromBundle(bundle, "兜底标题"))
     }
 
     @Test
-    fun `旧 tab 页栈被丢弃不崩溃`() {
-        // v1.4.0 五 tab 并三、热词/关注先后让位:升级用户的存量 Bundle 里,
-        // 已移除的 tab 名(Overview/Summary/Trends/Follows)按 AppTab.entries
-        // 名取不到键 → 旧栈整体丢弃(数据会重拉),不得抛异常。
-        // SummaryDate 为已删除的旧 Page 子类 tag:Bundle 里残页经 pageFromBundle
-        // 未知名返回 null 被丢,同样不得抛异常。
-        // currentTab 兜底逻辑在 appNavStateSaver,不在本函数
+    fun `旧版按 tab 分键的存档回到根页`() {
+        // 去底栏前每个 tab 各有一条栈、以 tab 名为键。存档只在进程存活期间有意义
+        // (安装包更新即失效),这里钉的是「万一拿到旧格式不崩溃、不乱恢复」:
+        // 没有 pages 键 → 空栈 = 根页,旧栈里的页面不复活。
         val legacy = Bundle().apply {
-            putParcelableArrayList("Overview", arrayListOf(Page.Settings.toBundle()))
-            putParcelableArrayList("Summary", arrayListOf(
-                // tag 冒充 v1.4.x 前的历史摘要日期页(子类已删,内容原样)
-                Page.TrendsDate("2026-08-01").toBundle().apply { putString("t", "SummaryDate") }
-            ))
-            putParcelableArrayList("Trends", arrayListOf(Page.TrendsCloud.toBundle()))
-            putParcelableArrayList("Follows", arrayListOf(Page.Hotwords.toBundle()))
+            putParcelableArrayList("Today", arrayListOf(Page.Settings.toBundle()))
+            putParcelableArrayList("More", arrayListOf(Page.Hotwords.toBundle()))
+            putString("currentTab", "More")
         }
-        assertEquals(emptyMap<AppTab, List<Page>>(), stacksFromBundle(legacy, "兜底标题"))
+        assertEquals(emptyList<Page>(), pagesFromBundle(legacy, "兜底标题"))
     }
 
     @Test

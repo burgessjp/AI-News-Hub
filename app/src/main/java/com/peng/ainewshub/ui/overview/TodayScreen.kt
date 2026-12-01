@@ -1,5 +1,12 @@
 package com.peng.ainewshub.ui.overview
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,27 +23,38 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,8 +67,10 @@ import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.ui.SectionNotice
 import com.peng.ainewshub.ui.SummaryViewModel
 import com.peng.ainewshub.ui.UiState
-import com.peng.ainewshub.ui.components.BottomBarPillHeight
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.DoubleRule
+import com.peng.ainewshub.ui.components.FloatingBlock
+import com.peng.ainewshub.ui.components.FloatingBlockCell
 import com.peng.ainewshub.ui.components.BrandWordmark
 import com.peng.ainewshub.ui.components.RankRowSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
@@ -62,9 +82,10 @@ import com.peng.ainewshub.ui.summary.hasUnseenDigest
 import com.peng.ainewshub.ui.summary.sourceAccentOf
 import com.peng.ainewshub.ui.weekly.WeeklyViewModel
 import com.peng.ainewshub.ui.theme.AppText
+import kotlinx.coroutines.launch
 
 /**
- * 「今天」Tab 根屏 —— 一份垂直日报(v1.4.0 合并原 总览 + 摘要 两个根 tab)。
+ * 「今天」根页(唯一根页)—— 一份垂直日报(v1.4.0 合并原 总览 + 摘要 两个根 tab)。
  *
  * 单条滚动叙事:综述 Hero → 「今日重点」Top10 → 分源摘要区块 ×8(按用户
  * `source_order` 顺序,每源最多平铺 [SOURCE_SECTION_MAX_ITEMS] 条,余量经
@@ -80,22 +101,24 @@ import com.peng.ainewshub.ui.theme.AppText
  * [SourceListSheet](Loading/Error/摘要缺失仍进源完整列表二级页兜底)。
  * 条目行渲染复用 [com.peng.ainewshub.ui.summary.SummaryRender] 的富文本实现
  * (renderItemLine / 源强调色)。
+ *
+ * 报头(2026-11-29 去底栏):左耳「周刊」、右耳「更多」,左右各一个入口、字标恒居中;
+ * 搜索在右下角浮动块(滚过约一屏后左侧长出「↑」回顶),热词并入搜索页。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(
     onOpenUrl: (url: String, title: String, source: String) -> Unit,
-    // 顶栏搜索图标 → 本地搜索独立页(查设备内索引,覆盖本 App 浏览过的 8 源数据)
+    // 右下角浮动块「搜索」→ 本地搜索独立页(查设备内索引,覆盖本 App 浏览过的 8 源数据)
     onOpenSearch: () -> Unit = {},
-    // 报头「热词」→ 热词榜二级页(近 N 天热词 + 词云入口)
-    onOpenTrends: () -> Unit = {},
-    // 「AI 周刊」入口行 → 周刊二级页(仅最新一期就绪时渲染入口行)
+    // 报头左耳「周刊」→ 周刊二级页(杂志式周度读物,期次条切换往期)
     onOpenWeekly: () -> Unit = {},
-    // 进源完整列表二级页(Loading/Error/摘要缺失时的兜底出口;更多→信息源 hub 同往)
+    // 报头右耳「更多」→ 更多二级页
+    onOpenMore: () -> Unit = {},
+    // 进源完整列表二级页(Loading/Error/摘要缺失时的兜底出口;更多页 → 信息源 hub 同往)
     onOpenSource: (String) -> Unit,
-    // 列表状态由 AiNewsHubApp 上提持有:切 tab / 进二级页返回后保持滚动位置
+    // 列表状态由 AiNewsHubApp 上提持有:进二级页返回后保持滚动位置;浮动块「↑」也滚它
     listState: LazyListState,
-    reselectSignal: Int = 0,
     overviewVm: OverviewViewModel = viewModel(),
     summaryVm: SummaryViewModel = viewModel(),
     weeklyVm: WeeklyViewModel = viewModel()
@@ -112,26 +135,23 @@ fun TodayScreen(
     val weeklyState by weeklyVm.latest.collectAsStateWithLifecycle()
     val weeklyDigest = (weeklyState as? UiState.Success)?.data
     val haptics = rememberHaptics()
+    val scope = rememberCoroutineScope()
+    val searchLabel = stringResource(R.string.common_search)
+    // 浮动块「↑」格的出现时机:综述、节头与前三条滚出视口(首个可见项下标 ≥ 6,约一屏)
+    val showBackToTop by remember {
+        derivedStateOf { listState.firstVisibleItemIndex >= SHOW_BACK_TO_TOP_FROM_INDEX }
+    }
     // 分源「查看全部」弹层的源 key(null = 关闭;区块头点开)
     var sheetSource by rememberSaveable { mutableStateOf<String?>(null) }
-
-    // 重击当前 tab:滚回顶部 + 各 VM 缓存感知刷新(指纹未变零开销)。
-    // lastHandled 防「重新进入组合就自动刷新」。
-    var lastHandledReselect by remember { mutableIntStateOf(reselectSignal) }
-    LaunchedEffect(reselectSignal) {
-        if (reselectSignal != lastHandledReselect) {
-            lastHandledReselect = reselectSignal
-            listState.animateScrollToItem(0)
-            overviewVm.load()
-            summaryVm.loadAll()
-        }
-    }
 
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
 
     Scaffold(
         containerColor = cs.surface,
+        // 底缘贴屏(edge-to-edge,与 WebView 页同口径):底栏退场后列表一直铺到屏幕底边,
+        // 手势条压在内容上;状态栏 inset 由报头自带的 statusBarsPadding 负责
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             // 纸墨日报报头:居中字标 + 左右动作位,报头下双细线
             // (线收敛后全 App 唯一的结构线)。日期/刊名/数据截至移入综述区标签行,
@@ -172,32 +192,21 @@ fun TodayScreen(
                         }
                     }
                     BrandWordmark()
-                    // 右动作位:热词榜入口 + 本地搜索。
-                    // 文字按钮(去图标):纯排版语言;搜索保持最右
+                    // 右动作位:「更多」(去底栏后报头只剩左右各一个入口;原此处的「热词」
+                    // 并入搜索页、「搜索」移到右下角浮动块)。文字按钮(去图标):纯排版语言
                     Box(
                         modifier = Modifier.weight(1f),
                         contentAlignment = Alignment.CenterEnd
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = stringResource(R.string.tab_hotwords),
-                                style = AppText.caption,
-                                color = cs.onSurfaceVariant,
-                                maxLines = 1,
-                                modifier = Modifier
-                                    .clickable(onClick = onOpenTrends)
-                                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.common_search),
-                                style = AppText.caption,
-                                color = cs.onSurfaceVariant,
-                                maxLines = 1,
-                                modifier = Modifier
-                                    .clickable(onClick = onOpenSearch)
-                                    .padding(start = 12.dp, end = 18.dp, top = 12.dp, bottom = 12.dp)
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.tab_more),
+                            style = AppText.caption,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clickable(onClick = onOpenMore)
+                                .padding(start = 12.dp, end = 18.dp, top = 12.dp, bottom = 12.dp)
+                        )
                     }
                 }
                 DoubleRule()
@@ -234,6 +243,53 @@ fun TodayScreen(
                     onOpenSource = onOpenSource,
                     onOpenSourceSheet = { sheetSource = it }
                 )
+            }
+
+            // 右下角浮动块(去底栏后根页唯一的常驻操作件):搜索格常驻;回顶格滚过约一屏
+            // 才长出,横向展开 / 收起。整块浮在导航栏 inset 之上,不压手势条
+            FloatingBlock(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 18.dp, bottom = 24.dp)
+            ) {
+                AnimatedVisibility(
+                    visible = showBackToTop,
+                    // 从右缘展开:格与分隔线原地不动,遮罩向左生长(块整体右缘固定)
+                    enter = expandHorizontally(
+                        expandFrom = Alignment.End,
+                        animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+                    ) + fadeIn(tween(Motion.SHORT, easing = Motion.EmphasizedDecel)),
+                    exit = shrinkHorizontally(
+                        shrinkTowards = Alignment.End,
+                        animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+                    ) + fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel))
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FloatingBlockCell(onClick = { scope.launch { listState.animateScrollToItem(0) } }) {
+                            val backToTopLabel = stringResource(R.string.common_back_to_top)
+                            Text(
+                                text = "↑",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.semantics { contentDescription = backToTopLabel }
+                            )
+                        }
+                        VerticalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.height(50.dp)
+                        )
+                    }
+                }
+                // 搜索格:用户选定的图标(根页唯一一枚图标);读屏文案经 contentDescription
+                FloatingBlockCell(onClick = onOpenSearch) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = searchLabel,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
@@ -311,8 +367,10 @@ private fun TodayContent(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        // 根 tab 末项可停到药丸之上(药丸高 + 16dp 呼吸空间,列表本身可滚入药丸之下)
-        contentPadding = PaddingValues(bottom = BottomBarPillHeight + 16.dp)
+        // 末项可滚出手势条(今天页贴底渲染):常规留白 + 导航栏 inset
+        contentPadding = PaddingValues(
+            bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        )
     ) {
         // ===== 总览段:综述 Hero + 今日重点 Top10 =====
         when (overviewState) {
@@ -533,6 +591,12 @@ private fun TodayContent(
         }
     }
 }
+
+/**
+ * 浮动块「↑」回顶格的出现阈值:列表首个可见项下标达到此值即显示
+ * (下标 0 = 综述、1 =「今日重点」节头、2 起 = Top10 条目;6 ≈ 综述、节头与前三条滚出视口)。
+ */
+private const val SHOW_BACK_TO_TOP_FROM_INDEX = 6
 
 /** 加载提示行:「AI 正在生成」文案(AI 长输出,避免用户误以为卡死)。 */
 @Composable

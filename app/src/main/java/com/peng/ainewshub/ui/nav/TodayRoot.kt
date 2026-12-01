@@ -1,0 +1,46 @@
+package com.peng.ainewshub.ui.nav
+
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import com.peng.ainewshub.data.source.SourceKeys
+import com.peng.ainewshub.ui.overview.TodayScreen
+
+/**
+ * 根容器的内容:唯一根页「今天」。各 onOpenXxx 入口统一在此经 [AppNavState.push] 构造,
+ * 不经参数表层层传递(原 TabRoot 的「更多」分支随它改二级页移入了 PageView)。
+ */
+@Composable
+internal fun TodayRoot(
+    nav: AppNavState,
+    todayListState: LazyListState,
+    onOpenUrl: (String, String, String?) -> Unit
+) {
+    TodayScreen(
+        onOpenUrl = onOpenUrl,
+        // 右下角浮动块「搜索」→ 本地搜索独立页(查设备内索引,覆盖本 App 浏览过的 8 源数据)
+        onOpenSearch = { nav.push(Page.LocalSearch()) },
+        // 报头右耳「更多」→ 更多二级页
+        onOpenMore = { nav.push(Page.More) },
+        // 报头左耳「周刊」→ 周刊二级页(杂志式周度读物,期次条切换往期)
+        onOpenWeekly = { nav.push(Page.Weekly) },
+        // 分源摘要区块头「查看全部」→ 源完整列表二级页
+        onOpenSource = { source -> nav.push(sourcePageOf(source)) },
+        listState = todayListState
+    )
+}
+
+/**
+ * 源 key → 源完整列表二级页(「今天」页分源区块头「查看全部」的目标)。
+ * 8 源全集经 [SourceKeys] 常量分发;未知 key 兜底回信息源 hub(不崩、有出口)。
+ */
+private fun sourcePageOf(source: String): Page = when (source) {
+    SourceKeys.HACKERNEWS -> Page.HackerNews
+    SourceKeys.GITHUB_TRENDING -> Page.GitHubTrending
+    SourceKeys.HUGGINGFACE_PAPERS -> Page.HuggingFacePapers
+    SourceKeys.STORMZHANG_AI -> Page.StormzhangAiNews
+    SourceKeys.PRODUCTHUNT -> Page.ProductHunt
+    SourceKeys.RUNDOWN_AI -> Page.RundownAi
+    SourceKeys.OPENAI_ANTHROPIC_NEWS -> Page.OpenAiAnthropicNews
+    SourceKeys.AIHOT_FEATURED -> Page.FeaturedHub
+    else -> Page.Sources
+}

@@ -4,13 +4,12 @@ import android.os.Bundle
 import com.peng.ainewshub.data.model.HackerNewsStory
 import com.peng.ainewshub.data.model.NewsItem
 import com.peng.ainewshub.ui.anim.PageNavStyle
-import com.peng.ainewshub.ui.components.AppTab
 import com.peng.ainewshub.data.model.OpenAiAnthropicNews
 import com.peng.ainewshub.data.model.ProductHunt
 import com.peng.ainewshub.data.model.StormzhangAiNews
 
 /**
- * 二级页 —— 各 tab 共用的 push 页面类型。
+ * 二级页 —— 根页与二级页共用的 push 页面类型。
  *
  * - Detail:    新闻详情
  * - Web:       内置 WebView(原文 / AI HOT 阅读页)
@@ -43,9 +42,10 @@ internal sealed interface Page {
     data object Daily : Page
     data object Search : Page
     /**
-     * 本地搜索 —— 独立页:查设备内 Room 索引(浏览过的 8 源批次),总览顶栏进入
-     * (空初始词);趋势词条「查看全部」/词云词条点击带词进入([initialQuery] 首帧
-     * 自动查询,见 LocalSearchScreen)。
+     * 本地搜索 —— 独立页:查设备内 Room 索引(浏览过的 8 源批次),今天页右下角
+     * 浮动块进入(空初始词);热词词条「查看全部」/词云词条点击带词进入
+     * ([initialQuery] 首帧自动查询,见 LocalSearchScreen)。空查询时的发现区带
+     * 热词栏(榜单前 8,「完整榜单 ›」进 [Hotwords])。
      */
     data class LocalSearch(val initialQuery: String = "") : Page
     data object Settings : Page
@@ -84,8 +84,8 @@ internal sealed interface Page {
     /** 趋势词云 —— 近窗口期热词的词云全景页(趋势 Tab caption 行进入,纯 Canvas 无列表)。 */
     data object TrendsCloud : Page
     /**
-     * 热词榜 —— 近 N 天热词趋势二级页(原「热词」根 tab 下段拆出),由
-     * 今天页报头「热词」入口 / ainewshub://tab/hotwords 深链进入。
+     * 热词榜 —— 近 N 天热词趋势二级页(原「热词」根 tab 下段拆出),由搜索页
+     * 热词栏的「完整榜单 ›」/ ainewshub://tab/hotwords 深链进入。
      */
     data object Hotwords : Page
     /**
@@ -93,6 +93,11 @@ internal sealed interface Page {
      * 顶部期次条切换往期),由今天页「AI 周刊」入口行进入。
      */
     data object Weekly : Page
+    /**
+     * 更多 —— 原「更多」根 tab（2026-11-29 去底栏后改为二级页）：信息源 / 过刊 /
+     * 浏览历史 / 收藏 / AI 服务 / 设置 / 关于，入口 = 今天页报头右耳「更多」。
+     */
+    data object More : Page
 }
 
 /**
@@ -132,6 +137,7 @@ internal fun Page.toBundle(): Bundle = Bundle().apply {
         is Page.TrendsCloud -> putString("t", "TrendsCloud")
         is Page.Hotwords -> putString("t", "Hotwords")
         Page.Weekly -> putString("t", "Weekly")
+        Page.More -> putString("t", "More")
     }
 }
 
@@ -169,41 +175,16 @@ internal fun pageFromBundle(b: Bundle, webFallbackTitle: String): Page? {
         "TrendsCloud" -> Page.TrendsCloud
         "Hotwords" -> Page.Hotwords
         "Weekly" -> Page.Weekly
+        "More" -> Page.More
         else -> null
     }
 }
 
 /**
- * 把各 tab 页栈序列化为一个 Bundle(Parcelable,可直接被 rememberSaveable 的
- * Saver 接管,避免 Serializable 容器混入 Parcelable 元素的兼容问题)。
- * 每个 tab 一个键(tab.name),值为 ArrayList<Bundle>。
- */
-internal fun stacksToBundle(stacks: Map<AppTab, List<Page>>): Bundle = Bundle().apply {
-    stacks.forEach { (tab, pages) ->
-        val arr = arrayListOf<Bundle>()
-        pages.forEach { arr += it.toBundle() }
-        putParcelableArrayList(tab.name, arr)
-    }
-}
-
-/**
- * 从 Bundle 还原各 tab 页栈(与 [stacksToBundle] 互逆)。
- *
- * webFallbackTitle:恢复 Web 页且 Bundle 缺 title 时的占位文案(随语言取词,common_loading)。
- */
-@Suppress("DEPRECATION")
-internal fun stacksFromBundle(b: Bundle, webFallbackTitle: String): Map<AppTab, List<Page>> =
-    AppTab.entries.mapNotNull { tab ->
-        val arr = b.getParcelableArrayList<Bundle>(tab.name) ?: return@mapNotNull null
-        tab to arr.mapNotNull { pageFromBundle(it, webFallbackTitle) }
-    }.toMap()
-
-/**
  * 顶层屏幕标识:根容器 或 二级页。供 [androidx.compose.animation.AnimatedContent] 区分转场策略。
  *
- * 外层转场只区分这两级:[RootShell] 是「tab 内容(内层转场)+ 底栏」的根容器,
- * 二级页整屏替换它 —— 底栏显隐是结构性结果,无需 overlay 手工同步。
- * 外层 state 不感知 tab:切 tab 只驱动根容器内层转场,底栏跨 tab 稳定。
+ * 外层转场只区分这两级:[RootShell] 是唯一根页「今天」的根容器,
+ * 二级页整屏替换根容器 —— 结构上不含任何常驻导航件。
  *
  * [navStyle] 让 transitionSpec 直接查表,无需类型判断:
  * 根容器统一为 [PageNavStyle.NONE],二级页沿用其 [Page.navStyle]。
@@ -218,3 +199,22 @@ internal sealed interface Screen {
         override val navStyle get() = page.navStyle
     }
 }
+
+/** 页栈存档在 Bundle 里的键(单栈;去底栏前按 tab 名分键的旧存档没有这个键)。 */
+internal const val SAVER_KEY_PAGES = "pages"
+
+/** 把页栈(自底向上)逐页写入一个 ArrayList<Bundle>。 */
+internal fun pagesToBundle(pages: List<Page>): ArrayList<Bundle> =
+    ArrayList<Bundle>(pages.size).apply { pages.forEach { add(it.toBundle()) } }
+
+/**
+ * 从页栈存档还原页栈(与 [pagesToBundle] 互逆):认不出的页面条目逐条丢弃;
+ * 没有存档键(旧版按 tab 名分键的 Bundle)返回空栈 = 回到根页。
+ *
+ * webFallbackTitle:恢复 Web 页且 Bundle 缺 title 时的占位文案(随语言取词,common_loading)。
+ */
+@Suppress("DEPRECATION")
+internal fun pagesFromBundle(b: Bundle, webFallbackTitle: String): List<Page> =
+    b.getParcelableArrayList<Bundle>(SAVER_KEY_PAGES)
+        ?.mapNotNull { pageFromBundle(it, webFallbackTitle) }
+        .orEmpty()

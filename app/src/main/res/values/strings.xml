@@ -1,10 +1,10 @@
 <resources>
     <string name="app_name">AI News Hub</string>
 
-    <!-- 底部导航 tab -->
-    <!-- 根 tab(2 个);tab_hotwords 转作热词二级页标题复用;
-         tab_overview 仍被关注命中流的「总览」伪源标签使用 -->
-    <string name="tab_today">今天</string>
+    <!-- tab_* 沿用历史词条名(2026-11-29 去底栏后已无底部 tab):
+         tab_hotwords = 热词二级页标题(搜索页热词栏标题复用);
+         tab_more = 「更多」二级页标题(WebView 顶栏「更多」菜单复用);
+         tab_overview 当前无代码引用，保留待后续清理 -->
     <string name="tab_hotwords">热词</string>
     <string name="tab_more">更多</string>
     <string name="tab_overview">总览</string>

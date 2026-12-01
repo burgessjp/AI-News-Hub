@@ -35,6 +35,7 @@ import com.peng.ainewshub.ui.more.AboutSourcesScreen
 import com.peng.ainewshub.ui.more.AiServiceScreen
 import com.peng.ainewshub.ui.more.ChangelogScreen
 import com.peng.ainewshub.ui.more.HistoryHubScreen
+import com.peng.ainewshub.ui.more.MoreScreen
 import com.peng.ainewshub.ui.more.SettingsScreen
 import com.peng.ainewshub.ui.more.SourcesScreen
 import com.peng.ainewshub.ui.trends.HotwordsScreen
@@ -166,11 +167,13 @@ internal fun PageView(
             listState = listStates.forPage(page)
         )
         is Page.LocalSearch -> LocalSearchScreen(
-            // 带词进入(趋势/词云缝合入口):首帧自动查询;总览顶栏入口为空串
+            // 带词进入(热词/词云入口):首帧自动查询;今天页浮动块入口为空串
             initialQuery = page.initialQuery,
             onBack = onBack,
             // 结果直达 WebView;source 标签传条目自身来源(见 LocalSearchScreen)
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
+            // 热词栏行尾「完整榜单 ›」→ 热词页
+            onOpenTrends = { nav.push(Page.Hotwords) },
             listState = listStates.forPage(page)
         )
         Page.Settings -> SettingsScreen(
@@ -267,14 +270,26 @@ internal fun PageView(
             listState = listStates.forPage(page)
         )
         // AIHot 精选(原根 tab,现二级页):复用 FeaturedTab,UI 含今日热点 +
-        // 最新精选列表 + 「全部 ›」。顶栏带返回箭头(onBack),列表底部不预留底栏
-        //(二级页底栏不悬浮)。reselectSignal 传 0(非根 tab,无重击语义)。
+        // 最新精选列表 + 「全部 ›」。顶栏带返回箭头(onBack),列表底部不额外预留
+        // 空间。reselectSignal 传 0(非根 tab,无重击语义)。
         Page.FeaturedHub -> FeaturedTab(
             onItemClick = onItemClick,
             onOpenAll = { nav.push(Page.All) },
             onOpenUrl = { url, title -> onOpenUrl(url, title, aihotLabel) },
             onBack = onBack,
             reselectSignal = 0,
+            listState = listStates.forPage(page)
+        )
+        // 更多:原根 tab,现从今天页报头右耳进入的二级页(列表状态照约定上提)
+        Page.More -> MoreScreen(
+            onBack = onBack,
+            onOpenSources = { nav.push(Page.Sources) },
+            onOpenBrowseHistory = { nav.push(Page.BrowseHistory) },
+            onOpenFavorites = { nav.push(Page.Favorites) },
+            onOpenHistoryHub = { nav.push(Page.HistoryHub) },
+            onOpenSettings = onOpenSettings,
+            onOpenAiService = { nav.push(Page.AiService) },
+            onOpenAbout = { nav.push(Page.About) },
             listState = listStates.forPage(page)
         )
         // 信息源(Hub 浏览区)二级页:聚合 8 源(可拖拽自定义顺序)。
@@ -329,7 +344,7 @@ internal fun PageView(
             onOpenLocalSearch = { nav.push(Page.LocalSearch(it)) }
         )
         // 热词榜:近 N 天热词二级页(原「热词」根 tab 下段拆出)。复用趋势内容
-        // 渲染与展开区动作;今天页报头 / tab 深链进入。
+        // 渲染与展开区动作;搜索页「完整榜单」/ tab 深链进入。
         Page.Hotwords -> HotwordsScreen(
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
