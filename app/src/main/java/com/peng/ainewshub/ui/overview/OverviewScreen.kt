@@ -11,6 +11,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
@@ -37,18 +40,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.repo.OverviewDigest
 import com.peng.ainewshub.data.repo.OverviewEntry
 import com.peng.ainewshub.data.PipelineSchedule
 import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.RowOverflowMenu
 import com.peng.ainewshub.ui.components.editionLabel
 import com.peng.ainewshub.ui.components.RankBadge
 import com.peng.ainewshub.ui.components.rememberHaptics
+import com.peng.ainewshub.ui.summary.sourceAccentOf
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.ui.theme.TrackingWide
@@ -91,7 +96,9 @@ import java.util.Locale
 internal fun OverviewLead(
     digest: OverviewDigest,
     expanded: Boolean? = null,
-    onToggleExpanded: ((Boolean) -> Unit)? = null
+    onToggleExpanded: ((Boolean) -> Unit)? = null,
+    // true(过刊页等):卡片头部展示刊期行;false(今天页):刊期已上移报头副标,展示「AI 今日综述」标签
+    showEditionHeader: Boolean = true
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -108,37 +115,52 @@ internal fun OverviewLead(
         }
         // 折叠态检测溢出:仅在折叠布局回调里读 hasVisualOverflow,展开后不回写
         var digestOverflowed by remember { mutableStateOf(false) }
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // 纸墨日报 Hero:红色 letterspaced 刊期行 → 衬线正文,
-            // 无起收边线(线收敛:结构线只留各页报头一处;正文用系统衬线,
-            // 缺 CJK 衬线的 ROM 优雅降级无衬线)。
-            // animateContentSize:展开/收起时正文高度 spring 过渡,不再硬跳
+        val headerLabel = if (showEditionHeader) {
+            digestHeadline(context, digest)
+        } else {
+            stringResource(R.string.today_digest_title)
+        }
+        // 现代编辑杂志风综述轻卡片:surfaceContainerLow + 1dp 描边 + 红竖线锚点
+        AppCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateContentSize(spring(stiffness = Motion.SPRING_STIFFNESS))
-                    .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 6.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                Text(
-                    // 标签行即刊期行:日期/刊名/数据截至收在这一行(原报头日期副标题
-                    // 与本区底部时效 caption 的信息合并上移);日期取数据自身批次
-                    text = digestHeadline(context, digest),
-                    style = AppText.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = cs.primary,
-                    letterSpacing = TrackingWide
-                )
-                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 3.dp, height = 12.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .background(cs.primary)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = headerLabel,
+                        style = AppText.caption,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.primary,
+                        letterSpacing = TrackingWide,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = digest.digest,
                     style = AppText.body,
                     color = cs.onSurface,
-                    lineHeight = 24.sp, // 综述正文行高(纸墨版面规格,有意宽于正文档)
                     maxLines = if (isExpanded) Int.MAX_VALUE else DIGEST_COLLAPSED_LINES,
                     overflow = TextOverflow.Ellipsis,
-                    // 溢出检测两态都覆盖:折叠态看视觉溢出;展开态比行数 ——
-                    // 折叠态上提 VM 后,返回页面时可能直接以展开态首帧组合,
-                    // 只在折叠态检测会让「收起」按钮丢失
+                    // 溢出检测两态都覆盖:折叠态看视觉溢出;展开态比行数
                     onTextLayout = {
                         digestOverflowed = if (isExpanded) {
                             it.lineCount > DIGEST_COLLAPSED_LINES
@@ -152,6 +174,7 @@ internal fun OverviewLead(
                     val toggleLabel = stringResource(
                         if (isExpanded) R.string.overview_digest_collapse else R.string.overview_digest_expand
                     )
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = toggleLabel,
                         style = AppText.caption,
@@ -160,13 +183,12 @@ internal fun OverviewLead(
                         modifier = Modifier
                             .clip(MaterialTheme.shapes.small)
                             .clickable(onClickLabel = toggleLabel) { toggle() }
-                            // 8dp 触控边距:caption 文字裸 padding 仅 ~20dp 高,撑到可用下限
-                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
                     )
                 }
             }
         }
-    } else if (digest.dataFetchedAt > 0) {
+    } else if (digest.dataFetchedAt > 0 && showEditionHeader) {
         // 旧归档无 digest 字段:退化为纯文本刊期行,不占版面
         Text(
             text = digestHeadline(context, digest),
@@ -178,16 +200,13 @@ internal fun OverviewLead(
 }
 
 /** digest 折叠行数(展开后不限)。 */
-private const val DIGEST_COLLAPSED_LINES = 6
+private const val DIGEST_COLLAPSED_LINES = 5
 
 /**
  * 综述区刊期行:「M月d日 · 周x · 刊名 · 数据截至 HH:mm」。
- * 日期与刊名取数据自身批次时间(generatedAt,数据是哪批的就是哪天)——历史总览
- * 日期页复用本组件时显示的是那一天刊期,不拿当前时刻冒充;generatedAt 缺失时
- * 依次退到 dataFetchedAt。截至时刻来自 dataFetchedAt(≤0 的旧归档省略尾段)。
- * 原报头日期副标题与综述下时效 caption 的信息都收拢到这一行。
+ * 供「今天」页报头副标与过刊页综述头共用,日期与刊名取数据自身批次时间。
  */
-private fun digestHeadline(context: Context, digest: OverviewDigest): String {
+internal fun digestHeadline(context: Context, digest: OverviewDigest): String {
     val basis = when {
         digest.generatedAt > 0 -> digest.generatedAt
         digest.dataFetchedAt > 0 -> digest.dataFetchedAt
@@ -207,12 +226,127 @@ private fun digestHeadline(context: Context, digest: OverviewDigest): String {
 }
 
 /**
- * 平铺热点行(1~10 名):[RankBadge] + 原标题 + 描述 + 来源/指标,无卡片容器。
- * breaking 条目以红色「头条 ·」文字前缀内联在标题行首(随标题折行,不独占一行、无背景);
- * 其描述位由推荐理由顶替 AI 一句话(独立的引述块不再渲染,行更紧凑)。
- *
- * [isFresh](今天页传入):本批次新上榜的行,闪一次报纸红淡底后褪去 —— 刷新拿到
- * 新批次时,新内容"在哪几行"一眼可辨。
+ * 头版焦点卡(Breaking 专属)—— 现代编辑杂志风的首屏高权重卡片:
+ * 顶部 3dp 报纸红领口线 + 柔红「头条」徽章 + 来源色点/指标 + 大号标题(titleItem) + 推荐理由。
+ * 支持已读弱化、新上榜淡红闪现与长按动作菜单。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun BreakingHeroCard(
+    entry: OverviewEntry,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isRead: Boolean = false,
+    isFresh: Boolean = false
+) {
+    val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    val freshAlpha = remember { Animatable(0f) }
+    LaunchedEffect(isFresh) {
+        if (isFresh) {
+            freshAlpha.snapTo(1f)
+            freshAlpha.animateTo(0f, tween(1200, easing = Motion.EmphasizedDecel))
+        }
+    }
+    val sourceTitle = SummaryRepository.titleOf(context, entry.source)
+    val sourceAccent = sourceAccentOf(entry.source)
+    val bodyText = entry.breakingReason.ifBlank { entry.comment }
+
+    Box(modifier = modifier.padding(horizontal = 16.dp, vertical = 5.dp)) {
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            // 顶部报纸红领口线:建立头版焦点识别
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(cs.primary)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (freshAlpha.value > 0.01f) {
+                            Modifier.background(cs.primary.copy(alpha = AppAlpha.badgeOverlay * freshAlpha.value))
+                        } else Modifier
+                    )
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = if (entry.url.isNotBlank()) {
+                            { haptics.tick(); menuOpen = true }
+                        } else null
+                    )
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.overview_breaking_tag),
+                        style = AppText.caption,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.primary,
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.extraSmall)
+                            .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(sourceAccent)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (entry.metrics.isBlank()) sourceTitle
+                            else "$sourceTitle · ${entry.metrics}",
+                            style = AppText.caption,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = entry.title,
+                    style = AppText.titleItem,
+                    color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (bodyText.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = bodyText,
+                        style = AppText.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        RowOverflowMenu(
+            expanded = menuOpen,
+            onDismiss = { menuOpen = false },
+            title = entry.title,
+            url = entry.url
+        )
+    }
+}
+
+/**
+ * 热点行(今日重点 / 过刊共用):[RankBadge] + 标题 + 精简短评 + 来源色点/指标。
+ * [isFresh](今天页传入):本批次新上榜的行,闪一次报纸红淡底后褪去。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -224,7 +358,9 @@ internal fun TopEntryRow(
     // 已读(打开过原文)时标题降透明弱化;推荐理由等强调不受影响
     isRead: Boolean = false,
     // 新上榜(本批次首次出现):触发报纸红淡底闪现
-    isFresh: Boolean = false
+    isFresh: Boolean = false,
+    // 水平内边距:卡片容器内用 14dp,过刊页平铺用 18dp
+    horizontalPadding: Dp = 18.dp
 ) {
     val cs = MaterialTheme.colorScheme
     // 长按动作菜单(分享/复制链接/浏览器打开);无链接行不启用
@@ -238,8 +374,7 @@ internal fun TopEntryRow(
             freshAlpha.animateTo(0f, tween(1200, easing = Motion.EmphasizedDecel))
         }
     }
-    // 「头条」内联前缀(读屏可读):纯文字红色 SemiBold +「·」分隔,无背景——
-    // 与全 App 纯文字刊物语言一致,也免去行内背景按行高涂色的留白问题
+    // 过刊页仍可能直接走 TopEntryRow 渲染 breaking 条目,保留内联前缀兜底
     val tagText = stringResource(R.string.overview_breaking_tag)
     val title = remember(entry.title, entry.breaking, tagText, cs.primary) {
         buildAnnotatedString {
@@ -254,6 +389,7 @@ internal fun TopEntryRow(
             append(entry.title)
         }
     }
+    val sourceAccent = sourceAccentOf(entry.source)
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
@@ -269,20 +405,19 @@ internal fun TopEntryRow(
                         { haptics.tick(); menuOpen = true }
                     } else null
                 )
-                .padding(horizontal = 18.dp, vertical = 10.dp)
+                .padding(horizontal = horizontalPadding, vertical = 12.dp)
         ) {
             RankBadge(rank = rank, modifier = Modifier.padding(top = 1.dp))
             Spacer(Modifier.size(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = AppText.body,
+                    style = AppText.titleCompact,
+                    fontWeight = FontWeight.SemiBold,
                     color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                // 描述位:breaking 条目由推荐理由顶替 AI 一句话(信息更锐利,
-                // 原独立引述块随密度优化并入此行)
                 val bodyText = when {
                     entry.breaking && entry.breakingReason.isNotBlank() -> entry.breakingReason
                     else -> entry.comment
@@ -293,24 +428,30 @@ internal fun TopEntryRow(
                         text = bodyText,
                         style = AppText.bodySmall,
                         color = cs.onSurfaceVariant,
-                        // 描述位多句短评(流水线 80~160 字,约 3~6 行),放行 6 行上限
-                        maxLines = 6,
+                        // 精简至 3 行:保持扫读节奏,告别长文字墙
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                // 文末署名行(报纸署名语言):「—— 源名 · 指标」小灰字,破折号前缀把
-                // meta 从上方 comment 内容行里剥出来;无胶囊底衬、无图标(胶囊是 App
-                // 语言且自带分隔噪音,与线收敛的「以白当黑」相悖)
                 val sourceTitle = SummaryRepository.titleOf(LocalContext.current, entry.source)
-                Text(
-                    text = "—— " + if (entry.metrics.isBlank()) sourceTitle
-                           else sourceTitle + " · " + entry.metrics,
-                    style = AppText.caption,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(sourceAccent)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (entry.metrics.isBlank()) sourceTitle
+                        else "$sourceTitle · ${entry.metrics}",
+                        style = AppText.caption,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
         // 长按动作菜单(分享/复制链接/浏览器打开)

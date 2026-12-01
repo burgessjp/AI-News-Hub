@@ -19,11 +19,13 @@ internal fun TodayRoot(
         onOpenUrl = onOpenUrl,
         // 右下角浮动块「搜索」→ 本地搜索独立页(查设备内索引,覆盖本 App 浏览过的 8 源数据)
         onOpenSearch = { nav.push(Page.LocalSearch()) },
-        // 报头右耳「更多」→ 更多二级页
+        // 报头右图标「更多」→ 更多二级页
         onOpenMore = { nav.push(Page.More) },
-        // 报头左耳「周刊」→ 周刊二级页(杂志式周度读物,期次条切换往期)
+        // 周刊卡片 → 周刊二级页(杂志式周度读物,期次条切换往期)
         onOpenWeekly = { nav.push(Page.Weekly) },
-        // 分源摘要区块头「查看全部」→ 源完整列表二级页
+        // 分源速览区块头「全部 N 源 ›」→ 8 源全集 Hub 二级页
+        onOpenSources = { nav.push(Page.Sources) },
+        // 分源卡片未就绪时的兜底出口 → 源完整列表二级页
         onOpenSource = { source -> nav.push(sourcePageOf(source)) },
         listState = todayListState
     )

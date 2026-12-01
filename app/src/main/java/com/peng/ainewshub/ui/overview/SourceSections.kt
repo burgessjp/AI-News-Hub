@@ -45,6 +45,8 @@ import com.peng.ainewshub.data.repo.SummaryItem
 import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.data.source.SourceFreshness
 import com.peng.ainewshub.ui.UiState
+import com.peng.ainewshub.ui.components.AppCard
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.RowOverflowMenu
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.components.ShimmerBox
@@ -345,5 +347,278 @@ internal fun SourcePlainLineRow(
             style = AppText.body,
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+/**
+ * 分源速览横向卡片 —— 「今天」页「分源速览」横滑轮播的单片载体。
+ *
+ * 视觉:顶部 3dp 源强调色装饰条 + 卡片头(源名/未读点/断供警示/「查看全部 N 条 ›」)
+ * + 最多 3 条紧凑预览行(限制 2 行防卡片高度失控)。点击头部或尾部出口弹 [SourceListSheet]
+ * (未就绪时兜底进源二级页),点击任意条目直达原文。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SourcePreviewCard(
+    source: String,
+    state: UiState<SourceSummary>,
+    hasUnseen: Boolean,
+    readUrls: Set<String>,
+    onOpen: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenUrl: (url: String, title: String, source: String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val meta = sourceMeta(source)
+    val accent = sourceAccentOf(source)
+    val structuredCount =
+        ((state as? UiState.Success)?.data?.content as? SummaryContent.Structured)?.items?.size ?: 0
+
+    AppCard(modifier = modifier.width(292.dp)) {
+        // 顶部源强调色装饰条:快速建立 8 源视觉辨识
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(accent)
+        )
+        // 卡片头:点击打开全量弹层或源二级页
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpen)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = meta.title,
+                    style = AppText.titleCompact,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.width(5.dp))
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (hasUnseen) cs.primary else Color.Transparent)
+                )
+            }
+            if (state is UiState.Success && SourceFreshness.isStale(state.data.fetchedAtMs)) {
+                Text(
+                    text = "!",
+                    style = AppText.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.error
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = if (structuredCount > 0) {
+                    pluralStringResource(R.plurals.today_source_view_all, structuredCount, structuredCount)
+                } else {
+                    stringResource(R.string.today_source_view_all_plain)
+                } + " ›",
+                style = AppText.caption,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.primary,
+                maxLines = 1
+            )
+        }
+        HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+
+        // 卡片内容区:3 条紧凑预览或骨架/错误兜底
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+        ) {
+            when (state) {
+                is UiState.Loading -> {
+                    ShimmerHost {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            repeat(3) { i ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ShimmerBox(modifier = Modifier.size(18.dp, 12.dp), cornerRadius = 4.dp)
+                                    ShimmerBox(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(14.dp),
+                                        cornerRadius = 4.dp
+                                    )
+                                }
+                                if (i < 2) Spacer(Modifier.height(2.dp))
+                            }
+                        }
+                    }
+                }
+                is UiState.Error -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.summary_error_title),
+                            style = AppText.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface
+                        )
+                        Text(
+                            text = state.message,
+                            style = AppText.caption,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.common_retry),
+                            style = AppText.caption,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.primary,
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(onClick = onRetry)
+                                .padding(vertical = 4.dp)
+                        )
+                    }
+                }
+                is UiState.Success -> when (val content = state.data.content) {
+                    is SummaryContent.Structured -> {
+                        val items = content.items.take(SOURCE_SECTION_MAX_ITEMS)
+                        val bodySmall = AppText.bodySmall
+                        items.forEachIndexed { index, item ->
+                            val isRead = item.url.isNotBlank() && item.url in readUrls
+                            var menuOpen by remember(item.url, index) { mutableStateOf(false) }
+                            val haptics = rememberHaptics()
+                            val line = remember(item.title, item.desc, isRead, bodySmall, cs.onSurfaceVariant) {
+                                val descColor = if (isRead) {
+                                    cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim)
+                                } else cs.onSurfaceVariant
+                                val descStyle = SpanStyle(
+                                    color = descColor,
+                                    fontSize = bodySmall.fontSize,
+                                    letterSpacing = bodySmall.letterSpacing
+                                )
+                                renderItemLine(item.title, item.desc, descStyle)
+                            }
+                            Box {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (item.url.isNotBlank()) Modifier.combinedClickable(
+                                                onClick = {
+                                                    onOpenUrl(
+                                                        item.url,
+                                                        item.title,
+                                                        SummaryRepository.titleOf(context, source)
+                                                    )
+                                                },
+                                                onLongClick = { haptics.tick(); menuOpen = true }
+                                            ) else Modifier
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = "%02d".format(index + 1),
+                                        style = AppText.caption,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accent,
+                                        modifier = Modifier
+                                            .width(20.dp)
+                                            .padding(top = 2.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = line,
+                                        style = AppText.bodySmall,
+                                        color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                RowOverflowMenu(
+                                    expanded = menuOpen,
+                                    onDismiss = { menuOpen = false },
+                                    title = item.title,
+                                    url = item.url
+                                )
+                            }
+                        }
+                    }
+                    is SummaryContent.Plain -> {
+                        val lines = content.text.lines()
+                            .filter { it.isNotBlank() }
+                            .take(SOURCE_SECTION_MAX_ITEMS)
+                        lines.forEachIndexed { index, raw ->
+                            val rich = remember(raw) { renderRichLine(raw) }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "%02d".format(index + 1),
+                                    style = AppText.caption,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    modifier = Modifier
+                                        .width(20.dp)
+                                        .padding(top = 2.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = rich,
+                                    style = AppText.bodySmall,
+                                    color = cs.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    is SummaryContent.Unavailable -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpen)
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.summary_unavailable_title),
+                                style = AppText.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.summary_view_full_list) + " ›",
+                                style = AppText.caption,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -8,10 +8,19 @@
     <string name="overview_no_data_subtitle">今天的内容还在准备中,请稍后再来</string>
     <!-- 错误态标题 -->
     <string name="overview_load_failed">总览加载失败</string>
-    <!-- breaking 标签(日刊语义:本批权重最高、排最前的条目;内联在标题行首) -->
+    <!-- breaking 标签(日刊语义:本批权重最高、排最前的条目) -->
     <string name="overview_breaking_tag">头条</string>
+    <!-- 「今天」页综述卡片小标题 -->
+    <string name="today_digest_title">AI 今日综述</string>
+    <!-- 「今天」页 Breaking 头条区块节头 -->
+    <string name="today_breaking_section">今日头条</string>
     <!-- 「今天」页 Top10 区块小节条 -->
     <string name="today_focus_section">今日重点</string>
+    <!-- 「今天」页分源横滑区块节头及右侧全部源入口 -->
+    <string name="today_sources_section">分源速览</string>
+    <plurals name="today_sources_all">
+        <item quantity="other">全部 %1$d 源</item>
+    </plurals>
     <!-- 「今天」页分源摘要区块头右侧「查看全部」文字链(正文链 + 计数) -->
     <plurals name="today_source_view_all">
         <item quantity="other">查看全部 %1$d 条</item>

@@ -6,8 +6,18 @@
     <string name="overview_no_data_subtitle">Today\'s content is still being prepared. Check back later</string>
     <string name="overview_load_failed">Failed to load overview</string>
     <string name="overview_breaking_tag">Top</string>
+    <!-- Today tab digest card title -->
+    <string name="today_digest_title">AI Daily Digest</string>
+    <!-- Today tab breaking section header -->
+    <string name="today_breaking_section">Top Story</string>
     <!-- Today tab Top10 section header -->
-    <string name="today_focus_section">Today\'s Top 10</string>
+    <string name="today_focus_section">Today\'s Highlights</string>
+    <!-- Today tab per-source horizontal deck header & trailing link -->
+    <string name="today_sources_section">Sources at a Glance</string>
+    <plurals name="today_sources_all">
+        <item quantity="one">All %1$d source</item>
+        <item quantity="other">All %1$d sources</item>
+    </plurals>
     <!-- Today tab per-source section header trailing "view all" link (link + count) -->
     <plurals name="today_source_view_all">
         <item quantity="one">All %1$d item</item>
