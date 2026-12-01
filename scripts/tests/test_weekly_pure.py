@@ -350,3 +350,45 @@ def test_validate_and_build_总条目不足9失败(tmp_path):
          "refs": [got["pool"][6]["url"], got["pool"][7]["url"]]}]  # 2 条 → 塌
     with pytest.raises(RuntimeError):
         wd._validate_and_build(ai, got, datetime(2026, 10, 19, 8, 0, tzinfo=BEIJING_TZ))
+
+
+def test_load_week_input_同daysSeen按日期降序_且跨日更新点评与指标(tmp_path):
+    # 第一天是空点评回填、第二天有了深度点评和更高指标:合并后取最新非空点评和指标
+    first = _mk_item("https://x/a", title="Item A")
+    first["comment"] = ""
+    first["metrics"] = "得分 100"
+    second = _mk_item("https://x/a", title="Item A")
+    second["comment"] = "第二天的深度点评"
+    second["metrics"] = "得分 500"
+    _mk_repo_day(tmp_path, WEEK[0], [first, _mk_item("https://x/mon", title="Monday item")])
+    _mk_repo_day(tmp_path, WEEK[1], [second])
+    _mk_repo_day(tmp_path, WEEK[2], [_mk_item("https://x/wed", title="Wednesday item")])
+    _mk_repo_day(tmp_path, WEEK[3], [_mk_item("https://x/thu", title="Thursday item")])
+    _mk_repo_day(tmp_path, WEEK[4], [_mk_item("https://x/fri", title="Friday item")])
+    _mk_history(tmp_path, {d: f"{d}/08-00-data.json" for d in WEEK[:5]})
+    got = wd._load_week_input(tmp_path, WEEK[0], WEEK[6])
+    pool = got["pool"]
+    assert pool[0]["url"] == "https://x/a"
+    assert pool[0]["comment"] == "第二天的深度点评"
+    assert pool[0]["metrics"] == "得分 500"
+    # 同 daysSeen=1 的条目按日期降序:周五排在周一前面
+    single_dates = [it["date"] for it in pool[1:]]
+    assert single_dates == sorted(single_dates, reverse=True)
+
+
+def test_load_week_input_跨源同事件标题去重(tmp_path):
+    # 同一事件在两个不同源以不同 URL 上榜:候选池只保留一条
+    _mk_repo_day(tmp_path, WEEK[0], [
+        _mk_item("https://hn.dev/1", title="GLM-5.3", source="hackernews"),
+    ])
+    _mk_repo_day(tmp_path, WEEK[1], [
+        _mk_item("https://aihot.dev/1", title="GLM-5.3 正式发布开源", source="aihot-featured"),
+    ])
+    _mk_repo_day(tmp_path, WEEK[2], [_mk_item("https://x/2", title="Other story two")])
+    _mk_repo_day(tmp_path, WEEK[3], [_mk_item("https://x/3", title="Other story three")])
+    _mk_repo_day(tmp_path, WEEK[4], [_mk_item("https://x/4", title="Other story four")])
+    _mk_history(tmp_path, {d: f"{d}/08-00-data.json" for d in WEEK[:5]})
+    got = wd._load_week_input(tmp_path, WEEK[0], WEEK[6])
+    urls = [it["url"] for it in got["pool"]]
+    assert not ("https://hn.dev/1" in urls and "https://aihot.dev/1" in urls)
+    assert "https://aihot.dev/1" in urls  # 日期更近的保留

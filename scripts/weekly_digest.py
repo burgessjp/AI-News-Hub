@@ -51,10 +51,11 @@ from common import now_cst, str_field
 # AI 调用复用 ai_client.call_llm + ai_summary 的配置单点(同一套
 # AI_NEWS_HUB_AI_* 环境变量),与 overview_summary / trend_keywords 同款
 import ai_client
+import overview_summary
 from ai_summary import ENV_API_KEY, ENV_BASE_URL, ENV_MODEL, config_ready
 
 # 语义性改 prompt(规则/风格/输出契约)必须 +1;机械改措辞不用
-WEEKLY_PROMPT_VERSION = 1
+WEEKLY_PROMPT_VERSION = 2
 
 # 期号纪元:第一个可生成周的周一(回填最早周)。issueNo = (weekStart-EPOCH)/7+1,
 # 确定性可复算,不依赖存活历史;比纪元更早的周拒绝生成。
@@ -216,10 +217,26 @@ def _load_week_input(repo_dir, monday, sunday):
                 entry["daysSeen"] += 1
                 entry["date"] = day  # 取最近出现日
                 entry["breaking"] = entry["breaking"] or bool(o.get("breaking"))
+                # 更新最新指标与非空点评(避免第一天是空点评回填锁死空 comment)
+                new_metrics = str_field(o, "metrics")
+                if new_metrics:
+                    entry["metrics"] = new_metrics
+                new_comment = str_field(o, "comment")
+                if new_comment:
+                    entry["comment"] = new_comment
 
-    # 持续主线优先(daysSeen 降序,同数取更近日期),再截硬顶
-    pool.sort(key=lambda it: (-it["daysSeen"], it["date"]), reverse=False)
-    pool = pool[:MAX_CANDIDATES]
+    # 排序:持续主线优先(daysSeen 降序),同数取更近日期(date 降序),有评论优先于空评论
+    pool.sort(key=lambda it: it["date"], reverse=True)
+    pool.sort(key=lambda it: (it["daysSeen"], 1 if it["comment"] else 0), reverse=True)
+
+    # 跨源同事件标题去重(复用 overview_summary 三规则):拦同一事件不同源/中英文报道
+    # 在不同天各自上榜后双双进入周刊候选池
+    deduped_pool = []
+    title_history = []
+    for entry in pool:
+        if overview_summary._title_not_duplicate(entry["title"], title_history, entry["source"]):
+            deduped_pool.append(entry)
+    pool = deduped_pool[:MAX_CANDIDATES]
 
     return {
         "monday": monday.isoformat(),
@@ -256,7 +273,7 @@ SYSTEM_PROMPT = """你是「AI News Hub」周刊的主编。输入是上周(北�
 
 二、板块条目(refs):
 - 每板块 3 到 6 条,ref 必须逐字符照抄候选池中出现过的 URL,不得编造、不得改造、不得拼接;
-- 优先 daysSeen ≥ 2 的持续主线与多源佐证的事件;板块内按重要性从高到低排序;
+- 优先重大发布、高影响力事件与跨日有实质进展的持续主线(不要仅因 daysSeen 高就选无新进展的老牌开源仓库);同一事件的中英文不同来源报道只选一条;板块内按重要性从高到低排序;
 - 同一 URL 全刊只能出现一次(已被前面板块用过的不得再选)。
 
 三、防幻觉与输入安全:
@@ -353,6 +370,7 @@ def _validate_and_build(ai_data, week_input, now):
 
     pool_by_url = {it["url"]: it for it in week_input["pool"]}
     used_urls = set()
+    used_titles = []
     sections = []
     for o in raw_sections:
         if not isinstance(o, dict):
@@ -373,8 +391,11 @@ def _validate_and_build(ai_data, week_input, now):
             url = str(r or "").strip()
             if url in used_urls or url not in pool_by_url:
                 continue  # 编造/改造/重复引用:逐条丢弃
-            used_urls.add(url)
             origin = pool_by_url[url]
+            if not overview_summary._title_not_duplicate(
+                    origin["title"], used_titles, origin["source"]):
+                continue  # 跨源同事件重复:逐条丢弃
+            used_urls.add(url)
             items.append({
                 "title": origin["title"],
                 "url": origin["url"],
