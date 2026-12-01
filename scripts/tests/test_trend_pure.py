@@ -8,6 +8,8 @@
 
 from collections import Counter
 
+import pytest
+
 import trend_keywords as tk
 
 
@@ -89,17 +91,34 @@ def test_extract_所有格先剥掉避免s残片():
 # ===== _momentum_score / _trend_of =====
 
 def test_momentum_平稳序列比值为1():
-    assert tk._momentum_score([1] * 14) == 7.0  # 近7日和 × min(1, 2.5)
+    assert tk._momentum_score([1] * 14) == pytest.approx(7 ** 0.7 * 1.0)
 
 
 def test_momentum_尾部尖峰被封顶():
-    # 动量比 (9+1)/(0+1)=10,封顶 2.5 → 9 × 2.5
-    assert tk._momentum_score([0] * 11 + [3, 3, 3]) == 22.5
+    # 动量比 (9+1)/(0+1)=10,封顶 2.5 → (9 ** 0.7) × 2.5
+    assert tk._momentum_score([0] * 11 + [3, 3, 3]) == pytest.approx((9 ** 0.7) * 2.5)
 
 
 def test_momentum_衰减词动量比压低分值():
-    # 近 3 日熄火:动量比 (0+1)/(9+1)=0.1,9 × 0.1 = 0.9,稳定泛词自然沉底
-    assert tk._momentum_score([0] * 8 + [3, 3, 3, 0, 0, 0]) == 0.9
+    # 近 3 日熄火:动量比 (0+1)/(9+1)=0.1,(9 ** 0.7) × 0.1,稳定泛词自然沉底
+    assert tk._momentum_score([0] * 8 + [3, 3, 3, 0, 0, 0]) == pytest.approx((9 ** 0.7) * 0.1)
+
+
+def test_momentum_常青大词平稳期阻尼_飙升期不阻尼():
+    flat_hits = [10] * 14
+    up_hits = [1] * 11 + [10, 10, 10]
+    assert tk._momentum_score(flat_hits, "agent") == pytest.approx(
+        tk._momentum_score(flat_hits, "deepseek") * tk.EVERGREEN_DAMPING
+    )
+    assert tk._momentum_score(up_hits, "agent") == pytest.approx(
+        tk._momentum_score(up_hits, "deepseek")
+    )
+
+
+def test_ancient_item_过滤跨年老论文():
+    assert tk._item_is_ancient({"publishedAt": "2025-03-15"}, "2026-10-19")
+    assert not tk._item_is_ancient({"publishedAt": "2026-11-20"}, "2026-10-19")
+    assert not tk._item_is_ancient({"title": "no date"}, "2026-10-19")
 
 
 def test_trend_近3日爆发为up():

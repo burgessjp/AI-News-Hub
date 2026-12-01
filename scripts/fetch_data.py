@@ -320,6 +320,34 @@ def _fetch_previous_snapshot(url):
         return None
 
 
+def load_recent_overviews(index_url, overview_history, today_key, max_days=overview_summary.COOLDOWN_DAYS):
+    """
+    best-effort 从数据仓拉取早于 today_key 的最近 max_days 天总览归档(跨日多期冷却用)。
+
+    任何网络/解析失败静默跳过,不影响主流程(最差退化为仅用 previous_overview + 本地 out/overview/)。
+    """
+    if not index_url or not isinstance(overview_history, dict) or not today_key:
+        return []
+    dates = sorted((d for d in overview_history if isinstance(d, str) and d < today_key), reverse=True)[:max_days]
+    out = []
+    for d in dates:
+        rel = overview_history.get(d)
+        if not isinstance(rel, str) or not rel:
+            continue
+        url = _previous_snapshot_url(index_url, "overview", rel)
+        if not url:
+            continue
+        try:
+            ov = json.loads(fetch_text(url, extra_headers={"Accept": "application/json"},
+                                       expect_json=True))
+            if isinstance(ov, dict) and isinstance(ov.get("items"), list):
+                out.append(ov)
+        except Exception as e:
+            print(f"[OVERVIEW] 拉历史总览 {d} 失败(跳过):{type(e).__name__}: {e}",
+                  file=sys.stderr)
+    return out
+
+
 def _fetch_required_json(url, label):
     """拉必须存在的 JSON 文件,失败包装统一异常(由 retry 重试)。"""
     try:
@@ -747,8 +775,13 @@ def main():
     # 上一次留下的旧快照顶上(见 overview_summary._load_snapshots)。
     overview = None
     if do_summary:
-        overview = overview_summary.generate_overview(args.out_dir, now, previous_overview,
-                                                       batch_ms=run_ms)
+        recent_overviews = load_recent_overviews(
+            args.previous_index_url, previous_overview_history, now.strftime("%Y-%m-%d")
+        )
+        overview = overview_summary.generate_overview(
+            args.out_dir, now, previous_overview,
+            batch_ms=run_ms, recent_overviews=recent_overviews,
+        )
     else:
         print("[OVERVIEW] --no-summary 模式,跳过总览生成", file=sys.stderr)
 

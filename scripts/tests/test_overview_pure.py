@@ -320,8 +320,8 @@ def test_extract_items_过期条目在切片前过滤_名额让给后面更新�
     snap = {"fetched_at_ms": FETCHED_MS, "items": items}
     got = ov._extract_items("huggingface-papers", snap, data_today=DAY)
     assert [(g[0], g[1]) for g in got] == [(10, "New paper A"), (11, "New paper B")]
-    # 归一化按入选条目重算:入选里 upvotes 最高的 A 为 100%
-    assert [g[6] for g in got] == [100, 66]
+    # 归一化按入选条目重算并受 SOURCE_HEAT_CAP(HF Papers=85%)封顶
+    assert [g[6] for g in got] == [85, 56]
 
 
 def test_extract_items_时效闸含边界_无日期条目保留():
@@ -756,18 +756,42 @@ def test_增量_breaking条目豁免软降位():
 
 
 def test_增量_回填池排除上期同事件条目():
-    # 备用池里归一化热度最高的条目若是上期同事件,回填跳过它取次高新鲜条目
+    # 备用池里归一化热度最高的条目若是上期同事件,回填跳过它取次高 AI 相关新鲜条目
     snapshots = {"hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
-        _hn("Kept one", "https://e.dev/k1", 100),
-        _hn("Pool carryover", "https://e.dev/carry", 900),
-        _hn("Pool fresh", "https://e.dev/pf", 500),
+        _hn("Kept AI one", "https://e.dev/k1", 100),
+        _hn("Pool carryover LLM", "https://e.dev/carry", 900),
+        _hn("Pool fresh LLM", "https://e.dev/pf", 500),
     ]}}
-    prev = _prev_items([("hackernews", "Pool carryover last edition", "https://e.dev/carry")])
+    prev = _prev_items([("hackernews", "Pool carryover LLM last edition", "https://e.dev/carry")])
     ai_data = {"digest": "", "items": [_ref("hackernews:0")]}
     result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY,
                               previous_items=prev)
     titles = [e["title"] for e in result]
-    assert "Pool carryover" not in titles and "Pool fresh" in titles
+    assert "Pool carryover LLM" not in titles and "Pool fresh LLM" in titles
+
+
+def test_回填池_过滤通用源非AI杂讯():
+    # HN 非 AI 杂谈(邮件/运维)与 PH 非 AI 工具不参与回填;PH 带 AI topic 放行
+    snapshots = {
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+            _hn("Kept AI story", "https://e.dev/k1", 100),
+            _hn("Why I cannot sell you a 1 euro email inbox", "https://e.dev/mail", 900),
+        ]},
+        "producthunt": {"fetched_at_ms": FETCHED_MS, "items": [
+            {"name": "Episode", "url": "https://ph.dev/ep", "votesCount": 300,
+             "commentsCount": 20, "dailyRank": 1, "tagline": "A/B test pages",
+             "topics": ["Marketing automation"], "createdAt": "2026-08-29T07:01:00Z"},
+            {"name": "AgentLab", "url": "https://ph.dev/al", "votesCount": 150,
+             "commentsCount": 10, "dailyRank": 2, "tagline": "Workflow builder",
+             "topics": ["Artificial Intelligence"], "createdAt": "2026-08-29T07:01:00Z"},
+        ]},
+    }
+    ai_data = {"digest": "", "items": [_ref("hackernews:0")]}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+    titles = [e["title"] for e in result]
+    assert "Why I cannot sell you a 1 euro email inbox" not in titles
+    assert "Episode" not in titles
+    assert "AgentLab" in titles
 
 
 def test_增量_无上一期时行为与旧版一致():
@@ -781,26 +805,26 @@ def test_增量_无上一期时行为与旧版一致():
     assert [e["title"] for e in result] == ["Story one", "Story two"]
 
 
-# ===== _build_previous_section:上一期注入段与早晚报身份 =====
+# ===== _build_previous_section:跨日增量基线与同日重跑保护 =====
 
-def test_上一期段_同日为晚报身份():
+def test_上一期段_同日重跑保护不排除当日事件():
+    # 每天只跑一次:同日重跑时 prev_date == data_today,不把当日早先批次当成排除基线
     prev = {"dataFetchedAt": int(datetime(2026, 8, 29, 8, 0, tzinfo=BEIJING_TZ).timestamp()) * 1000,
-            "digest": "上一期综述原文", "items": [
-                {"source": "hackernews", "title": "Prev top one", "url": "https://e.dev/p1"},
-                {"source": "github-trending", "title": "prev/old-repo", "url": "https://gh.dev/p1"}]}
-    section = ov._build_previous_section(prev, DAY)
-    assert "晚报" in section and "2026-08-29" in section
-    assert "上一期综述:上一期综述原文" in section
-    assert "Prev top one" in section and "prev/old-repo" in section
-    assert "禁止照抄" in section  # 防把上一期当素材复述
+            "digest": "当日早先重跑综述", "items": [
+                {"source": "hackernews", "title": "Same day top one", "url": "https://e.dev/p1"}]}
+    assert ov._build_previous_section(prev, DAY) == ""
 
 
-def test_上一期段_跨日为早报身份():
-    prev = {"dataFetchedAt": int(datetime(2026, 8, 28, 18, 0, tzinfo=BEIJING_TZ).timestamp()) * 1000,
-            "digest": "", "items": [
+def test_上一期段_跨日增量与近3日冷却条目():
+    prev = {"dataFetchedAt": int(datetime(2026, 8, 28, 8, 0, tzinfo=BEIJING_TZ).timestamp()) * 1000,
+            "digest": "昨日综述原文", "items": [
                 {"source": "hackernews", "title": "Prev edition item", "url": "https://e.dev/p"}]}
-    section = ov._build_previous_section(prev, DAY)
-    assert "早报" in section
+    earlier = [{"source": "github-trending", "title": "obra/superpowers", "url": "https://gh.dev/sp"}]
+    section = ov._build_previous_section(prev, DAY, earlier_items=earlier)
+    assert "2026-08-28" in section
+    assert "上一期综述:昨日综述原文" in section
+    assert "Prev edition item" in section and "obra/superpowers" in section
+    assert "禁止照抄" in section
 
 
 def test_上一期段_digest与items双缺当首期():
@@ -879,12 +903,12 @@ def test_点评核验_echo缺失从宽保留点评():
     assert result[0]["comment"] == "正常点评"
 
 
-def test_增量_carryover的AI条目排在新鲜回填条目之后():
-    # 排序契约:新鲜优先于承接——即使回填条目无点评,也排在 carryover 的 AI 条目前
+def test_增量_无点评回填条目排在有AI点评的carryover条目之后():
+    # 排序契约:有 AI 点评优先于无点评回填(回填强制垫底);有评论组内新鲜优先于 carryover
     snapshots = {"hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
         _hn("Carryover AI story", "https://e.dev/carry", 900),
         _hn("Fresh AI story", "https://e.dev/fresh", 500),
-        _hn("Pool fresh spare", "https://e.dev/pool", 300),
+        _hn("Pool fresh AI spare", "https://e.dev/pool", 300),
     ]}}
     prev = _prev_items([("hackernews", "Carryover AI story last edition", "https://e.dev/carry")])
     ai_data = {"digest": "", "items": [
@@ -893,8 +917,8 @@ def test_增量_carryover的AI条目排在新鲜回填条目之后():
                               previous_items=prev)
     assert [e["title"] for e in result] == [
         "Fresh AI story",        # 新鲜 AI 条目
-        "Pool fresh spare",      # 新鲜回填条目(无点评)仍在前
-        "Carryover AI story",    # carryover AI 条目殿后
+        "Carryover AI story",    # 有点评 carryover 条目仍排在无点评回填前
+        "Pool fresh AI spare",   # 无点评回填条目垫底
     ]
 
 
@@ -957,8 +981,8 @@ def test_extract_items_每源字段提取钉死(src):
     else:
         # github(fallback 抓取日)/ aihot-featured / oai(无日期字段,空串)
         assert date_key in ("", beijing_date_key_of_ms(1780000000000))
-    # 单条目归一化:指标源 pct=100(指标非零),无指标源单条线性给 70
-    expected_pct = 100 if src in ov.METRIC_SOURCES else 70
+    # 单条目归一化:按 SOURCE_HEAT_CAP 封顶
+    expected_pct = ov.SOURCE_HEAT_CAP[src]
     assert pct == expected_pct
 
 

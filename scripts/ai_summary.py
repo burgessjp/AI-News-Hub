@@ -94,9 +94,10 @@ SOURCE_TOP_N = {k: m["top_n"] for k, m in SOURCE_META.items()}
 # 摘要继承要求上一期快照记录的版本与当前相同(fetch_data 比对快照顶层
 # summary_prompt_version 字段,patch_ai_summary_v2 写入)—— prompt 升级后旧摘要不再被
 # 继承,避免新旧写作风格在同批快照间混排。字段对 App 是纯增量,可忽略。
+# v4 = 2026-12 聚合源照抄闸防误杀(允许事实保留+增量分析,并设保底保留条数防 20 条砍剩 1 条);
 # v3 = 2026-11 聚合源改口径 + 防旁白 + rundown 去副标题带日期(见模块头 prompt v3);
 # v2 = 2026-09-30 防幻觉与答案前置规则(借鉴 AIHOT);v1 = titleEcho 轮的隐式版本。
-PROMPT_VERSION = 3
+PROMPT_VERSION = 4
 
 # 摘要继承的快照年龄上限(分钟):上一期快照 fetched_at_ms 距本次运行超过它即不继承。
 # 指纹刻意不含指标,而 desc 常引用「今日新增 star」「得分」这类随时段涨落的数字,
@@ -149,6 +150,11 @@ _ANTI_HALLUCINATION_RULE = (
 # 口径都在 0.7 以下。
 COPY_CHECK_SOURCES = ("stormzhang-ai", "aihot-featured")
 COPY_MAX_RATIO = 0.9
+# 聚合源补充增量下限:若 desc 包含了原摘要核心事实,但额外补充了 >=25 字的跨条目关联/
+# 影响分析(且整体相似度 < COPY_MAX_RATIO),视为有效改写而非纯照抄;同时单源照抄闸
+# 最多砍到保留 COPY_MIN_KEEP 条(避免 20 条原始素材被砍剩 1 条空心摘要)。
+COPY_MIN_ADDED_CHARS = 25
+COPY_MIN_KEEP = 3
 
 
 # 「谈论素材本身」的小句:主语是输入 / 标题 / 原文这类素材指称,后面跟否定。必须成对出现 ——
@@ -229,9 +235,19 @@ def _copy_similarity(desc, summary):
 
 
 def _is_copied(source, desc, item):
-    """聚合源照抄闸:desc 照搬该条输入摘要的程度不低于 COPY_MAX_RATIO。"""
+    """聚合源照抄闸:整体相似度 >= COPY_MAX_RATIO、近乎逐字搬运(covered >= 0.95),
+    或高度搬运(covered >= COPY_MAX_RATIO)且增量不足 COPY_MIN_ADDED_CHARS。"""
     summary = str(item.get("summary") or "").strip()
-    return bool(summary) and _copy_similarity(desc, summary) >= COPY_MAX_RATIO
+    if not summary:
+        return False
+    sm = difflib.SequenceMatcher(None, desc, summary)
+    ratio = sm.ratio()
+    if ratio >= COPY_MAX_RATIO:
+        return True
+    covered = sum(block.size for block in sm.get_matching_blocks()) / len(summary)
+    if covered >= 0.95:
+        return True
+    return covered >= COPY_MAX_RATIO and (len(desc) - len(summary)) < COPY_MIN_ADDED_CHARS
 
 
 def _compose_prompt(intro, language, output_fields_spec, content_rules, prohibitions,
@@ -624,6 +640,7 @@ def _clean_entries(parsed, source, sliced, stats=None):
     """
     _, anchors = USER_PROMPT_BUILDERS[source](sliced)
     cleaned = []
+    copy_candidates = []  # 被照抄闸暂扣的条目:(sim, entry),用于防 20 条砍剩 1 条的保底
     echo_present = 0
     echo_drop = 0
     meta_stripped = 0
@@ -657,11 +674,23 @@ def _clean_entries(parsed, source, sliced, stats=None):
                 if not any(f.startswith(echo) for f in forms):
                     echo_drop += 1
                     continue
+        url = _item_url(source, sliced[idx]) if idx is not None else ""
+        entry = {"title": title, "desc": desc, "url": url}
         if idx is not None and source in COPY_CHECK_SOURCES and _is_copied(source, desc, sliced[idx]):
             copy_dropped += 1
+            summary_s = str(sliced[idx].get("summary") or "").strip()
+            sim = _copy_similarity(desc, summary_s) if summary_s else 1.0
+            copy_candidates.append((sim, entry))
             continue
-        url = _item_url(source, sliced[idx]) if idx is not None else ""
-        cleaned.append({"title": title, "desc": desc, "url": url})
+        cleaned.append(entry)
+    # 保底保护:若模型输出 >= COPY_MIN_KEEP 条且并非全部照抄(已有至少 1 条合规卡片),
+    # 但总量被砍到不足 COPY_MIN_KEEP,按相似度从低到高补足到 COPY_MIN_KEEP 条
+    if cleaned and len(cleaned) < COPY_MIN_KEEP and len(parsed) >= COPY_MIN_KEEP and copy_candidates:
+        copy_candidates.sort(key=lambda x: x[0])
+        need = COPY_MIN_KEEP - len(cleaned)
+        for _sim, entry in copy_candidates[:need]:
+            cleaned.append(entry)
+            copy_dropped -= 1
     if stats is not None:
         stats.update(meta_stripped=meta_stripped, copy_dropped=copy_dropped)
     if not cleaned:

@@ -80,6 +80,15 @@ REFINE_POOL_SIZE = 25       # AI 精修候选池大小(按分值序,宽口径不
 POOL_ITEM_SAMPLES = 6       # 候选池每词代表条目数(给合并重选留原料,比终榜宽裕)
 MOMENTUM_CAP = 2.5          # 动量比封顶(防前 3 日基数小时单日尖峰爆表)
 TREND_FLAT_RATIO = 0.15     # trend 容差带比例:|近3日-前3日| <= max(1, 前3日×此值) 算 flat
+ITEM_MAX_AGE_DAYS = 30      # 条目发布日期早于统计窗口起点超过此天数不计入趋势(拦 HF 跨年老论文凑数)
+
+# 常青基础大词(AI 资讯里每天都高频出现):平稳或下降期乘以 EVERGREEN_DAMPING 阻尼,
+# 仅在真正飙升(trend == "up")时全分参与竞争,避免头部长期被大厂名与泛词固化
+EVERGREEN_TERMS = {
+    "agent", "open-source", "openai", "anthropic", "google", "nvidia",
+    "claude", "microsoft", "meta", "apple", "chatgpt",
+}
+EVERGREEN_DAMPING = 0.55
 
 # 趋势历史索引(trends_history.json)的指针保留天数。对齐总览归档
 # (fetch_data.OVERVIEW_RETENTION_DAYS)的 90 天档位:趋势归档每份仅十几 KB,
@@ -333,16 +342,29 @@ def _display_of(canon, surface_counter):
 
 # ===== 主流程 =====
 
-def _momentum_score(hits):
-    """动量加权分:近 7 日命中和 × 动量比(封顶)。
+def _momentum_score(hits, canon=""):
+    """动量加权分:近 7 日命中和的亚线性缩放 × 动量比(封顶) × 常青词平稳期阻尼。
 
-    动量比 = (近3日+1)/(前3日+1),+1 平滑防除零。纯 total 排序是热度榜,
-    Agent/OpenAI 这类常青词常年霸榜、头部固化;加权后上升中的词能顶到前面,
-    稳定泛词自然沉底。门槛(total/daysActive)仍按全窗口算,只改排序键。
+    动量比 = (近3日+1)/(前3日+1),+1 平滑防除零。
+    亚线性缩放(recent7 ** 0.7)削弱超大基数词的绝对碾压;常青基础大词(EVERGREEN_TERMS)
+    在非上升期乘以 EVERGREEN_DAMPING,让近期真正飙升的新模型/新工具/新事件浮到前列。
     """
     recent7 = sum(hits[-7:])
+    if recent7 <= 0:
+        return 0.0
     momentum = (sum(hits[-3:]) + 1) / (sum(hits[-6:-3]) + 1)
-    return recent7 * min(momentum, MOMENTUM_CAP)
+    score = (recent7 ** 0.7) * min(momentum, MOMENTUM_CAP)
+    if canon in EVERGREEN_TERMS and _trend_of(hits) != "up":
+        score *= EVERGREEN_DAMPING
+    return score
+
+
+def _item_is_ancient(item, stale_floor):
+    """条目自带的 publishedAt 是否早于 stale_floor(拦 HF 跨年老论文天天凑数)。"""
+    if not stale_floor or not isinstance(item, dict):
+        return False
+    pub = str(item.get("publishedAt") or "").strip()[:10]
+    return len(pub) == 10 and pub[4] == "-" and pub[7] == "-" and pub < stale_floor
 
 
 def _trend_of(hits):
@@ -425,6 +447,8 @@ def generate_trends(repo_dir, now=None):
     days = [(anchor_dt - timedelta(days=WINDOW_DAYS - 1 - i)).strftime("%Y-%m-%d")
             for i in range(WINDOW_DAYS)]
     day_index = {d: i for i, d in enumerate(days)}
+    # 老文过滤下限:窗口起点再往前 ITEM_MAX_AGE_DAYS 天(过滤 HF 2025 年老论文等陈年条目)
+    stale_floor = (anchor_dt - timedelta(days=WINDOW_DAYS - 1 + ITEM_MAX_AGE_DAYS)).strftime("%Y-%m-%d")
 
     # 统计容器(canonical key 索引)
     daily_hits = {}       # canon -> [WINDOW_DAYS] 每日命中条目数
@@ -448,6 +472,8 @@ def generate_trends(repo_dir, now=None):
             for o in items:
                 if not isinstance(o, dict):
                     continue
+                if _item_is_ancient(o, stale_floor):
+                    continue
                 fields = _item_fields(source, o)
                 if fields is None:
                     continue
@@ -468,7 +494,7 @@ def generate_trends(repo_dir, now=None):
         total = sum(hits)
         days_active = sum(1 for h in hits if h > 0)
         if total >= MIN_TOTAL and days_active >= MIN_DAYS_ACTIVE:
-            qualified.append((_momentum_score(hits), total, canon))
+            qualified.append((_momentum_score(hits, canon), total, canon))
     qualified.sort(key=lambda x: (-x[0], -x[1], x[2]))
     if not qualified:
         print("[TRENDS] 无热词达到入榜门槛,跳过", file=sys.stderr)
@@ -552,8 +578,8 @@ def _refine_user_prompt(pool):
         "候选热词列表(JSON):\n"
         + json.dumps(cands, ensure_ascii=False)
         + "\n\n要求:\n"
-          "1. 从候选中选出 10 个最终热词(候选确实不足时可少选),按近期热度与上升势头综合排序;\n"
-          "2. 语义相同或同属一个话题的候选合并:主词放 term,被合并词列进 absorb;\n"
+          "1. 从候选中选出 10 个最终热词(候选确实不足时可少选),优先突出近期有上升势头(trend=up)的具体新模型、新工具与新技术事件,不要让常青大厂名或泛概念(如 Agent/开源/OpenAI/Google/Anthropic)占满榜单(纯公司或泛生态词全榜最多 3~4 个);\n"
+          "2. 语义相同、同属一个话题或同一厂商及其主打产品(如 Anthropic 与 Claude、OpenAI 与 ChatGPT 无各自独立热点时)合并为一个词条:主词放 term,被合并词列进 absorb;\n"
           "3. 剔除泛词:形容词/动词/无区分度的常用词不要入选;\n"
           "4. 每个入选词给 display:行业惯用名,不超过 16 个字符,可用中文;\n"
           '5. 只输出 JSON 对象:{"selected": [{"term": "...", "display": "...", '

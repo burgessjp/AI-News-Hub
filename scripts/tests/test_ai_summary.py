@@ -438,8 +438,8 @@ def test_builder_rundown_每行带发布日期_不再带副标题():
     assert len(cleaned) == 1 and dropped == 0
 
 
-def test_prompt_v3_口径落到位():
-    assert asm.PROMPT_VERSION == 3
+def test_prompt_v4_口径落到位():
+    assert asm.PROMPT_VERSION == 4
     # 防旁白规则进共享段(八份 prompt 都带)
     for text in asm.SYSTEM_PROMPTS.values():
         assert "不要写「输入未提及」「标题里没有」" in text
@@ -453,3 +453,26 @@ def test_prompt_v3_口径落到位():
     for gone in ("PLUS", "为什么值得关注", "副标题"):
         assert gone not in rundown, gone
     assert "发布日期" in rundown and "旧刊" in rundown
+
+
+def test_clean_聚合源照抄闸_保底保留避免20条砍剩1条():
+    # 真实批里模型输出 >=3 条,1 条合规 + 3 条被照抄闸拦下时,保底按相似度低到高补足到 COPY_MIN_KEEP
+    items = [
+        {"summary": _SZ_SUMMARY, "url": f"https://x.dev/s{i}", "source": "HN"}
+        for i in range(4)
+    ]
+    compressed = "Cerebras 宣布部署万亿参数级模型，由其晶圆级系统承载推理。（来源：HN）"
+    copied_light = _SZ_SUMMARY + "这表明晶圆级芯片在大规模推理场景具备了商用潜力，对推理硬件格局构成直接挑战。"
+    copied_heavy = _SZ_SUMMARY
+    parsed = [
+        {"title": "合规", "desc": compressed, "ref": 0, "titleEcho": "Cerebras 宣"},
+        {"title": "轻度照搬", "desc": copied_light, "ref": 1, "titleEcho": "Cerebras 宣"},
+        {"title": "完全照搬A", "desc": copied_heavy, "ref": 2, "titleEcho": "Cerebras 宣"},
+        {"title": "完全照搬B", "desc": copied_heavy, "ref": 3, "titleEcho": "Cerebras 宣"},
+    ]
+    stats = {}
+    cleaned, _, _ = asm._clean_entries(parsed, "stormzhang-ai", items, stats=stats)
+    assert len(cleaned) == asm.COPY_MIN_KEEP
+    assert cleaned[0]["title"] == "合规"
+    assert cleaned[1]["title"] == "轻度照搬"
+    assert stats["copy_dropped"] == 1
