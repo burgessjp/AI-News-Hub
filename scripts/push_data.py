@@ -78,7 +78,7 @@ def _redact(arg):
     return arg
 
 
-def push(data_dir, repo_url, branch):
+def push(data_dir, repo_url, branch, dry_run=False):
     """克隆目标分支 → 覆盖产物 → 提交 → 推送。无改动时跳过。push 失败重试。"""
     token = os.environ.get(ENV_GITCODE_TOKEN)
     if not token:
@@ -104,6 +104,7 @@ def push(data_dir, repo_url, branch):
             return _clone_overlay_commit_push(
                 data_dir, repo_dir, authed_url, branch, repo_url,
                 is_retry=(attempt > 1),
+                dry_run=dry_run,
             )
         except subprocess.CalledProcessError as e:
             last_err = e
@@ -118,7 +119,7 @@ def push(data_dir, repo_url, branch):
 
 
 def _clone_overlay_commit_push(data_dir, repo_dir, authed_url, branch, repo_url, *,
-                               is_retry=False):
+                               is_retry=False, dry_run=False):
     """
     单次完整推送:clone → overlay → commit → push。任一步失败抛 CalledProcessError
     (由 push 的重试循环捕获)。is_retry=True 时打印重试标记。
@@ -153,6 +154,10 @@ def _clone_overlay_commit_push(data_dir, repo_dir, authed_url, branch, repo_url,
     # 语音速报音频滚动清理:overlay 只增不删,过期日期目录在这里显式删除,
     # 随后的 git add -A 捕获删除并随本次提交推走(工作区稳定 ≈34MB)
     _prune_old_audio(repo_dir)
+
+    if dry_run:
+        print(f"[PUSH] --dry-run 模式,跳过 git commit 与 push(产物目录: {repo_dir})")
+        return 0
 
     # bot 身份(对齐原 workflow:github-actions[bot])
     run(["git", "config", "user.name", "github-actions[bot]"], cwd=repo_dir)
@@ -246,8 +251,10 @@ def main():
     parser.add_argument("--data-dir", default="out", help="产物根目录(默认 ./out)")
     parser.add_argument("--repo-url", default=DEFAULT_REPO_URL, help="目标仓库 URL")
     parser.add_argument("--branch", default=DEFAULT_BRANCH, help="目标分支(默认 news-hub-data)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="完成 clone/overlay/趋势/周刊/聚合包后跳过 git commit 与 push")
     args = parser.parse_args()
-    return push(args.data_dir, args.repo_url, args.branch)
+    return push(args.data_dir, args.repo_url, args.branch, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":

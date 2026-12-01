@@ -15,13 +15,42 @@
 #   - 任一环境变量缺失 → exit 1(执行前检测,根本不跑抓取)
 #   - 抓取全失败(fetch_data.py exit 1)→ set -e 让脚本停下,不推空数据
 #   - 抓取部分成功 → 照常推送(单源失败不影响其余,对齐 fetch_data.py 策略)
-#   - 语音速报(tts_broadcast.py)自身保证任何失败只告警不抛非零,不拦推送
+#   - 语音速报(tts_broadcast.py)当前暂时禁用,恢复时取消下方注释即可
+#   - 支持 `--dry-run`:输出落盘到独立临时目录 /tmp/aihot-dry-run/out,跑完抓取/AI/
+#     趋势/周刊/today.json 后跳过 git commit 与 push,不污染本地 out/ 与 repo/
 set -euo pipefail
 
 # 切到仓库根(脚本可从任意目录调用)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
+
+DRY_RUN=0
+OUT_DIR="out"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run)
+      DRY_RUN=1
+      OUT_DIR="/tmp/aihot-dry-run/out"
+      shift
+      ;;
+    --out-dir)
+      OUT_DIR="$2"
+      shift 2
+      ;;
+    *)
+      echo "[FATAL] 未知参数: $1 (支持 --dry-run / --out-dir <dir>)" >&2
+      exit 2
+      ;;
+  esac
+done
+
+# 优先使用本地 scripts/.venv/bin/python(CI 环境下自动回退系统 python3)
+if [ -x "$SCRIPT_DIR/.venv/bin/python" ]; then
+  PYTHON="$SCRIPT_DIR/.venv/bin/python"
+else
+  PYTHON="python3"
+fi
 
 # ===== 需求 b-i:执行前检测 4 个环境变量 =====
 REQUIRED_ENVS=(
@@ -42,13 +71,25 @@ if [ ${#missing[@]} -gt 0 ]; then
   exit 1
 fi
 
-echo "=== [1/3] 抓取数据 + AI 总结 ==="
-python3 scripts/fetch_data.py --out-dir out
+if [ "$DRY_RUN" -eq 1 ]; then
+  rm -rf "$OUT_DIR"
+  mkdir -p "$OUT_DIR"
+  echo "=== [DRY-RUN] 输出目录: $OUT_DIR (将跳过 git commit 与 push) ==="
+fi
 
-echo "=== [2/3] 语音速报预合成(Qwen3-TTS,失败只告警) ==="
-python3 scripts/tts_broadcast.py --out-dir out
+echo "=== [1/2] 抓取数据 + AI 总结 ==="
+"$PYTHON" scripts/fetch_data.py --out-dir "$OUT_DIR"
 
-echo "=== [3/3] 推送到 gitcode (news-hub-data) ==="
-python3 scripts/push_data.py --data-dir out
+# 语音速报(Qwen3-TTS)暂时禁用;恢复时取消下面两行注释:
+# echo "=== 语音速报预合成(Qwen3-TTS,失败只告警) ==="
+# "$PYTHON" scripts/tts_broadcast.py --out-dir "$OUT_DIR"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo "=== [2/2] 本地模拟 overlay + 趋势/周刊/聚合包 (--dry-run) ==="
+  "$PYTHON" scripts/push_data.py --data-dir "$OUT_DIR" --dry-run
+else
+  echo "=== [2/2] 推送到 gitcode (news-hub-data) ==="
+  "$PYTHON" scripts/push_data.py --data-dir "$OUT_DIR"
+fi
 
 echo "=== 流水线完成 ==="
