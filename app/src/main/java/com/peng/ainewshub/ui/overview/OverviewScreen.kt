@@ -14,6 +14,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -181,7 +183,7 @@ internal fun OverviewLead(
                         modifier = Modifier
                             .clip(MaterialTheme.shapes.small)
                             .clickable(onClickLabel = toggleLabel) { toggle() }
-                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                            .padding(end = 12.dp, top = 6.dp, bottom = 2.dp)
                     )
                 }
             }
@@ -197,8 +199,8 @@ internal fun OverviewLead(
     }
 }
 
-/** digest 折叠行数(展开后不限)。 */
-private const val DIGEST_COLLAPSED_LINES = 5
+/** digest 折叠行数(展开后不限):收紧至 3 行,首屏更快露出今日头条。 */
+private const val DIGEST_COLLAPSED_LINES = 3
 
 /**
  * 综述区刊期行:「M月d日 · 周x · 数据截至 HH:mm」。
@@ -237,7 +239,10 @@ internal fun BreakingHeroCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isRead: Boolean = false,
-    isFresh: Boolean = false
+    isFresh: Boolean = false,
+    // 多条头条横滑时的序号胶囊(如 "1/3"),单条通栏时为 null
+    positionLabel: String? = null,
+    cardPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 5.dp)
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -253,8 +258,9 @@ internal fun BreakingHeroCard(
     val sourceTitle = SummaryRepository.titleOf(context, entry.source)
     val sourceAccent = sourceAccentOf(entry.source)
     val bodyText = entry.breakingReason.ifBlank { entry.comment }
+    val isCarousel = positionLabel != null
 
-    Box(modifier = modifier.padding(horizontal = 16.dp, vertical = 5.dp)) {
+    Box(modifier = modifier.padding(cardPadding)) {
         AppCard(modifier = Modifier.fillMaxWidth()) {
             // 顶部报纸红领口线:建立头版焦点识别
             Box(
@@ -306,12 +312,23 @@ internal fun BreakingHeroCard(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (entry.metrics.isBlank()) sourceTitle
-                            else "$sourceTitle · ${entry.metrics}",
+                            text = sourceTitle,
                             style = AppText.caption,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (!positionLabel.isNullOrBlank()) {
+                        Text(
+                            text = positionLabel,
+                            style = AppText.caption,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(cs.surfaceContainerHigh)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -320,7 +337,7 @@ internal fun BreakingHeroCard(
                     text = entry.title,
                     style = AppText.titleItem,
                     color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
-                    maxLines = 3,
+                    maxLines = if (isCarousel) 2 else 3,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (bodyText.isNotBlank()) {
@@ -329,8 +346,22 @@ internal fun BreakingHeroCard(
                         text = bodyText,
                         style = AppText.bodySmall,
                         color = cs.onSurfaceVariant,
-                        maxLines = 4,
+                        maxLines = if (isCarousel) 3 else 4,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (entry.metrics.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = entry.metrics,
+                        style = AppText.caption,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.extraSmall)
+                            .background(cs.surfaceContainerHigh)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -428,29 +459,51 @@ internal fun TopEntryRow(
                         text = bodyText,
                         style = AppText.bodySmall,
                         color = cs.onSurfaceVariant,
-                        // 精简至 3 行:保持扫读节奏,告别长文字墙
-                        maxLines = 3,
+                        // 收紧至 2 行:拉大标题与短评视觉层次,扫读更轻快
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 val sourceTitle = SummaryRepository.titleOf(LocalContext.current, entry.source)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(sourceAccent)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (entry.metrics.isBlank()) sourceTitle
-                        else "$sourceTitle · ${entry.metrics}",
-                        style = AppText.caption,
-                        color = cs.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(sourceAccent)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = sourceTitle,
+                            style = AppText.caption,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (entry.metrics.isNotBlank()) {
+                        Text(
+                            text = entry.metrics,
+                            style = AppText.caption,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .widthIn(max = 156.dp)
+                                .clip(MaterialTheme.shapes.extraSmall)
+                                .background(cs.surfaceContainerHigh)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }

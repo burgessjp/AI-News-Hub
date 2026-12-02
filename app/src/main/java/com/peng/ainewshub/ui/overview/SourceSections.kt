@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -178,9 +179,12 @@ internal fun SourceListSheet(
     // 已读判定:打开过的条目(url 命中浏览历史)整行弱化
     readUrls: Set<String>,
     onDismiss: () -> Unit,
-    onOpenUrl: (url: String, title: String, source: String) -> Unit
+    onOpenUrl: (url: String, title: String, source: String) -> Unit,
+    // 直达该源完整榜单二级页(今天页传入;过刊页为 null 隐藏入口)
+    onOpenFullList: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -192,12 +196,38 @@ internal fun SourceListSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp)
         ) {
-            // 弹层标题对齐全 App 弹层惯例 titleSection(20sp)
-            Text(
-                text = sourceMeta(source).title,
-                style = AppText.titleSection,
-                modifier = Modifier.padding(horizontal = 18.dp)
-            )
+            // 弹层标题行:左源名 + 右可选「完整榜单 ›」直达入口
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+            ) {
+                Text(
+                    text = sourceMeta(source).title,
+                    style = AppText.titleSection,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onOpenFullList != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.today_source_full_list) + " ›",
+                        style = AppText.caption,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.primary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                            .clickable {
+                                onDismiss()
+                                onOpenFullList()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
             val accent = sourceAccentOf(source)
             when (content) {
@@ -376,7 +406,11 @@ internal fun SourcePreviewCard(
     val structuredCount =
         ((state as? UiState.Success)?.data?.content as? SummaryContent.Structured)?.items?.size ?: 0
 
-    AppCard(modifier = modifier.width(292.dp)) {
+    AppCard(
+        modifier = modifier
+            .width(296.dp)
+            .heightIn(min = 184.dp)
+    ) {
         // 顶部源强调色装饰条:快速建立 8 源视觉辨识
         Box(
             modifier = Modifier
@@ -503,22 +537,14 @@ internal fun SourcePreviewCard(
                 is UiState.Success -> when (val content = state.data.content) {
                     is SummaryContent.Structured -> {
                         val items = content.items.take(SOURCE_SECTION_MAX_ITEMS)
-                        val bodySmall = AppText.bodySmall
                         items.forEachIndexed { index, item ->
                             val isRead = item.url.isNotBlank() && item.url in readUrls
                             var menuOpen by remember(item.url, index) { mutableStateOf(false) }
                             val haptics = rememberHaptics()
-                            val line = remember(item.title, item.desc, isRead, bodySmall, cs.onSurfaceVariant) {
-                                val descColor = if (isRead) {
-                                    cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim)
-                                } else cs.onSurfaceVariant
-                                val descStyle = SpanStyle(
-                                    color = descColor,
-                                    fontSize = bodySmall.fontSize,
-                                    letterSpacing = bodySmall.letterSpacing
-                                )
-                                renderItemLine(item.title, item.desc, descStyle)
-                            }
+                            val titleColor = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface
+                            val descColor = if (isRead) {
+                                cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim)
+                            } else cs.onSurfaceVariant
                             Box {
                                 Row(
                                     modifier = Modifier
@@ -547,13 +573,27 @@ internal fun SourcePreviewCard(
                                             .padding(top = 2.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = line,
-                                        style = AppText.bodySmall,
-                                        color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    // 分行排版:1 行加粗标题 + 1 行灰色导语,避免长英文标题把中文导语截没
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.title,
+                                            style = AppText.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = titleColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (item.desc.isNotBlank()) {
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = item.desc,
+                                                style = AppText.caption,
+                                                color = descColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                                 RowOverflowMenu(
                                     expanded = menuOpen,
