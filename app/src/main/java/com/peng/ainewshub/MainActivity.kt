@@ -19,8 +19,11 @@ import com.peng.ainewshub.ui.UiToasts
 class MainActivity : ComponentActivity() {
 
     companion object {
-        /** Intent extra:为 true 时启动后自动进入「设置」页(系统选中翻译的「去设置」入口)。 */
+        /** Intent extra:为 true 时启动后自动进入「设置」页。 */
         const val EXTRA_OPEN_SETTINGS = "com.peng.ainewshub.extra.OPEN_SETTINGS"
+
+        /** Intent extra:为 true 时启动后自动进入「AI 服务」页(系统选中翻译的「去设置」入口)。 */
+        const val EXTRA_OPEN_AI_SERVICE = "com.peng.ainewshub.extra.OPEN_AI_SERVICE"
 
         /**
          * Intent extra:更新「下载完成,点击安装」通知的 contentIntent 直连本 Activity
@@ -54,6 +57,9 @@ class MainActivity : ComponentActivity() {
     /** 待消费的「直达设置」请求(冷启动 extras 与深链共用;消费后复位以支持热启动重复触发)。 */
     private var openSettingsRequest by mutableStateOf(false)
 
+    /** 待消费的「直达 AI 服务」请求(系统选词翻译「去设置」入口)。 */
+    private var openAiServiceRequest by mutableStateOf(false)
+
     /** 待消费的「直达热词页」请求(同 openSettings 范式)。 */
     private var openHotwordsRequest by mutableStateOf(false)
 
@@ -71,6 +77,9 @@ class MainActivity : ComponentActivity() {
             if (intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) {
                 openSettingsRequest = true
             }
+            if (intent.getBooleanExtra(EXTRA_OPEN_AI_SERVICE, false)) {
+                openAiServiceRequest = true
+            }
             applyDeepLinks(intent)
             installPendingUpdate(intent)
         }
@@ -78,6 +87,8 @@ class MainActivity : ComponentActivity() {
             AiNewsHubApp(
                 openSettingsOnLaunch = openSettingsRequest,
                 onSettingsConsumed = { openSettingsRequest = false },
+                openAiServiceOnLaunch = openAiServiceRequest,
+                onAiServiceConsumed = { openAiServiceRequest = false },
                 pendingOpenUrl = pendingOpenUrl,
                 onPendingUrlConsumed = { pendingOpenUrl = null },
                 pendingRoot = pendingRoot,
@@ -91,6 +102,9 @@ class MainActivity : ComponentActivity() {
     /** 热启动(singleTask,Activity 已在栈内):外部深链经此直达。 */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_AI_SERVICE, false)) {
+            openAiServiceRequest = true
+        }
         applyDeepLinks(intent)
         installPendingUpdate(intent)
     }

@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,10 +27,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.theme.AppText
 
 /**
@@ -68,16 +70,22 @@ fun AboutOssScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxWidth().padding(padding),
-            contentPadding = PaddingValues(bottom = 18.dp)
+            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)
         ) {
-            ossDeps.forEachIndexed { idx, dep ->
-                item(key = dep.name) {
-                    InfoRow(
-                        title = dep.name,
-                        trailing = { LicenseBadge(dep.license) },
-                        onClick = { onOpenUrl(dep.url, dep.name) },
-                        showDivider = idx != ossDeps.lastIndex
-                    )
+            item(key = "oss_card") {
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    ossDeps.forEachIndexed { idx, dep ->
+                        InfoRow(
+                            title = dep.name,
+                            trailing = { LicenseBadge(dep.license) },
+                            onClick = { onOpenUrl(dep.url, dep.name) },
+                            showDivider = idx != ossDeps.lastIndex
+                        )
+                    }
                 }
             }
         }
@@ -131,33 +139,31 @@ private fun InfoRow(
                     indication = ripple(),
                     onClick = onClick
                 ) else base }
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = title,
-                style = AppText.body,
-                color = cs.onSurfaceVariant,
+                style = AppText.titleCompact,
+                fontWeight = FontWeight.Medium,
+                color = cs.onSurface,
                 modifier = Modifier.weight(1f)
             )
             if (trailing != null) {
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 trailing()
-            } else {
+            }
+            if (onClick != null) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = "›",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = AppText.titleItem,
                     color = cs.onSurfaceVariant
                 )
             }
         }
         if (showDivider) {
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = cs.outlineVariant,
-                modifier = Modifier.padding(start = 18.dp, end = 18.dp)
-            )
+            HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
         }
     }
 }

@@ -1,15 +1,15 @@
 package com.peng.ainewshub.ui.components
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.peng.ainewshub.ui.theme.AppText
 
 /**
  * 排名数字 —— 全 App 统一的「左 24dp 序号槽」,纸墨日报的裸数字。
@@ -24,17 +24,13 @@ fun RankBadge(rank: Int, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val color = if (rank in 1..2) cs.primary else cs.onSurfaceVariant
     Box(
-        modifier = modifier.size(24.dp),
+        modifier = modifier.widthIn(min = 24.dp).heightIn(min = 24.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            // 单行不折行:系统字体放大时两位数宁可横向微溢出,也不竖排/换行破相
+            // 单行不折行:系统字体放大或三位数时自适应加宽,不换行破相
             text = rank.toString(),
-            style = TextStyle(
-                fontSize = 18.sp,
-                lineHeight = 22.sp,
-                fontFeatureSettings = "tnum lnum"
-            ),
+            style = AppText.rankNumber,
             color = color,
             maxLines = 1,
             softWrap = false

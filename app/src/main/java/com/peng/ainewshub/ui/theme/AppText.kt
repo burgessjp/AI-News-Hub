@@ -152,6 +152,15 @@ class AppTextStyles(
         letterSpacing = 0.sp,
         fontFeatureSettings = LINING_NUMERALS
     )
+
+    /** 榜单排名数字 —— 18/22sp 等宽等高数字(tnum lnum),随字号档位缩放。 */
+    val rankNumber: TextStyle = TextStyle(
+        fontFamily = fontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 18.sp * fontScale,
+        lineHeight = 22.sp * fontScale,
+        fontFeatureSettings = "tnum $LINING_NUMERALS"
+    )
 }
 
 /**

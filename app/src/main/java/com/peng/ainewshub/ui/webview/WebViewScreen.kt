@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -388,7 +389,7 @@ fun WebViewScreen(
             showAiConfigDialog = true
             return
         }
-        if (translating || translateResults != null) {
+        if (translating || (translateResults != null && translateResults!!.any { it != null })) {
             showTranslateSheet = true
             return
         }
@@ -406,9 +407,16 @@ fun WebViewScreen(
                 // 占位结果:弹层立即按原文渲染,译文随后逐批填入
                 translateResults = List(texts.size) { null }
                 showTranslateSheet = true
-                translateResults = translateReaderBlocks(translationRepo, aiConfig, texts) { partial, done, total ->
+                val finalResults = translateReaderBlocks(translationRepo, aiConfig, texts) { partial, done, total ->
                     translateResults = partial
                     translateProgress = done to total
+                }
+                if (finalResults.none { it != null }) {
+                    // 全部段落失败:清空结果允许用户再次点击重试,并提示失败
+                    translateResults = null
+                    toast(context.getString(R.string.translate_failed))
+                } else {
+                    translateResults = finalResults
                 }
             } finally {
                 translating = false
@@ -478,10 +486,11 @@ fun WebViewScreen(
                                 if (isFavorited) R.string.webview_action_unfavorite
                                 else R.string.webview_action_favorite
                             ),
-                            style = AppText.caption,
+                            style = AppText.bodySmall,
                             fontWeight = if (isFavorited) FontWeight.SemiBold else FontWeight.Normal,
                             color = favColor,
                             modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
                                 .clickable {
                                     haptics.tick()
                                     scope.launch {
@@ -494,17 +503,19 @@ fun WebViewScreen(
                                         )
                                     }
                                 }
-                                .padding(horizontal = 10.dp, vertical = 14.dp)
+                                .padding(horizontal = 10.dp, vertical = 12.dp)
                         )
                         Box {
                             // 更多菜单入口:文字按钮(去图标)
                             Text(
                                 text = stringResource(R.string.tab_more),
-                                style = AppText.caption,
+                                style = AppText.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
+                                    .padding(end = 6.dp)
+                                    .clip(MaterialTheme.shapes.small)
                                     .clickable { menuExpanded = true }
-                                    .padding(start = 2.dp, end = 14.dp, top = 14.dp, bottom = 14.dp)
+                                    .padding(horizontal = 10.dp, vertical = 12.dp)
                             )
                             DropdownMenu(
                                 expanded = menuExpanded,
@@ -520,9 +531,8 @@ fun WebViewScreen(
                                             webViewRef.web?.reload()
                                         }
                                     )
+                                    HorizontalDivider()
                                 }
-                                // 翻译入口已提升到底部栏一键操作,不再占溢出菜单
-                                HorizontalDivider()
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.webview_menu_copy_link)) },
                                     onClick = {
@@ -675,6 +685,7 @@ fun WebViewScreen(
                                     // 主帧 HTTP 错误(404/500 等)同样进错误态
                                     if (request.isForMainFrame) {
                                         loadError = context.getString(R.string.webview_error_http, errorResponse.statusCode)
+                                        loading = false
                                     }
                                 }
                             }
@@ -792,9 +803,20 @@ fun WebViewScreen(
                     )
                 }
 
-                // 正在提取正文(Readability 注入通常 <1s):居中 loading
+                // 正在提取正文(Readability 注入通常 <1s):半透明遮罩居中 loading,防穿透误触
                 if (readerLoading) {
-                    LoadingState()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = com.peng.ainewshub.ui.theme.AppAlpha.barOverlay))
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                    ) {
+                        LoadingState()
+                    }
                 }
             }
         }
@@ -811,8 +833,9 @@ fun WebViewScreen(
                 visible = resumeProgress != null,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    // 悬浮于底部工具栏之上(工具栏含导航栏留白约 80dp,再加间距)
-                    .padding(bottom = 96.dp),
+                    // 消费导航栏 inset 后再抬高 64dp 避开悬浮底栏(兼容三键导航)
+                    .navigationBarsPadding()
+                    .padding(bottom = 64.dp),
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
@@ -840,7 +863,7 @@ fun WebViewScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.webview_resume_reading, resumeProgress ?: 0),
-                        style = AppText.caption,
+                        style = AppText.bodySmall,
                         color = MaterialTheme.colorScheme.inverseOnSurface
                     )
                 }
@@ -866,10 +889,11 @@ fun WebViewScreen(
                     onBack = { webViewRef.web?.goBack() },
                     onForward = { webViewRef.web?.goForward() },
                     onToggleReader = { if (readerActive) exitReaderMode() else enterReaderMode() },
-                    // 翻译直达:非阅读模式下点翻译 = 先自动进阅读模式再接续翻译
-                    //(省去「先进阅读模式才能翻译」的一层前提),阅读模式内行为不变
+                    // 翻译直达:先校验 AI 配置就绪,再按需进阅读模式接续翻译
                     onTranslate = {
-                        if (!readerActive) {
+                        if (!aiConfig.isReady) {
+                            showAiConfigDialog = true
+                        } else if (!readerActive) {
                             pendingTranslate = true
                             enterReaderMode()
                         } else {

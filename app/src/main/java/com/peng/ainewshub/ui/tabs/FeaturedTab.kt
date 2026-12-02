@@ -85,12 +85,12 @@ fun FeaturedTab(
                         )
                     }
                 },
-                horizontalPadding = 18.dp,
                 actions = {
                     Text(
                         text = dateText,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 14.dp)
                     )
                 }
             )
@@ -129,7 +129,9 @@ fun FeaturedTab(
                             text = stringResource(R.string.featured_all),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable { onOpenAll() }
+                            modifier = Modifier
+                                .clickable { onOpenAll() }
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
                         )
                     }
                 }

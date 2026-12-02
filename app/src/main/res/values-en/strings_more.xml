@@ -11,6 +11,8 @@
     <!-- Past issues page (HistoryHubScreen): entry row and page top bar share one title -->
     <string name="history_hub_title">Past Issues</string>
     <string name="more_history_hub_subtitle">Re-read any day\'s full daily issue</string>
+    <string name="more_hotwords_subtitle">14-day trending topics and word cloud</string>
+    <string name="more_weekly_subtitle">Weekly highlights and past issues</string>
     <!-- Past issues page -->
     <string name="history_hub_focus_section">Top stories</string>
     <string name="history_hub_more_dates">More dates</string>
@@ -29,6 +31,7 @@
     <!-- ===== Settings screen ===== -->
     <string name="settings_title">Settings</string>
     <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
     <string name="settings_theme_system">Follow system</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
@@ -46,6 +49,7 @@
     <string name="settings_clear_data_include_translations_caption">Translations are AI-generated; re-translating costs tokens</string>
     <string name="settings_clear_data_include_history">Also clear browsing history</string>
     <string name="settings_clear_action">Clear</string>
+    <string name="settings_clear_done">Browsing data cleared</string>
 
     <!-- ===== Diagnostics (local export from Settings; report body is Chinese-only, see data/diagnostics/) ===== -->
     <string name="settings_section_diagnostics">Diagnostics</string>

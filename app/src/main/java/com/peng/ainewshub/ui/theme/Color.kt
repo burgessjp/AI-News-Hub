@@ -134,7 +134,7 @@ val DarkColors = darkColorScheme(
     primaryContainer = DarkPrimaryContainer, onPrimaryContainer = DarkOnPrimaryContainer,
     secondary = DarkSecondary, onSecondary = DarkOnSecondary,
     secondaryContainer = DarkSecondaryContainer, onSecondaryContainer = DarkOnSecondaryContainer,
-    tertiary = DarkTertiary, onTertiary = DarkTertiary,
+    tertiary = DarkTertiary, onTertiary = DarkOnTertiary,
     tertiaryContainer = DarkTertiaryContainer, onTertiaryContainer = DarkOnTertiaryContainer,
     error = DarkError, onError = DarkOnError,
     errorContainer = DarkErrorContainer, onErrorContainer = DarkOnErrorContainer,

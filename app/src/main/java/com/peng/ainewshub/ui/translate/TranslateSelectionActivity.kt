@@ -1,5 +1,7 @@
 package com.peng.ainewshub.ui.translate
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -10,8 +12,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,6 +45,7 @@ import com.peng.ainewshub.data.repo.TranslationRepository
 import com.peng.ainewshub.ui.i18n.AppLocale
 import com.peng.ainewshub.ui.toUiError
 import com.peng.ainewshub.ui.theme.AiNewsHubTheme
+import com.peng.ainewshub.ui.theme.AppText
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -92,7 +98,8 @@ class TranslateSelectionActivity : ComponentActivity() {
                         ThemeMode.System -> isSystemInDarkTheme()
                         ThemeMode.Light -> false
                         ThemeMode.Dark -> true
-                    }
+                    },
+                    fontScale = prefs.fontScale.scale
                 ) {
                     TranslateSheet(
                         text = text,
@@ -164,6 +171,7 @@ private fun TranslateSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp)
                 .verticalScroll(rememberScrollState())
@@ -175,9 +183,9 @@ private fun TranslateSheet(
                     state = s,
                     onRetry = { attempt++ },
                     onGoSettings = {
-                        // 真跳主 App 设置页(MainActivity 读 EXTRA_OPEN_SETTINGS 后 push 设置页)
+                        // 直达主 App AI 服务页(MainActivity 读 EXTRA_OPEN_AI_SERVICE 后 push Page.AiService)
                         val intent = Intent(context, com.peng.ainewshub.MainActivity::class.java)
-                            .putExtra(com.peng.ainewshub.MainActivity.EXTRA_OPEN_SETTINGS, true)
+                            .putExtra(com.peng.ainewshub.MainActivity.EXTRA_OPEN_AI_SERVICE, true)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         context.startActivity(intent)
                         onDismiss()
@@ -196,35 +204,56 @@ private fun LoadingContent() {
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
     ) {
         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-        Text(stringResource(R.string.translate_in_progress), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = stringResource(R.string.translate_in_progress),
+            style = AppText.body,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
 @Composable
 private fun SuccessContent(original: String, translated: String) {
-    Text(
-        text = stringResource(R.string.translate_original_label),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Text(
-        text = original,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 4.dp, bottom = 16.dp)
-    )
-    Text(
-        text = stringResource(R.string.translate_result_label),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold
-    )
-    Text(
-        text = translated,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(top = 4.dp)
-    )
+    val context = LocalContext.current
+    val copiedToast = stringResource(R.string.webview_toast_copied)
+    SelectionContainer {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.translate_original_label),
+                style = AppText.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = original,
+                style = AppText.body,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp, bottom = 16.dp)
+            )
+            Text(
+                text = stringResource(R.string.translate_result_label),
+                style = AppText.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = translated,
+                style = AppText.titleItem,
+                fontWeight = FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+    }
+    OutlinedButton(
+        onClick = {
+            val cm = context.getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("translation", translated))
+            Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
+        },
+        modifier = Modifier.padding(top = 14.dp)
+    ) {
+        Text(stringResource(R.string.common_copy), style = AppText.bodySmall)
+    }
 }
 
 @Composable
@@ -244,7 +273,7 @@ private fun ErrorContent(
     }
     Text(
         text = msg,
-        style = MaterialTheme.typography.bodyMedium,
+        style = AppText.body,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.padding(vertical = 8.dp)
     )

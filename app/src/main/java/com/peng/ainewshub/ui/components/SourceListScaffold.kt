@@ -131,7 +131,7 @@ fun <T> SourceListScaffold(
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(vertical = 8.dp)
+                                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
                                 ) {
                                     successContent()
                                 }
@@ -159,8 +159,8 @@ fun LazyListScope.updateTimeHeader(fetchedAtMillis: Long?) {
  * 在 itemsIndexed 的 item 渲染 lambda 末尾调用(同 item 内渲染行 + 分隔线)。
  */
 @Composable
-fun RowDividerIfNeeded(index: Int, listSize: Int) {
+fun RowDividerIfNeeded(index: Int, listSize: Int, startIndent: androidx.compose.ui.unit.Dp = 54.dp) {
     if (index != listSize - 1) {
-        HairlineDivider(startIndent = 60.dp)
+        HairlineDivider(startIndent = startIndent)
     }
 }

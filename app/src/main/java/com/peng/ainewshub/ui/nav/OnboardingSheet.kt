@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +85,8 @@ private fun OnboardingSheet(onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 16.dp)
         ) {
@@ -98,18 +103,22 @@ private fun OnboardingSheet(onDismiss: () -> Unit) {
             )
             Spacer(Modifier.height(20.dp))
             OnboardingRow(
+                number = "01",
                 titleRes = R.string.onboarding_item_brief_title,
                 descRes = R.string.onboarding_item_brief_desc
             )
             OnboardingRow(
+                number = "02",
                 titleRes = R.string.onboarding_item_batch_title,
                 descRes = R.string.onboarding_item_batch_desc
             )
             OnboardingRow(
+                number = "03",
                 titleRes = R.string.onboarding_item_reading_title,
                 descRes = R.string.onboarding_item_reading_desc
             )
             OnboardingRow(
+                number = "04",
                 titleRes = R.string.onboarding_item_tips_title,
                 descRes = R.string.onboarding_item_tips_desc
             )
@@ -125,9 +134,10 @@ private fun OnboardingSheet(onDismiss: () -> Unit) {
     }
 }
 
-/** 单条要点行:标题 + 两行说明(纯文字,靠字重与留白分层,与全 App 目录行同语言)。 */
+/** 单条要点行:纸墨序号 + 标题 + 说明。 */
 @Composable
 private fun OnboardingRow(
+    number: String,
     titleRes: Int,
     descRes: Int
 ) {
@@ -136,9 +146,15 @@ private fun OnboardingRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top
     ) {
+        Text(
+            text = number,
+            style = AppText.titleCompact,
+            fontWeight = FontWeight.Bold,
+            color = cs.primary
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(titleRes),

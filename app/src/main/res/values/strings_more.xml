@@ -15,6 +15,8 @@
     <!-- 过刊页(HistoryHubScreen):更多页入口行与页顶栏共用标题 -->
     <string name="history_hub_title">过刊</string>
     <string name="more_history_hub_subtitle">回看任意一天的完整日报</string>
+    <string name="more_hotwords_subtitle">近 14 天热词榜与词云全景</string>
+    <string name="more_weekly_subtitle">每周精选深度综述与往期周刊</string>
     <!-- 过刊页 -->
     <string name="history_hub_focus_section">当日重点</string>
     <string name="history_hub_more_dates">更多日期</string>
@@ -33,6 +35,7 @@
     <!-- ===== 设置页(SettingsScreen) ===== -->
     <string name="settings_title">设置</string>
     <string name="settings_section_appearance">外观</string>
+    <string name="settings_theme">主题</string>
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_light">亮色</string>
     <string name="settings_theme_dark">暗色</string>
@@ -50,6 +53,7 @@
     <string name="settings_clear_data_include_translations_caption">译文由 AI 生成,重译需消耗 token</string>
     <string name="settings_clear_data_include_history">同时清空浏览历史</string>
     <string name="settings_clear_action">清理</string>
+    <string name="settings_clear_done">已清理浏览数据</string>
 
     <!-- ===== 诊断(设置页本地诊断导出;报告正文恒中文,见 data/diagnostics/) ===== -->
     <string name="settings_section_diagnostics">诊断</string>

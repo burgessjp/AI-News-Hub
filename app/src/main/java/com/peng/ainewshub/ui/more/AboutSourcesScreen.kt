@@ -1,10 +1,14 @@
 package com.peng.ainewshub.ui.more
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
@@ -13,11 +17,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.data.source.DEFAULT_SOURCE_ORDER
 
 /**
@@ -58,16 +65,33 @@ fun AboutSourcesScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxWidth().padding(padding),
-            contentPadding = PaddingValues(bottom = 18.dp)
+            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)
         ) {
-            DEFAULT_SOURCE_ORDER.forEachIndexed { idx, key ->
-                item(key = key) {
-                    val meta = sourceMeta(key)
-                    MenuRow(
-                        title = meta.title,
-                        subtitle = meta.subtitle,
-                        onClick = { onOpenUrl(meta.url, meta.title) }
-                    )
+            item(key = "sources_card") {
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    DEFAULT_SOURCE_ORDER.forEachIndexed { idx, key ->
+                        val meta = sourceMeta(key)
+                        MenuRow(
+                            title = meta.title,
+                            subtitle = meta.subtitle,
+                            leading = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(meta.brand.container)
+                                )
+                            },
+                            onClick = { onOpenUrl(meta.url, meta.title) }
+                        )
+                        if (idx < DEFAULT_SOURCE_ORDER.lastIndex) {
+                            HairlineDivider(startIndent = 38.dp, endIndent = 14.dp)
+                        }
+                    }
                 }
             }
         }

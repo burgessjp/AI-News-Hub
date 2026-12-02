@@ -115,7 +115,7 @@ fun RundownAiScreen(
                 // 已读 = 打开过的文章 URL 命中浏览历史
                 isRead = article.url in readUrls
             )
-            RowDividerIfNeeded(index, articles.size)
+            RowDividerIfNeeded(index, articles.size, startIndent = 106.dp)
         }
     }
 }

@@ -369,25 +369,23 @@ fun LocalSearchScreen(
                             }
                         }
                     }
-                    item(key = "results-card") {
+                    items(
+                        items = filteredResults,
+                        key = { it.url }
+                    ) { e ->
+                        val label = localSourceLabel(e.source)
                         AppCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
                         ) {
-                            filteredResults.forEachIndexed { idx, e ->
-                                val label = localSourceLabel(e.source)
-                                LocalSearchRow(
-                                    entity = e,
-                                    query = query,
-                                    sourceLabel = label,
-                                    isRead = e.url in readUrls,
-                                    onClick = { onOpenUrl(e.url, e.title, label) }
-                                )
-                                if (idx < filteredResults.lastIndex) {
-                                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
-                                }
-                            }
+                            LocalSearchRow(
+                                entity = e,
+                                query = query,
+                                sourceLabel = label,
+                                isRead = e.url in readUrls,
+                                onClick = { onOpenUrl(e.url, e.title, label) }
+                            )
                         }
                     }
                 }
@@ -603,13 +601,14 @@ private fun LocalSearchTopBar(
                     ),
                     keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                     decorationBox = { inner ->
-                        if (text.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.local_search_hint),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (text.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.local_search_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             inner()
                         }
                     },

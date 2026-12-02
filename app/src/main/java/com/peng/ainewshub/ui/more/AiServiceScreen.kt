@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -50,8 +49,10 @@ import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiConfigStore
 import com.peng.ainewshub.data.prefs.AiProvider
 import com.peng.ainewshub.data.prefs.AiUsageStore
+import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.SettingsRow
 import com.peng.ainewshub.ui.toUiError
@@ -168,107 +169,113 @@ private fun AiServiceSection(
     val testSuccessMsg = stringResource(R.string.aiservice_test_success)
     val testFailedFmt = stringResource(R.string.aiservice_test_failed)
 
-    SettingsRow(
-        title = stringResource(R.string.aiservice_translate_enabled),
-        subtitle = stringResource(R.string.aiservice_translate_subtitle),
-        trailing = {
-            Switch(
-                checked = config.translateEnabled,
-                onCheckedChange = { enabled ->
-                    scope.launch { configStore.update(config.copy(translateEnabled = enabled)) }
-                }
-            )
-        },
-        showChevron = false
-    )
-
-    SettingsRow(
-        title = stringResource(R.string.aiservice_provider),
-        subtitle = stringResource(config.provider.labelRes),
-        onClick = { showProviderDialog = true }
-    )
-
-    // API 地址:预设只读展示(回填值),自定义可编辑
-    if (config.provider == AiProvider.CUSTOM) {
+    AppCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
         SettingsRow(
-            title = apiUrlTitle,
-            subtitle = config.baseUrl.ifBlank { notSetLabel },
-            onClick = { editingField = "base" }
-        )
-    } else {
-        SettingsRow(
-            title = apiUrlTitle,
-            subtitle = config.effectiveBaseUrl,
-            showChevron = false
-        )
-    }
-
-    SettingsRow(
-        title = apiKeyTitle,
-        subtitle = if (config.apiKey.isBlank()) notSetLabel else setLabel,
-        onClick = { editingField = "key" }
-    )
-
-    SettingsRow(
-        title = modelTitle,
-        subtitle = config.model.ifBlank { notSetLabel },
-        // 测试连接行恒定跟随其后(不再按 CUSTOM 分档,下方测试行自己收尾)
-        onClick = {
-            if (config.provider == AiProvider.CUSTOM) editingField = "model"
-            else showModelDialog = true
-        }
-    )
-
-    // 测试连接:一次最小请求实测 地址/Key/模型 三件套(只验证,不改配置)。
-    // 与「启用翻译」开关解耦 —— 验证的是服务配置本身;失败文案复用 toUiError
-    // 统一映射(AiAuth/AiService 已分类);token 用量记账在翻译调用点,
-    // 这里不经过,天然不污染用量统计。
-    SettingsRow(
-        title = testTitle,
-        subtitle = if (config.isReady) testSubtitle else requireConfigMsg,
-        trailing = if (testing) {
-            {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = cs.secondary
+            title = stringResource(R.string.aiservice_translate_enabled),
+            subtitle = stringResource(R.string.aiservice_translate_subtitle),
+            trailing = {
+                Switch(
+                    checked = config.translateEnabled,
+                    onCheckedChange = { enabled ->
+                        scope.launch { configStore.update(config.copy(translateEnabled = enabled)) }
+                    }
                 )
+            },
+            showChevron = false,
+            onClick = {
+                scope.launch { configStore.update(config.copy(translateEnabled = !config.translateEnabled)) }
             }
-        } else null,
-        onClick = {
-            when {
-                testing -> Unit
-                !config.isReady -> scope.launch { snackbarHostState.showSnackbar(requireConfigMsg) }
-                else -> scope.launch {
-                    testing = true
-                    val result = chatClient.chat(config, TEST_PROBE_SYSTEM, TEST_PROBE_USER, temperature = 0.0)
-                    // 先复位进行态再弹结果:showSnackbar 会挂起到 Snackbar 消失,
-                    // 若放在其后,行尾转圈会陪着 Snackbar 一直转到超时
-                    testing = false
-                    result
-                        .onSuccess { snackbarHostState.showSnackbar(testSuccessMsg) }
-                        .onFailure { e ->
-                            snackbarHostState.showSnackbar(
-                                testFailedFmt.format(e.toUiError(context).message)
-                            )
-                        }
+        )
+        HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+        SettingsRow(
+            title = stringResource(R.string.aiservice_provider),
+            subtitle = stringResource(config.provider.labelRes),
+            onClick = { showProviderDialog = true }
+        )
+        HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+        // API 地址:预设只读展示(回填值),自定义可编辑
+        if (config.provider == AiProvider.CUSTOM) {
+            SettingsRow(
+                title = apiUrlTitle,
+                subtitle = config.baseUrl.ifBlank { notSetLabel },
+                onClick = { editingField = "base" }
+            )
+        } else {
+            SettingsRow(
+                title = apiUrlTitle,
+                subtitle = config.effectiveBaseUrl,
+                showChevron = false
+            )
+        }
+        HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+        SettingsRow(
+            title = apiKeyTitle,
+            subtitle = if (config.apiKey.isBlank()) notSetLabel else setLabel,
+            onClick = { editingField = "key" }
+        )
+        HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+        SettingsRow(
+            title = modelTitle,
+            subtitle = config.model.ifBlank { notSetLabel },
+            // 测试连接行恒定跟随其后(不再按 CUSTOM 分档,下方测试行自己收尾)
+            onClick = {
+                if (config.provider == AiProvider.CUSTOM) editingField = "model"
+                else showModelDialog = true
+            }
+        )
+        HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+        // 测试连接:一次最小请求实测 地址/Key/模型 三件套(只验证,不改配置)。
+        SettingsRow(
+            title = testTitle,
+            subtitle = if (config.isReady) testSubtitle else requireConfigMsg,
+            trailing = if (testing) {
+                {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = cs.secondary
+                    )
+                }
+            } else null,
+            showChevron = config.isReady,
+            onClick = {
+                when {
+                    testing -> Unit
+                    !config.isReady -> scope.launch { snackbarHostState.showSnackbar(requireConfigMsg) }
+                    else -> scope.launch {
+                        testing = true
+                        val result = chatClient.chat(config, TEST_PROBE_SYSTEM, TEST_PROBE_USER, temperature = 0.0)
+                        testing = false
+                        result
+                            .onSuccess { snackbarHostState.showSnackbar(testSuccessMsg) }
+                            .onFailure { e ->
+                                snackbarHostState.showSnackbar(
+                                    testFailedFmt.format(e.toUiError(context).message)
+                                )
+                            }
+                    }
                 }
             }
+        )
+        // 自定义模型的估算单价(仅 CUSTOM;留空则只统计 token 不估算费用)
+        if (config.provider == AiProvider.CUSTOM) {
+            HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+            SettingsRow(
+                title = inputPriceTitle,
+                subtitle = config.customInputPrice.ifBlank { priceNotSetLabel },
+                onClick = { editingField = "inputPrice" }
+            )
+            HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+            SettingsRow(
+                title = outputPriceTitle,
+                subtitle = config.customOutputPrice.ifBlank { priceNotSetLabel },
+                onClick = { editingField = "outputPrice" }
+            )
         }
-    )
-
-    // 自定义模型的估算单价(仅 CUSTOM;留空则只统计 token 不估算费用)
-    if (config.provider == AiProvider.CUSTOM) {
-        SettingsRow(
-            title = inputPriceTitle,
-            subtitle = config.customInputPrice.ifBlank { priceNotSetLabel },
-            onClick = { editingField = "inputPrice" }
-        )
-        SettingsRow(
-            title = outputPriceTitle,
-            subtitle = config.customOutputPrice.ifBlank { priceNotSetLabel },
-            onClick = { editingField = "outputPrice" }
-        )
     }
 
     // 服务商单选对话框:选预设回填 baseUrl 与默认模型(key 保留);选自定义保留现有值供编辑
@@ -393,45 +400,61 @@ private fun AiUsageSection(
     val costUnpricedLabel = stringResource(R.string.aiservice_cost_unpriced)
 
     if (entries.isEmpty()) {
-        Text(
-            text = stringResource(R.string.aiservice_usage_empty),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
-        )
+        AppCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.aiservice_usage_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
+            )
+        }
         return
     }
 
     val monthEntries = entries.filter { it.month == AiUsageStore.monthNow() }
-    UsageSummaryRow(title = stringResource(R.string.aiservice_this_month), entries = monthEntries, config = config)
-    UsageSummaryRow(title = stringResource(R.string.aiservice_total), entries = entries, config = config)
+    val sortedByModel = entries.groupBy { it.model }.entries
+        .sortedByDescending { (_, list) -> list.sumOf { it.promptTokens + it.completionTokens } }
+    AppCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
+        UsageSummaryRow(title = stringResource(R.string.aiservice_this_month), entries = monthEntries, config = config)
+        HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+        UsageSummaryRow(title = stringResource(R.string.aiservice_total), entries = entries, config = config)
 
-    // 按模型明细(跨月合计)
-    entries.groupBy { it.model }.forEach { (model, list) ->
-        val prompt = list.sumOf { it.promptTokens }
-        val completion = list.sumOf { it.completionTokens }
-        val calls = list.sumOf { it.calls }
-        val pricing = pricingOf(model, config)
-        val costText = pricing?.let { (inP, outP) ->
-            context.getString(
-                R.string.aiservice_cost_estimated,
-                formatCost(context, prompt / 1e6 * inP + completion / 1e6 * outP)
+        // 按模型明细(跨月合计,按总 token 降序)
+        sortedByModel.forEach { (model, list) ->
+            HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+            val prompt = list.sumOf { it.promptTokens }
+            val completion = list.sumOf { it.completionTokens }
+            val calls = list.sumOf { it.calls }
+            val pricing = pricingOf(model, config)
+            val costText = pricing?.let { (inP, outP) ->
+                context.getString(
+                    R.string.aiservice_cost_estimated,
+                    formatCost(context, prompt / 1e6 * inP + completion / 1e6 * outP)
+                )
+            } ?: costUnpricedLabel
+            SettingsRow(
+                title = model,
+                subtitle = context.getString(
+                    R.string.aiservice_usage_stats,
+                    formatTokens(prompt), formatTokens(completion), calls, costText
+                ),
+                showChevron = false
             )
-        } ?: costUnpricedLabel
-        SettingsRow(
-            title = model,
-            subtitle = context.getString(
-                R.string.aiservice_usage_stats,
-                formatTokens(prompt), formatTokens(completion), calls, costText
-            ),
-            showChevron = false
-        )
+        }
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 18.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -637,10 +660,14 @@ private fun EditDialog(
     onConfirm: (String) -> Unit
 ) {
     var text by rememberSaveable { mutableStateOf(initial) }
+    var dirty by rememberSaveable { mutableStateOf(false) }
     var visible by rememberSaveable { mutableStateOf(!isSecret) }
     // 每次重新打开时把内容重置为当前已保存值(rememberSaveable 会跨重组保留,
     // 故用 LaunchedEffect(title, initial) 在初值变化时同步)
-    LaunchedEffect(initial) { text = initial }
+    LaunchedEffect(initial) {
+        text = initial
+        dirty = false
+    }
 
     // 文案提前取出:trailingIcon 等 lambda 内不能调 stringResource
     val hideLabel = stringResource(R.string.aiservice_hide)
@@ -653,10 +680,12 @@ private fun EditDialog(
     val trimmed = text.trim()
     val blankNoop = trimmed.isEmpty() && initial.isBlank()
     val willClear = trimmed.isEmpty() && initial.isNotBlank()
-    val priceInvalid = isPrice && trimmed.isNotEmpty() && trimmed.toDoubleOrNull() == null
+    val parsedPrice = trimmed.toDoubleOrNull()
+    val priceInvalid = isPrice && trimmed.isNotEmpty() && (parsedPrice == null || parsedPrice < 0.0 || !parsedPrice.isFinite())
+    val showEmptyError = dirty && blankNoop
     val supporting: (@Composable () -> Unit)? = when {
         priceInvalid -> { -> Text(errorPrice, style = MaterialTheme.typography.bodySmall) }
-        blankNoop -> { -> Text(errorEmpty, style = MaterialTheme.typography.bodySmall) }
+        showEmptyError -> { -> Text(errorEmpty, style = MaterialTheme.typography.bodySmall) }
         else -> null
     }
 
@@ -666,10 +695,13 @@ private fun EditDialog(
         text = {
             OutlinedTextField(
                 value = text,
-                onValueChange = { text = it },
+                onValueChange = {
+                    text = it
+                    dirty = true
+                },
                 singleLine = true,
                 placeholder = placeholder?.let { { Text(it) } },
-                isError = priceInvalid || blankNoop,
+                isError = priceInvalid || showEmptyError,
                 supportingText = supporting,
                 visualTransformation = if (isSecret && !visible) PasswordVisualTransformation()
                 else androidx.compose.ui.text.input.VisualTransformation.None,

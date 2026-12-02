@@ -24,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -143,7 +142,7 @@ fun NoticePillHost(
             shape = CircleShape,
             color = cs.surfaceContainer.copy(alpha = AppAlpha.bottomBarSurface),
             shadowElevation = 3.dp,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = AppAlpha.glassEdge))
+            border = BorderStroke(1.dp, cs.outlineVariant)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -163,7 +162,7 @@ fun NoticePillHost(
                     val action = notice.onAction
                     Text(
                         text = notice.actionLabel,
-                        style = AppText.caption,
+                        style = AppText.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = cs.primary,
                         maxLines = 1,
@@ -173,7 +172,7 @@ fun NoticePillHost(
                                 action()
                                 state.dismiss()
                             }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }

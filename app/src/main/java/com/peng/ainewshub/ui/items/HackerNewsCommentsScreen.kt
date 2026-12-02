@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -367,17 +368,18 @@ private fun CommentRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
             // 正文区不挂 clickable —— 仅靠下方「查看回复」按钮触发展开,
             // 避免点正文链接时误触展开/折叠。
             .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 4.dp)
     ) {
-        // 层级竖线:每层一道细竖线 + 间隙,直观表达父子关系
+        // 层级竖线:每层一道通高细竖线 + 间隙,长评论下也能清晰辨识归属层级
         repeat(flat.depth) {
             Box(
                 modifier = Modifier
                     .padding(end = 10.dp)
                     .width(1.5.dp)
-                    .height(20.dp)
+                    .fillMaxHeight()
                     .background(cs.outlineVariant)
             )
         }

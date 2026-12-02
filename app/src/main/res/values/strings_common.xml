@@ -35,7 +35,14 @@
     <string name="common_go_settings">去设置</string>
     <string name="common_back_to_top">返回顶部</string>
     <string name="common_all_loaded">已加载全部</string>
-    <string name="common_translate_config_missing">请先在 设置 → 翻译 中配置翻译服务</string>
+    <string name="common_translate_config_missing">请先在 更多 → AI 服务 中配置翻译服务</string>
+    <!-- 列表统计/角标短标签(双语同步,替代硬编码单字) -->
+    <string name="badge_featured">精</string>
+    <string name="badge_hot">热</string>
+    <string name="stat_label_upvotes">赞</string>
+    <string name="stat_label_date">日</string>
+    <string name="stat_label_authors">人</string>
+    <string name="stat_label_comments">评</string>
     <!-- 离线兜底:归档取数网络失败但盘上有旧数据时提示一次 -->
     <string name="offline_banner">网络不可用，正在展示缓存数据</string>
     <!-- 下拉刷新后批次未变化:说清「这期的都看过了」,并给出下一批预期;

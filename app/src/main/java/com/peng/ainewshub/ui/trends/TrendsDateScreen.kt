@@ -77,7 +77,7 @@ fun TrendsDateScreen(
                 .padding(padding)
         ) {
             when (val s = state) {
-                is UiState.Loading -> NewsCardSkeletonList(count = 6)
+                is UiState.Loading -> com.peng.ainewshub.ui.components.RankRowSkeletonList(count = 5)
                 is UiState.Error -> ErrorState(
                     message = s.message,
                     title = stringResource(R.string.trends_archive_load_failed),

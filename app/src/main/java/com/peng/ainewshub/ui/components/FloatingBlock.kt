@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -52,6 +53,7 @@ fun FloatingBlockCell(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
+            .widthIn(min = 48.dp)
             .height(50.dp)
             .clip(MaterialTheme.shapes.extraSmall)
             .clickable(onClick = onClick)

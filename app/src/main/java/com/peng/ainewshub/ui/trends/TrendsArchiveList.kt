@@ -62,7 +62,7 @@ internal fun TrendsArchiveContent(
             } else {
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(vertical = 4.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(
@@ -74,11 +74,7 @@ internal fun TrendsArchiveContent(
                             onClick = { onSelectDate(date) }
                         )
                         if (i != s.data.lastIndex) {
-                            HorizontalDivider(
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier.padding(start = 18.dp, end = 18.dp)
-                            )
+                            com.peng.ainewshub.ui.components.HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
                         }
                     }
                 }
@@ -105,14 +101,14 @@ private fun TrendsArchiveRow(date: String, onClick: () -> Unit) {
     ) {
         Text(
             text = archiveDateLabel(context, date),
-            style = MaterialTheme.typography.labelMedium,
-            color = cs.onSurfaceVariant,
+            style = com.peng.ainewshub.ui.theme.AppText.body,
+            color = cs.onSurface,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f)
         )
         Text(
             text = "›",
-            style = MaterialTheme.typography.titleMedium,
+            style = com.peng.ainewshub.ui.theme.AppText.titleItem,
             color = cs.onSurfaceVariant
         )
     }

@@ -17,11 +17,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +63,8 @@ import com.peng.ainewshub.ui.theme.AppText
 fun MoreScreen(
     onBack: () -> Unit,
     onOpenSources: () -> Unit,
+    onOpenHotwords: () -> Unit,
+    onOpenWeekly: () -> Unit,
     onOpenBrowseHistory: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenHistoryHub: () -> Unit,
@@ -94,7 +98,7 @@ fun MoreScreen(
                 .padding(padding),
             contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)
         ) {
-            // 信息源入口卡
+            // 探索入口卡:信息源 / 热词趋势 / AI 周刊
             item(key = "sources_card") {
                 AppCard(
                     modifier = Modifier
@@ -111,6 +115,22 @@ fun MoreScreen(
                         leading = { MenuIconBadge(Icons.Outlined.Explore, cs.primary) },
                         horizontalPadding = 14.dp,
                         onClick = onOpenSources
+                    )
+                    HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
+                    MenuRow(
+                        title = stringResource(R.string.tab_hotwords),
+                        subtitle = stringResource(R.string.more_hotwords_subtitle),
+                        leading = { MenuIconBadge(Icons.AutoMirrored.Outlined.TrendingUp, cs.primary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenHotwords
+                    )
+                    HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
+                    MenuRow(
+                        title = stringResource(R.string.weekly_page_title),
+                        subtitle = stringResource(R.string.more_weekly_subtitle),
+                        leading = { MenuIconBadge(Icons.Outlined.Newspaper, cs.primary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenWeekly
                     )
                 }
             }

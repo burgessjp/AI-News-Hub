@@ -192,10 +192,16 @@ fun ItemsScreen(
                                     onAction = if (filter.isSearching) null else ({ vm.refresh() })
                                 )
                             }
-                            // 过滤后为空:全部已读(数据本身非空,不给刷新动作)
+                            // 过滤后为空:若仍有更多页则自动拉下一页避免死锁;否则给「查看全部」退出筛选
+                            shown.isEmpty() && hasMore -> {
+                                LaunchedEffect(data.size, unreadOnly) { vm.loadMore() }
+                                com.peng.ainewshub.ui.LoadingState()
+                            }
                             shown.isEmpty() -> EmptyState(
                                 title = stringResource(R.string.items_no_unread),
                                 subtitle = stringResource(R.string.items_no_unread_subtitle),
+                                actionLabel = stringResource(R.string.today_focus_show_all),
+                                onAction = { unreadOnly = false }
                             )
                             else -> {
                                 // 按天分组(本地时区),保持原列表顺序。
@@ -219,8 +225,8 @@ fun ItemsScreen(
                                 ) {
                                     LazyColumn(
                                         state = listState,
-                                        // 二级页:底部只留常规间距;顶部留 4dp 与顶栏发丝线拉开
-                                        contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
+                                        // 底部留足 80dp 避开右下角回顶浮块
+                                        contentPadding = PaddingValues(top = 4.dp, bottom = 80.dp),
                                         modifier = Modifier.fillMaxSize()
                                     ) {
                                         // 顶部装饰区(如「今日热点」卡片 + 区块标题)。仅非搜索时

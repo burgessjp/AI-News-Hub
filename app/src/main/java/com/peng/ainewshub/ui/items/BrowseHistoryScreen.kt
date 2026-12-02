@@ -219,7 +219,7 @@ private fun LoadMoreFooter(hasMore: Boolean) {
             Text(
                 text = stringResource(R.string.items_no_more),
                 style = AppText.caption,
-                color = MaterialTheme.colorScheme.outlineVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -415,7 +415,7 @@ private fun HistoryRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (showHost && entity.host.isNotBlank()) {
-                        MetaText(entity.host)
+                        MetaText(entity.host, modifier = Modifier.weight(1f, fill = false))
                         MetaDot()
                     }
                     if (!entity.source.isNullOrBlank()) {
@@ -439,13 +439,14 @@ private fun HistoryRow(
 }
 
 @Composable
-private fun MetaText(text: String) {
+private fun MetaText(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = AppText.caption,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
-        overflow = TextOverflow.Ellipsis
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
     )
 }
 

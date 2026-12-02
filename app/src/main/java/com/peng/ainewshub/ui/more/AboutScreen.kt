@@ -54,6 +54,7 @@ import com.peng.ainewshub.data.net.UpdateDownloader
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.SettingsRow
 import com.peng.ainewshub.ui.theme.AppText
@@ -169,61 +170,73 @@ fun AboutScreen(
             // 资源 —— 长清单入口下沉二级页,数量跟随数据自动同步
             item { SectionHeader(stringResource(R.string.about_section_resources)) }
             item {
-                SettingsRow(
-                    title = stringResource(R.string.about_section_data_sources),
-                    subtitle = pluralStringResource(
-                        R.plurals.more_sources_subtitle,
-                        DEFAULT_SOURCE_ORDER.size,
-                        DEFAULT_SOURCE_ORDER.size
-                    ),
-                    onClick = onOpenSources
-                )
-            }
-            item {
-                SettingsRow(
-                    title = stringResource(R.string.about_section_oss),
-                    subtitle = pluralStringResource(
-                        R.plurals.about_oss_entry_subtitle,
-                        ossDeps.size,
-                        ossDeps.size
-                    ),
-                    onClick = onOpenOss
-                )
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    SettingsRow(
+                        title = stringResource(R.string.about_section_data_sources),
+                        subtitle = pluralStringResource(
+                            R.plurals.more_sources_subtitle,
+                            DEFAULT_SOURCE_ORDER.size,
+                            DEFAULT_SOURCE_ORDER.size
+                        ),
+                        onClick = onOpenSources
+                    )
+                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                    SettingsRow(
+                        title = stringResource(R.string.about_section_oss),
+                        subtitle = pluralStringResource(
+                            R.plurals.about_oss_entry_subtitle,
+                            ossDeps.size,
+                            ossDeps.size
+                        ),
+                        onClick = onOpenOss
+                    )
+                }
             }
 
             // 项目 —— 检查更新(行尾状态字)/ 更新日志 / 项目源码
-            item { SectionHeader(stringResource(R.string.about_section_project)) }
             item {
-                SettingsRow(
-                    title = stringResource(R.string.about_update_check),
-                    // 检查中/已是最新在行尾给状态字;空闲时显示默认 chevron
-                    trailing = if (updateChecking || updateUpToDate) {
-                        {
-                            Text(
-                                text = stringResource(
-                                    if (updateChecking) R.string.about_update_checking
-                                    else R.string.about_update_up_to_date
-                                ),
-                                style = AppText.caption,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                        }
-                    } else null,
-                    onClick = { checkUpdate() }
-                )
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(stringResource(R.string.about_section_project))
             }
             item {
-                SettingsRow(
-                    title = stringResource(R.string.changelog_title),
-                    onClick = onOpenChangelog
-                )
-            }
-            item {
-                SettingsRow(
-                    title = projectSourceTitle,
-                    subtitle = "GitHub · burgessjp/AI-News-Hub",
-                    onClick = { onOpenUrl("https://github.com/burgessjp/AI-News-Hub", projectSourceTitle) }
-                )
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    SettingsRow(
+                        title = stringResource(R.string.about_update_check),
+                        // 检查中/已是最新在行尾给状态字;空闲时显示默认 chevron
+                        trailing = if (updateChecking || updateUpToDate) {
+                            {
+                                Text(
+                                    text = stringResource(
+                                        if (updateChecking) R.string.about_update_checking
+                                        else R.string.about_update_up_to_date
+                                    ),
+                                    style = AppText.caption,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else null,
+                        onClick = { checkUpdate() }
+                    )
+                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                    SettingsRow(
+                        title = stringResource(R.string.changelog_title),
+                        onClick = onOpenChangelog
+                    )
+                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                    SettingsRow(
+                        title = projectSourceTitle,
+                        subtitle = "GitHub · burgessjp/AI-News-Hub",
+                        onClick = { onOpenUrl("https://github.com/burgessjp/AI-News-Hub", projectSourceTitle) }
+                    )
+                }
             }
         }
     }
@@ -364,7 +377,7 @@ private fun BrandHeader(versionName: String) {
     AppCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Column(
             modifier = Modifier
@@ -417,7 +430,7 @@ private fun BrandHeader(versionName: String) {
             Text(
                 text = stringResource(R.string.about_license),
                 style = AppText.caption,
-                color = cs.outline,
+                color = cs.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
         }

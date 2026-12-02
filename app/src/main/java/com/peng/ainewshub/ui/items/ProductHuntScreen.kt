@@ -6,6 +6,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -121,7 +123,7 @@ fun ProductHuntScreen(
                 // 已读 = 打开过的产品页链接(url 空则回退 website)命中浏览历史
                 isRead = product.targetUrl in readUrls
             )
-            RowDividerIfNeeded(index, products.size)
+            RowDividerIfNeeded(index, products.size, startIndent = 106.dp)
         }
     }
 }
@@ -223,9 +225,10 @@ private fun ProductRow(
             //   弱色不抢 upvotes 焦点;纯展示不可点(点击区留给整行跳产品页)。
             if (item.topics.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     item.topics.take(3).forEach { topic ->
                         TopicChip(topic)
@@ -241,13 +244,13 @@ private fun ProductRow(
             ) {
                 // upvotes 是热度主指标,用 primary 强调
                 StatBadge(
-                    label = "赞",
+                    label = stringResource(R.string.stat_label_upvotes),
                     value = formatCount(item.votesCount),
                     tint = cs.primary,
                     fontWeight = FontWeight.SemiBold
                 )
                 StatBadge(
-                    label = "评",
+                    label = stringResource(R.string.stat_label_comments),
                     value = formatCount(item.commentsCount)
                 )
             }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -168,7 +169,7 @@ fun FavoritesScreen(
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding).imePadding()) {
             if (favorites.isEmpty()) {
                 EmptyState(
                     title = stringResource(R.string.favorites_empty_title),
@@ -242,13 +243,14 @@ private fun FavoritesFilterBar(
             ),
             cursorBrush = SolidColor(cs.primary),
             decorationBox = { inner ->
-                if (query.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.favorites_filter_hint),
-                        style = AppText.bodySmall,
-                        color = cs.onSurfaceVariant
-                    )
-                } else {
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.favorites_filter_hint),
+                            style = AppText.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
                     inner()
                 }
             },
@@ -288,7 +290,7 @@ private fun LoadMoreFooter(hasMore: Boolean) {
             Text(
                 text = stringResource(R.string.items_no_more),
                 style = AppText.caption,
-                color = MaterialTheme.colorScheme.outlineVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -445,7 +447,7 @@ private fun FavoriteRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (entity.host.isNotBlank()) {
-                        MetaText(entity.host)
+                        MetaText(entity.host, modifier = Modifier.weight(1f, fill = false))
                         MetaDot()
                     }
                     if (!entity.source.isNullOrBlank()) {
@@ -460,13 +462,14 @@ private fun FavoriteRow(
 }
 
 @Composable
-private fun MetaText(text: String) {
+private fun MetaText(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = AppText.caption,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
-        overflow = TextOverflow.Ellipsis
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
     )
 }
 

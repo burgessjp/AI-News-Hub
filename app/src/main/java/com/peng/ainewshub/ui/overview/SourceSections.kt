@@ -397,7 +397,8 @@ internal fun SourcePreviewCard(
     onOpen: () -> Unit,
     onRetry: () -> Unit,
     onOpenUrl: (url: String, title: String, source: String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showFullListAction: Boolean = true
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -639,7 +640,7 @@ internal fun SourcePreviewCard(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(onClick = onOpen)
+                                .let { base -> if (showFullListAction) base.clickable(onClick = onOpen) else base }
                                 .padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -649,12 +650,14 @@ internal fun SourcePreviewCard(
                                 fontWeight = FontWeight.SemiBold,
                                 color = cs.onSurface
                             )
-                            Text(
-                                text = stringResource(R.string.summary_view_full_list) + " ›",
-                                style = AppText.caption,
-                                fontWeight = FontWeight.SemiBold,
-                                color = cs.primary
-                            )
+                            if (showFullListAction) {
+                                Text(
+                                    text = stringResource(R.string.summary_view_full_list) + " ›",
+                                    style = AppText.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.primary
+                                )
+                            }
                         }
                     }
                 }

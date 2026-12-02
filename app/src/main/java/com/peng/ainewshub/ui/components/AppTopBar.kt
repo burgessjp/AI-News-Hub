@@ -91,9 +91,16 @@ fun AppTopBar(
                             titleContent()
                         }
                     } else {
+                        // 二级页传 secondaryTitleFontSize 时切到 titleSection(20/26sp),
+                        // 避免沿用 titleLarge 的 30sp 行高导致带 subtitle/大字号时在 64dp 顶栏内挤压
+                        val baseStyle = if (titleFontSize == AppTopBarDefaults.secondaryTitleFontSize) {
+                            AppText.titleSection
+                        } else {
+                            AppText.titleHero
+                        }
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = baseStyle,
                             fontSize = titleFontSize,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,

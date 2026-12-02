@@ -5,8 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,8 +35,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.model.NewsItem
+import com.peng.ainewshub.ui.components.AppClickableCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.shareText
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 
@@ -57,7 +62,8 @@ fun NewsDetailScreen(
     onBack: () -> Unit,
     onOpenUrl: (String, String) -> Unit = { _, _ -> }
 ) {
-    // onClick 是非 Composable 回调,文案提前取出
+    val context = LocalContext.current
+    val shareUrl = item.permalink.ifBlank { item.url }
     val readerPageLabel = stringResource(R.string.detail_reader_page)
     val originalLabel = stringResource(R.string.detail_original)
     Scaffold(
@@ -68,6 +74,13 @@ fun NewsDetailScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
+                    }
+                },
+                actions = {
+                    if (shareUrl.isNotBlank()) {
+                        IconButton(onClick = { shareText(context, item.title, "${item.title}\n$shareUrl") }) {
+                            Icon(Icons.Outlined.Share, contentDescription = stringResource(R.string.common_share))
+                        }
                     }
                 }
             )
@@ -187,7 +200,6 @@ private fun MetaItem(
 ) {
     val cs = MaterialTheme.colorScheme
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.width(4.dp))
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
@@ -235,13 +247,12 @@ private fun ScorePill(score: Int) {
 @Composable
 private fun EnTitleBlock(text: String) {
     val cs = MaterialTheme.colorScheme
-    Row(modifier = Modifier.fillMaxWidth()) {
+    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         Box(
             modifier = Modifier
                 .width(2.dp)
-                .height(20.dp)
+                .fillMaxHeight()
                 .background(cs.primary)
-                .align(Alignment.Top)
         )
         Spacer(Modifier.width(10.dp))
         Column {
@@ -261,10 +272,7 @@ private fun EnTitleBlock(text: String) {
 }
 
 /**
- * 链接块 —— surfaceContainerLow 底 + shapes.small 圆角的整块可点区域。
- *
- * 结构: primary 色图标 · 来源(灰) / 标题(SemiBold) …… 打开箭头;内 padding 12dp。
- * 多块之间用 10dp 间隔,不再用 hairline 分隔线。
+ * 链接块 —— 复用 AppClickableCard(1dp outlineVariant 描边 + shapes.medium 圆角)。
  */
 @Composable
 private fun LinkCard(
@@ -273,17 +281,14 @@ private fun LinkCard(
     onClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    Surface(
+    AppClickableCard(
         onClick = onClick,
-        color = cs.surfaceContainerLow,
-        shape = MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = sourceName,

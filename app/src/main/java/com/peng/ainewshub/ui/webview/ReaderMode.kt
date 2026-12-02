@@ -121,14 +121,14 @@ fun buildReaderHtml(article: ReaderArticle): String {
 <meta name="color-scheme" content="light dark">
 <title>${htmlEscape(article.title)}</title>
 <style>
-:root { color-scheme: light dark; --fg:#1b1b1f; --bg:#ffffff; --muted:#5f5f66;
-        --line:rgba(0,0,0,.14); --accent:#003EC7; --code-bg:rgba(0,0,0,.06); }
+:root { color-scheme: light dark; --fg:#1B1A17; --bg:#FBFAF7; --muted:#57534A;
+        --line:#E4E0D6; --accent:#B93B1D; --code-bg:#ECE8DE; }
 @media (prefers-color-scheme: dark) {
-  :root { --fg:#e4e1e6; --bg:#141218; --muted:#a5a1ab;
-          --line:rgba(255,255,255,.18); --accent:#8fafff; --code-bg:rgba(255,255,255,.10); }
+  :root { --fg:#E8E4DA; --bg:#1B1917; --muted:#A8A294;
+          --line:#2E2B26; --accent:#E07A56; --code-bg:#2A2721; }
 }
-body { margin:0; padding:20px 22px 56px; background:var(--bg); color:var(--fg);
-       font:16px/1.8 -apple-system,"PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;
+body { margin:0; padding:20px 22px 96px; background:var(--bg); color:var(--fg);
+       font:16px/1.85 "Noto Serif CJK SC","Songti SC",Georgia,serif;
        word-break:break-word; }
 #ainewshub-reader { max-width:680px; margin:0 auto; }
 #ainewshub-reader h1 { font-size:1.45em; line-height:1.4; }
@@ -138,7 +138,11 @@ body { margin:0; padding:20px 22px 56px; background:var(--bg); color:var(--fg);
 #ainewshub-reader a { color:var(--accent); text-decoration:none; }
 #ainewshub-reader pre { overflow-x:auto; padding:12px 14px; background:var(--code-bg);
                     border-radius:10px; font-size:.88em; }
-#ainewshub-reader code { font-family:ui-monospace,Menlo,monospace; }
+#ainewshub-reader code { font-family:ui-monospace,Menlo,monospace; background:var(--code-bg);
+                    padding:1px 5px; border-radius:4px; font-size:.9em; }
+#ainewshub-reader pre code { background:transparent; padding:0; }
+#ainewshub-reader table { display:block; overflow-x:auto; border-collapse:collapse; max-width:100%; }
+#ainewshub-reader th,#ainewshub-reader td { border:1px solid var(--line); padding:6px 10px; }
 #ainewshub-reader blockquote { margin:1em 0; padding-left:1em;
                            border-left:3px solid var(--line); color:var(--muted); }
 </style>

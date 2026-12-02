@@ -478,10 +478,12 @@ private fun TodayContent(
                     val readCount = regularEntries.count { (_, e) ->
                         e.url.isNotBlank() && e.url in readUrls
                     }
+                    // 保留在今日重点内的连续编号(1..N),避免 Breaking 拆出导致首条从 3 起跳
+                    val regularWithRank = regularEntries.mapIndexed { pos, pair -> Triple(pos + 1, pair.first, pair.second) }
                     val displayedEntries = if (unreadOnly) {
-                        regularEntries.filterNot { (_, e) -> e.url.isNotBlank() && e.url in readUrls }
+                        regularWithRank.filterNot { (_, _, e) -> e.url.isNotBlank() && e.url in readUrls }
                     } else {
-                        regularEntries
+                        regularWithRank
                     }
                     item(key = "focus_head", contentType = "section-head") {
                         Spacer(Modifier.height(6.dp))
@@ -504,14 +506,14 @@ private fun TodayContent(
                                     )
                                     Text(
                                         text = stringResource(R.string.today_focus_unread_only),
-                                        style = AppText.caption,
+                                        style = AppText.bodySmall,
                                         fontWeight = if (unreadOnly) FontWeight.SemiBold else FontWeight.Medium,
                                         color = if (unreadOnly) cs.onPrimary else cs.onSurfaceVariant,
                                         modifier = Modifier
                                             .clip(CircleShape)
                                             .background(if (unreadOnly) cs.primary else cs.surfaceContainerHigh)
                                             .clickable { unreadOnly = !unreadOnly }
-                                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
                             }
@@ -538,13 +540,13 @@ private fun TodayContent(
                                     )
                                     Text(
                                         text = stringResource(R.string.today_focus_show_all),
-                                        style = AppText.caption,
+                                        style = AppText.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = cs.primary,
                                         modifier = Modifier
                                             .clip(MaterialTheme.shapes.small)
                                             .clickable { unreadOnly = false }
-                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
                             }
@@ -552,9 +554,9 @@ private fun TodayContent(
                     } else {
                         items(
                             items = displayedEntries,
-                            key = { (origIdx, _) -> topKeys[origIdx] },
+                            key = { (_, origIdx, _) -> topKeys[origIdx] },
                             contentType = { "focus-row" }
-                        ) { (origIdx, entry) ->
+                        ) { (displayRank, origIdx, entry) ->
                             AppCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -562,7 +564,7 @@ private fun TodayContent(
                                     .animateItem()
                             ) {
                                 TopEntryRow(
-                                    rank = origIdx + 1,
+                                    rank = displayRank,
                                     entry = entry,
                                     isRead = entry.url in readUrls,
                                     isFresh = topKeys[origIdx] in freshTopKeys,

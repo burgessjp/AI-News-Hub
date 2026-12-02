@@ -24,10 +24,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.EmptyState
+import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.HairlineDivider
-import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.theme.AppText
 
 /**
@@ -85,18 +85,14 @@ fun ChangelogScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxWidth().padding(padding),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
         ) {
-            versions.forEachIndexed { index, version ->
+            versions.forEach { version ->
                 item(key = version.version) {
                     VersionBlock(
                         version = version,
                         isCurrent = version.version == versionName
                     )
-                    // 版本块之间 hairline 分节；末块不留
-                    if (index != versions.lastIndex) {
-                        HairlineDivider(startIndent = 18.dp)
-                    }
                 }
             }
         }
@@ -104,15 +100,28 @@ fun ChangelogScreen(
 }
 
 /**
- * 单个版本块：章节条（版本号 + 右侧日期/「当前」徽章）→ 分类小节（共享渲染
- * [ChangelogSections]，见 ChangelogBlocks.kt）。
+ * 单个版本卡片:顶部版本号 + 日期/「当前」徽章 + 分隔线 + 分类条目。
  */
 @Composable
 private fun VersionBlock(version: ChangelogVersion, isCurrent: Boolean) {
-    SectionHeader(
-        title = "v${version.version}",
-        accent = MaterialTheme.colorScheme.primary,
-        trailing = {
+    val cs = MaterialTheme.colorScheme
+    AppCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = "v${version.version}",
+                style = AppText.titleItem,
+                color = cs.onSurface,
+                modifier = Modifier.weight(1f)
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -122,13 +131,17 @@ private fun VersionBlock(version: ChangelogVersion, isCurrent: Boolean) {
                     Text(
                         text = version.date,
                         style = AppText.caption,
-                        color = MaterialTheme.colorScheme.outline
+                        color = cs.onSurfaceVariant
                     )
                 }
             }
         }
-    )
-    ChangelogSections(version.sections, Modifier.padding(horizontal = 18.dp))
+        HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+        ChangelogSections(
+            version.sections,
+            Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 14.dp)
+        )
+    }
 }
 
 /** 「当前」徽章 —— primaryContainer 实底胶囊，标记当前安装版本。 */

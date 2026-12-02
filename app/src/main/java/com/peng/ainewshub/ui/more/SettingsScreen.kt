@@ -175,6 +175,8 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
+                        GroupLabel(stringResource(R.string.settings_theme))
+                        Spacer(Modifier.height(6.dp))
                         SegmentedOptionRow(
                             options = themeOptions,
                             selectedIndex = themeMode.ordinal,
@@ -254,6 +256,7 @@ private fun GroupLabel(text: String) {
 @Composable
 private fun CacheSection(cacheSizeBytes: Long, onClearCache: (Boolean, Boolean) -> Unit) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
+    val clearedDoneMsg = stringResource(R.string.settings_clear_done)
     SettingsRow(
         title = stringResource(R.string.settings_clear_data_title),
         subtitle = stringResource(R.string.settings_clear_data_subtitle, CacheManager.formatSize(cacheSizeBytes)),
@@ -271,6 +274,7 @@ private fun CacheSection(cacheSizeBytes: Long, onClearCache: (Boolean, Boolean) 
             text = {
                 Column {
                     Text(stringResource(R.string.settings_clear_data_message))
+                    Spacer(Modifier.height(12.dp))
                     ClearOptionRow(
                         checked = includeTranslations,
                         onCheckedChange = { includeTranslations = it },
@@ -288,6 +292,7 @@ private fun CacheSection(cacheSizeBytes: Long, onClearCache: (Boolean, Boolean) 
             confirmButton = {
                 TextButton(onClick = {
                     onClearCache(includeTranslations, includeHistory)
+                    com.peng.ainewshub.ui.UiToasts.show(clearedDoneMsg)
                     confirmClear = false
                 }) { Text(stringResource(R.string.settings_clear_action), color = MaterialTheme.colorScheme.error) }
             },
@@ -311,10 +316,11 @@ private fun ClearOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange)
-            .padding(vertical = 4.dp)
+            .padding(vertical = 8.dp)
     ) {
         // 勾选状态由整行 toggleable 声明,Checkbox 不再自处理点击(避免双重语义)
         Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(12.dp))
         Column {
             Text(title, style = MaterialTheme.typography.bodyMedium)
             if (caption != null) {
@@ -398,11 +404,13 @@ private fun DiagnosticsSheet(onDismiss: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 Button(
+                    enabled = report != null,
                     onClick = { copyToClipboard(context, report.orEmpty()) },
                     modifier = Modifier.weight(1f)
                 ) { Text(stringResource(R.string.common_copy)) }
                 Spacer(Modifier.width(12.dp))
                 OutlinedButton(
+                    enabled = report != null,
                     onClick = {
                         shareText(
                             context,

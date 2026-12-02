@@ -31,8 +31,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -158,29 +161,22 @@ private fun TrendingRow(
         RankBadge(rank = repo.rank)
 
         Column(modifier = Modifier.weight(1f)) {
-            // ① 标题:owner(弱色)/ name(加粗),对齐 GitHub 原生风(owner/name 强弱结构保持)
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = repo.owner,
-                    style = AppText.titleCompact,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = " / ",
-                    style = AppText.titleCompact,
-                    color = cs.onSurfaceVariant
-                )
-                Text(
-                    text = repo.name,
-                    style = AppText.titleCompact,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            // ① 标题:owner(弱色) / name(SemiBold),单 Text 排版防止长 owner 挤没仓库名
+            val titleColor = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = cs.onSurfaceVariant, fontWeight = FontWeight.Normal)) {
+                        append(repo.owner)
+                        append(" / ")
+                    }
+                    withStyle(SpanStyle(color = titleColor, fontWeight = FontWeight.SemiBold)) {
+                        append(repo.name)
+                    }
+                },
+                style = AppText.titleCompact,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
 
             // ② 描述:最多两行,弱色(部分仓库无描述则跳过)。
             //    翻译开关开时行末带「译」按钮,译文显示在描述下方(复用 HackerNews 同款组件)。

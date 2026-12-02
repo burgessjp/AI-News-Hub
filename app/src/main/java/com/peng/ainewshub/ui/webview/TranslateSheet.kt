@@ -61,14 +61,13 @@ internal fun TranslateSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
     ) {
-        // 头部:图标 + 标题 + 进度/取消
+        // 头部:标题 + 进度/取消
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
         ) {
-            Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = stringResource(R.string.webview_translate_sheet_title),
                 style = AppText.titleItem,
@@ -87,77 +86,92 @@ internal fun TranslateSheet(
                 TextButton(onClick = onCancelTranslate) { Text(stringResource(R.string.common_cancel)) }
             }
         }
-        // 头部进度条:翻译中展示确定性进度;无轨道细线,与顶栏加载条同语言
+        // 头部进度条:翻译中首批等待走不定细线,已有进度走确定性进度
         val progressFraction = if (translating && progress != null && progress.second > 0) {
             progress.first.toFloat() / progress.second
         } else null
-        if (progressFraction != null) {
+        if (translating) {
             Spacer(modifier = Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { progressFraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .height(2.dp),
-                color = cs.primary,
-                trackColor = Color.Transparent,
-                strokeCap = StrokeCap.Round
-            )
+            if (progressFraction != null) {
+                LinearProgressIndicator(
+                    progress = { progressFraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .height(2.dp),
+                    color = cs.primary,
+                    trackColor = Color.Transparent,
+                    strokeCap = StrokeCap.Round,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {}
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .height(2.dp),
+                    color = cs.primary,
+                    trackColor = Color.Transparent,
+                    strokeCap = StrokeCap.Round
+                )
+            }
         }
         Spacer(modifier = Modifier.height(6.dp))
         // 空白块(空段落等)不参与展示
         val blocks = remember(originals) { originals.indices.filter { originals[it].isNotBlank() } }
-        // 翻译完成判定:非翻译中、有结果、且有至少一条译文
-        val finished = !translating && results != null && results.any { it != null }
-        LazyColumn(modifier = Modifier.fillMaxWidth()) {
-            items(blocks.size) { position ->
-                val index = blocks[position]
-                val original = originals[index]
-                val translated = results?.getOrNull(index)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                ) {
-                    // 原文(在上):主色,信息主体
-                    Text(
-                        text = original,
-                        style = AppText.body,
-                        color = cs.onSurface
-                    )
-                    // 译文(在下):左侧 primary 色细条做视觉锚点 + 弱化色文字,
-                    // 靠色条明确区分译文与原文(单靠 onSurfaceVariant 与 onSurface 差别太小)
-                    if (translated != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min)
-                        ) {
-                            Box(
+        // 翻译完成判定:非翻译中、有结果、且所有非空块均已有译文(避免中途取消误报完成)
+        val finished = !translating && results != null && blocks.isNotEmpty() &&
+            blocks.all { results.getOrNull(it) != null }
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                items(blocks.size) { position ->
+                    val index = blocks[position]
+                    val original = originals[index]
+                    val translated = results?.getOrNull(index)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                    ) {
+                        // 原文(在上):主色,信息主体
+                        Text(
+                            text = original,
+                            style = AppText.body,
+                            color = cs.onSurface
+                        )
+                        // 译文(在下):左侧 primary 色细条做视觉锚点 + 弱化色文字
+                        if (translated != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
                                 modifier = Modifier
-                                    .width(3.dp)
-                                    .fillMaxHeight()
-                                    .background(cs.primary, RoundedCornerShape(2.dp))
-                            )
-                            Text(
-                                text = translated,
-                                style = AppText.body,
-                                color = cs.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 8.dp)
-                            )
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .fillMaxHeight()
+                                        .background(cs.primary, androidx.compose.foundation.shape.CircleShape)
+                                )
+                                Text(
+                                    text = translated,
+                                    style = AppText.body,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 8.dp)
+                                )
+                            }
                         }
                     }
                 }
-            }
-            // 完成态收尾:居中 check + 「翻译完成」
-            if (finished) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
+                // 完成态收尾:居中 check + 「翻译完成」
+                if (finished) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -182,6 +196,7 @@ internal fun TranslateSheet(
                         .height(16.dp)
                 )
             }
+        }
         }
     }
 }

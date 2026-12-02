@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -117,9 +118,16 @@ fun WeeklyScreen(
     val pagerState = rememberPagerState(pageCount = { dates.size })
     var selectedWeek by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(dates) {
-        if (selectedWeek == null && dates.isNotEmpty()) selectedWeek = dates.first()
+        if (dates.isEmpty()) return@LaunchedEffect
+        val existingIdx = selectedWeek?.let { dates.indexOf(it) } ?: -1
+        if (existingIdx >= 0) {
+            // 配置重建后先将 pager 对齐到已保存的期次,避免 settledPage=0 覆盖 selectedWeek
+            if (pagerState.currentPage != existingIdx) pagerState.scrollToPage(existingIdx)
+        } else {
+            selectedWeek = dates.first()
+        }
     }
-    LaunchedEffect(pagerState) {
+    LaunchedEffect(pagerState, dates) {
         snapshotFlow { pagerState.settledPage }.collect { page ->
             dates.getOrNull(page)?.let { if (it != selectedWeek) selectedWeek = it }
         }
@@ -167,7 +175,7 @@ fun WeeklyScreen(
                         val cs = MaterialTheme.colorScheme
                         Text(
                             text = stringResource(R.string.weekly_history_action),
-                            style = AppText.caption,
+                            style = AppText.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = cs.primary,
                             modifier = Modifier
@@ -175,7 +183,7 @@ fun WeeklyScreen(
                                 .clip(CircleShape)
                                 .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
                                 .clickable { showHistory = true }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -268,6 +276,7 @@ fun WeeklyScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable {
                                 scope.launch { pagerState.scrollToPage(dates.indexOf(w)) }
                                 showHistory = false
@@ -277,16 +286,16 @@ fun WeeklyScreen(
                     ) {
                         Text(
                             text = archiveDateLabel(LocalContext.current, w),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = AppText.body,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (isSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
                         if (isSelected) {
                             Text(
                                 text = "✓",
-                                style = AppText.bodySmall,
+                                style = AppText.body,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }

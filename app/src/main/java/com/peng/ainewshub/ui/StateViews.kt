@@ -22,8 +22,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.theme.AppText
 
 /**
  * 通用空状态 —— 场景化参数版。
@@ -49,12 +49,13 @@ fun EmptyState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            StateIconBadge()
+            StateIconBadge(isError = false)
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = AppText.titleSection,
                 color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
             )
             if (subtitle != null) {
                 Text(
@@ -89,12 +90,13 @@ fun ErrorState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            StateIconBadge()
+            StateIconBadge(isError = true)
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = AppText.titleSection,
                 color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
             )
             Text(
                 text = message,
@@ -171,20 +173,20 @@ fun SectionNotice(
  * 状态图标徽章 —— primary 半透明圆形背景,72dp。
  */
 @Composable
-private fun StateIconBadge() {
+private fun StateIconBadge(isError: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
             .size(72.dp)
             .clip(CircleShape)
-            .background(cs.surfaceVariant),
+            .background(if (isError) cs.errorContainer else cs.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
-        // 「※」大字:报刊附注记号,空/错态的排版语言
+        // 「※」大字:报刊附注记号,空/错态的排版语言;走 AppText.titleHero 随字号缩放
         Text(
             text = "※",
-            fontSize = 26.sp,
-            color = cs.onSurfaceVariant
+            style = AppText.titleHero,
+            color = if (isError) cs.onErrorContainer else cs.onSurfaceVariant
         )
     }
 }

@@ -209,21 +209,22 @@ private fun PaperRow(
             ) {
                 // upvotes 是热度主指标,用 primary 强调,让用户一眼看到「为什么上趋势」
                 StatBadge(
-                    label = "赞",
+                    label = stringResource(R.string.stat_label_upvotes),
                     value = formatCount(item.upvotes),
                     tint = cs.primary,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (item.published.isNotBlank()) {
                     StatBadge(
-                        label = "日",
+                        label = stringResource(R.string.stat_label_date),
                         value = item.published
                     )
                 }
                 if (item.authors.isNotBlank()) {
                     StatBadge(
-                        label = "人",
-                        value = item.authors
+                        label = stringResource(R.string.stat_label_authors),
+                        value = item.authors,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
                 // GitHub 代码入口:论文关联仓库(部分论文带)。可点胶囊,点击经 onOpenUrl 走内置

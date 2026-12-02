@@ -141,7 +141,7 @@ fun NewsCardSkeletonList(
     modifier: Modifier = Modifier
 ) {
     ShimmerHost {
-        Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             repeat(count) {
                 NewsCardSkeleton()
                 Spacer(Modifier.height(12.dp))

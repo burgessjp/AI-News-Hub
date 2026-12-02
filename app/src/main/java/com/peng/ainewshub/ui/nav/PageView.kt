@@ -94,6 +94,7 @@ internal fun PageView(
     // 已读记录用:点进详情/评论页即视为「看过」(详见各记录点注释)
     val readScope = rememberCoroutineScope()
     val onOpenSettings = { nav.push(Page.Settings) }
+    val onOpenAiService = { nav.push(Page.AiService) }
     // 浏览历史来源标签:下方非 Composable 回调(onOpenUrl lambda)里捕获,提前取词
     val dailyLabel = stringResource(R.string.history_source_daily)
     val aboutLabel = stringResource(R.string.history_source_about)
@@ -133,7 +134,7 @@ internal fun PageView(
             browseHistoryRepo = env.browseHistoryRepo,
             source = page.source,
             onBack = onBack,
-            onOpenSettings = onOpenSettings,
+            onOpenSettings = onOpenAiService,
             onTitleResolved = onTitleResolved
         )
         Page.All -> AllTab(
@@ -224,20 +225,20 @@ internal fun PageView(
                 readScope.launch { env.browseHistoryRepo.record(story.discussionUrl, story.title, hackerNewsLabel) }
                 nav.push(Page.HackerNewsComments(story))
             },
-            onOpenSettings = onOpenSettings,
+            onOpenSettings = onOpenAiService,
             listState = listStates.forPage(page)
         )
         is Page.HackerNewsComments -> HackerNewsCommentsScreen(
             story = page.story,
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, hackerNewsLabel) },
-            onOpenSettings = onOpenSettings,
+            onOpenSettings = onOpenAiService,
             listState = listStates.forPage(page)
         )
         Page.GitHubTrending -> GitHubTrendingScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, githubTrendingLabel) },
-            onOpenSettings = onOpenSettings,
+            onOpenSettings = onOpenAiService,
             listState = listStates.forPage(page)
         )
         Page.StormzhangAiNews -> StormzhangAiNewsScreen(
@@ -248,25 +249,25 @@ internal fun PageView(
         Page.HuggingFacePapers -> HuggingFacePapersScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, huggingFaceLabel) },
-            onOpenSettings = onOpenSettings,
+            onOpenSettings = onOpenAiService,
             listState = listStates.forPage(page)
         )
         Page.ProductHunt -> ProductHuntScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, productHuntLabel) },
-            onOpenSettings = onOpenSettings,
+            onOpenSettings = onOpenAiService,
             listState = listStates.forPage(page)
         )
         Page.RundownAi -> RundownAiScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, rundownLabel) },
-            onOpenSettings = onOpenSettings,
+            onOpenSettings = onOpenAiService,
             listState = listStates.forPage(page)
         )
         Page.OpenAiAnthropicNews -> OpenAiAnthropicNewsScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, openAiAnthropicLabel) },
-            onOpenSettings = onOpenSettings,
+            onOpenSettings = onOpenAiService,
             listState = listStates.forPage(page)
         )
         // AIHot 精选(原根 tab,现二级页):复用 FeaturedTab,UI 含今日热点 +
@@ -284,6 +285,8 @@ internal fun PageView(
         Page.More -> MoreScreen(
             onBack = onBack,
             onOpenSources = { nav.push(Page.Sources) },
+            onOpenHotwords = { nav.push(Page.Hotwords) },
+            onOpenWeekly = { nav.push(Page.Weekly) },
             onOpenBrowseHistory = { nav.push(Page.BrowseHistory) },
             onOpenFavorites = { nav.push(Page.Favorites) },
             onOpenHistoryHub = { nav.push(Page.HistoryHub) },

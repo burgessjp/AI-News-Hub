@@ -22,7 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.peng.ainewshub.ui.theme.AppText
 
 /**
  * 更多/设置/关于等「次级列表页」的统一基础组件。
@@ -55,21 +57,22 @@ fun SettingsRow(
     subtitle: String? = null,
     trailing: @Composable (RowScope.() -> Unit)? = null,
     showChevron: Boolean = trailing == null,
-    onClick: () -> Unit = {}
+    horizontalPadding: Dp = 14.dp,
+    onClick: (() -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .let { base -> if (onClick !== NO_OP) base.clickable { onClick() } else base }
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base }
+                .padding(horizontal = horizontalPadding, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = AppText.titleCompact,
                     fontWeight = FontWeight.SemiBold,
                     color = cs.onSurface
                 )
@@ -77,7 +80,7 @@ fun SettingsRow(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AppText.bodySmall,
                         color = cs.onSurfaceVariant
                     )
                 }
@@ -85,22 +88,19 @@ fun SettingsRow(
             if (trailing != null) {
                 Spacer(Modifier.width(12.dp))
                 trailing()
-            } else if (showChevron) {
+            } else if (showChevron && onClick != null) {
                 Spacer(Modifier.width(8.dp))
                 // 「›」文字箭头:菜单可点击暗示(去图标;onSurfaceVariant ——
                 // outlineVariant 在纸白/墨底上都近乎不可见)
                 Text(
                     text = "›",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = AppText.titleItem,
                     color = cs.onSurfaceVariant
                 )
             }
         }
     }
 }
-
-/** 默认无操作,用于区分「行不可点击」(不挂 clickable,无 ripple)。 */
-private val NO_OP: () -> Unit = {}
 
 /**
  * 横向多段选择器 —— 官方 MD3 [SegmentedButton](单选)。
@@ -135,6 +135,7 @@ fun SegmentedOptionRow(
                 label = {
                     Text(
                         text = label,
+                        style = AppText.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

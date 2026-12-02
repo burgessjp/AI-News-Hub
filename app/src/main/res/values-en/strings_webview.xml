@@ -48,7 +48,7 @@
 
     <!-- ===== AI service setup dialog ===== -->
     <string name="webview_ai_config_title">AI service not set up</string>
-    <string name="webview_ai_config_message">Page translation uses the service configured in Settings → AI Service. Please set up the service and model first.</string>
+    <string name="webview_ai_config_message">Page translation uses the service configured in More → AI Service. Please set up the service and model first.</string>
 
     <!-- ===== Download/save file names ===== -->
     <string name="webview_download_image_name">Downloaded image</string>

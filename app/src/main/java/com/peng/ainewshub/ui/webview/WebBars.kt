@@ -122,6 +122,7 @@ internal fun WebBottomBar(
                     if (readerActive) R.string.webview_bar_exit_reader else R.string.webview_bar_reader
                 ),
                 enabled = !readerLoading,
+                highlight = readerActive,
                 onClick = onToggleReader,
                 modifier = Modifier.weight(1f)
             )
@@ -175,6 +176,8 @@ private fun WebBarItem(
             fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
             color = color,
             maxLines = 1,
+            softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
     }

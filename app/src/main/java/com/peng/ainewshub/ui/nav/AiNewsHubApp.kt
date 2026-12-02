@@ -98,6 +98,9 @@ internal fun AiNewsHubApp(
     openSettingsOnLaunch: Boolean = false,
     /** 「直达设置」消费回调(冷启动 extras 与 ainewshub://settings 深链共用;消费后复位,支持热启动重复触发)。 */
     onSettingsConsumed: () -> Unit = {},
+    /** 「直达 AI 服务」(系统选中翻译「去设置」入口)。 */
+    openAiServiceOnLaunch: Boolean = false,
+    onAiServiceConsumed: () -> Unit = {},
     /** 外部 WebView 深链(待消费,ainewshub://web):非 null 时经 openUrl 统一入口打开,随后回调清空。 */
     pendingOpenUrl: Triple<String, String, String?>? = null,
     onPendingUrlConsumed: () -> Unit = {},
@@ -230,11 +233,19 @@ internal fun AiNewsHubApp(
         }
     }
 
-    // 外部入口要求直达设置页(系统选中翻译的「去设置」/ ainewshub://settings 深链)
+    // 外部入口要求直达设置页(ainewshub://settings 深链)
     LaunchedEffect(openSettingsOnLaunch) {
         if (openSettingsOnLaunch) {
             nav.push(Page.Settings)
             onSettingsConsumed()
+        }
+    }
+
+    // 外部入口要求直达 AI 服务页(系统选中翻译的「去设置」入口)
+    LaunchedEffect(openAiServiceOnLaunch) {
+        if (openAiServiceOnLaunch) {
+            nav.push(Page.AiService)
+            onAiServiceConsumed()
         }
     }
 

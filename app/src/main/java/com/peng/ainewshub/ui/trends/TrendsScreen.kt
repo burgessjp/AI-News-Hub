@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -32,6 +33,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -232,9 +235,9 @@ internal fun KeywordRow(
                 .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 排名徽章 + 其下排名变化小字,固定 24dp 宽(与徽章同宽,行间文字列对齐)
+            // 排名徽章 + 其下排名变化小字,至少 32dp 宽防止「持平」/大字号贴边溢出
             Column(
-                modifier = Modifier.width(24.dp),
+                modifier = Modifier.widthIn(min = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 RankBadge(rank = rank)
@@ -295,11 +298,12 @@ private fun TrendArrow(trend: String) {
         "down" -> "↓" to cs.tertiary
         else -> "—" to cs.onSurfaceVariant
     }
-    // 文字方向符(↑↓—):数据语义符号,与排名数字同语言
+    // 文字方向符(↑↓—):数据语义符号,与排名数字同语言;绑定无障碍描述
     Text(
         text = mark,
         style = AppText.body,
-        color = tint
+        color = tint,
+        modifier = Modifier.semantics { contentDescription = cd }
     )
 }
 

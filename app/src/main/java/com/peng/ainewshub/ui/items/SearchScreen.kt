@@ -242,19 +242,18 @@ private fun SearchResultList(
     onItemClick: (NewsItem) -> Unit,
     listState: LazyListState
 ) {
+    val readUrls = com.peng.ainewshub.ui.components.rememberReadUrls()
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(vertical = 4.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(items = items, key = { it.id }) { item ->
-            NewsCard(item = item, onClick = { onItemClick(item) })
+            val isRead = (item.permalink.isNotBlank() && item.permalink in readUrls) ||
+                (item.url.isNotBlank() && item.url in readUrls)
+            NewsCard(item = item, isRead = isRead, onClick = { onItemClick(item) })
             if (item.id != items.last().id) {
-                androidx.compose.material3.HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    modifier = Modifier.padding(start = 72.dp, end = 18.dp)
-                )
+                com.peng.ainewshub.ui.components.HairlineDivider(startIndent = 72.dp)
             }
         }
     }
@@ -442,13 +441,14 @@ private fun SearchField(
             ),
             keyboardActions = KeyboardActions(onSearch = { onSearch() }),
             decorationBox = { inner ->
-                if (text.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.search_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onSurfaceVariant
-                    )
-                } else {
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (text.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.search_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
                     inner()
                 }
             },

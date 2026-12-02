@@ -2,6 +2,7 @@ package com.peng.ainewshub.ui.more
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -60,7 +63,6 @@ import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
-import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.archiveDateLabel
@@ -148,6 +150,7 @@ fun HistoryHubScreen(
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.history_hub_title),
+                subtitle = date?.let { archiveDateLabel(context, it) },
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -185,10 +188,11 @@ fun HistoryHubScreen(
                             },
                             onMore = { showAllDates = true }
                         )
-                        // 日期翻页器:左右滑动换刊;当前选中页渲染当日内容,
-                        // 相邻页骨架(settle 后加载,与点选刊期条同一条加载路径)
+                        // 日期翻页器:禁用外层横向手势(userScrollEnabled = false),避免与内层
+                        // 「分源速览」横向 LazyRow 抢手势冲突;统一由刊期条与更多日期弹层切刊
                         HorizontalPager(
                             state = pagerState,
+                            userScrollEnabled = false,
                             modifier = Modifier.fillMaxSize()
                         ) { page ->
                             val pageDate = dates.getOrNull(page)
@@ -233,6 +237,7 @@ fun HistoryHubScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable {
                                 scope.launch { pagerState.scrollToPage(dates.indexOf(d)) }
                                 showAllDates = false
@@ -242,16 +247,16 @@ fun HistoryHubScreen(
                     ) {
                         Text(
                             text = archiveDateLabel(context, d),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = AppText.body,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
                         if (selected) {
                             Text(
                                 text = "✓",
-                                style = AppText.bodySmall,
+                                style = AppText.body,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -279,8 +284,9 @@ private fun IssueStrip(
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
     ) {
         itemsIndexed(dates.take(STRIP_DATES), key = { _, d -> d }) { _, d ->
@@ -294,7 +300,7 @@ private fun IssueStrip(
                     .clip(CircleShape)
                     .background(if (isSelected) cs.primary else cs.surfaceContainerHigh)
                     .clickable { onSelect(d) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
         item(key = "more") {
@@ -307,8 +313,7 @@ private fun IssueStrip(
                     .clip(CircleShape)
                     .background(cs.surfaceContainerHigh)
                     .clickable(onClick = onMore)
-                    // 触控边距撑到 ~38dp 高(裸 chip 仅 ~18dp,太薄)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
     }
@@ -402,30 +407,29 @@ private fun IssueDayContent(
                         Spacer(Modifier.height(6.dp))
                         SectionHeader(title = stringResource(R.string.history_hub_focus_section), large = true)
                     }
-                    item(key = "focus_card", contentType = "focus-card") {
+                    itemsIndexed(
+                        items = regularEntries,
+                        key = { _, (origIdx, _) -> "hist-focus-${topKeys[origIdx]}" },
+                        contentType = { _, _ -> "focus-card" }
+                    ) { pos, (_, entry) ->
                         AppCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .padding(horizontal = 16.dp, vertical = 5.dp)
                         ) {
-                            regularEntries.forEachIndexed { pos, (origIdx, entry) ->
-                                TopEntryRow(
-                                    rank = origIdx + 1,
-                                    entry = entry,
-                                    isRead = entry.url in readUrls,
-                                    horizontalPadding = 14.dp,
-                                    onClick = {
-                                        onOpenUrl(
-                                            entry.url,
-                                            entry.title,
-                                            SummaryRepository.titleOf(context, entry.source)
-                                        )
-                                    }
-                                )
-                                if (pos < regularEntries.lastIndex) {
-                                    HairlineDivider(startIndent = 50.dp, endIndent = 14.dp)
+                            TopEntryRow(
+                                rank = pos + 1,
+                                entry = entry,
+                                isRead = entry.url in readUrls,
+                                horizontalPadding = 14.dp,
+                                onClick = {
+                                    onOpenUrl(
+                                        entry.url,
+                                        entry.title,
+                                        SummaryRepository.titleOf(context, entry.source)
+                                    )
                                 }
-                            }
+                            )
                         }
                     }
                 }
@@ -442,7 +446,10 @@ private fun IssueDayContent(
                 )
             }
             item(key = "sources_deck", contentType = "sources-deck") {
+                val deckState = rememberLazyListState()
                 LazyRow(
+                    state = deckState,
+                    flingBehavior = rememberSnapFlingBehavior(lazyListState = deckState),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -458,6 +465,7 @@ private fun IssueDayContent(
                             state = state,
                             hasUnseen = false,
                             readUrls = readUrls,
+                            showFullListAction = false,
                             onOpen = {
                                 val content = (state as? UiState.Success)?.data?.content
                                 val hasItems = when (content) {

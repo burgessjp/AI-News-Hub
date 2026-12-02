@@ -155,7 +155,7 @@ fun NewsCard(
                         // 「精」字标:精选状态(去图标),读屏语义经 semantics 保留
                         val featuredCd = stringResource(R.string.news_card_cd_featured)
                         Text(
-                            text = "精",
+                            text = stringResource(R.string.badge_featured),
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.primary,
                             modifier = Modifier.semantics { contentDescription = featuredCd }
@@ -224,7 +224,7 @@ private fun HotBadge(score: Int) {
             )
     ) {
         Text(
-            text = "热",
+            text = stringResource(R.string.badge_hot),
             style = MaterialTheme.typography.labelSmall,
             color = tint
         )
