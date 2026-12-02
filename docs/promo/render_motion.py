@@ -59,9 +59,9 @@ TILE_BG = tuple(int(INK[i] * 0.07 + PAPER[i] * 0.93) for i in range(3))   # 铅�
 SOURCES = ["HackerNews", "GitHub Trending", "HuggingFace Papers", "Product Hunt",
            "The Rundown", "OpenAI", "Anthropic", "AIHot Picks"]
 # 开场锁定的今日真实 Top 3(与 clean/seg_today.mp4 画面一致;重录换日后需同步更新)
-TOP3 = ["OpenAI 红队测试发现 Brotli 未认证远程代码执行漏洞并已披露",
-        "Show HN: Steal My Bitcoin",
-        "1Password for Agents"]
+TOP3 = ["Amazon Ergo: A fast, cost-effective open-weights model",
+        "OpenRouter 实测 AI token 价格：缓存与推理设置可降本 72%",
+        "The Information：OpenAI 预计今年现金消耗达 450 亿美元"]
 
 BG_SEGS = [("launch", 3.2), ("today", 4.4), ("weekly", 3.0),
            ("trends", 6.6), ("read", 5.6), ("dark", 4.2)]
@@ -290,7 +290,7 @@ def render_intro():
 def render_outro():
     n = 162
     title, _, _ = text_layer("AI News Hub", SONG_BLACK, 122, INK)
-    kick, _, _ = text_layer("你的 AI 资讯早刊", HIRA_W6, 52, INK_SOFT, tracking=10)
+    kick, _, _ = text_layer("你的 AI 资讯日报", HIRA_W6, 52, INK_SOFT, tracking=10)
     # 下载按钮整层(投影 + 红底胶囊 + 白字)
     btn = Image.new("RGBA", (520 * S, 220 * S), (0, 0, 0, 0))
     sh = Image.new("RGBA", btn.size, (0, 0, 0, 0))
@@ -360,13 +360,13 @@ def render_bg_seg(seg, dur):
     if seg == "launch":
         icon = icon_layer()
         brand, _, _ = text_layer("AI News Hub", SONG_BLACK, 104, INK)
-        sub, _, _ = text_layer("你的 AI 资讯早刊", HIRA_W6, 52, INK_SOFT)
+        sub, _, _ = text_layer("你的 AI 资讯日报", HIRA_W6, 52, INK_SOFT)
         tag, _, _ = text_layer("每天三分钟 看懂 AI 世界", HIRA_W6, 46, INK_SOFT, tracking=8)
         lines = [("L", icon, (112, 278), 0), ("L", brand, (398, 318), 2),
                  ("L", sub, (402, 452), 4), ("R", (398, 560, 520), None, 6),
                  ("L", tag, (398, 640), 8)]
     else:
-        cfg = {"today":  ("每日早刊", "全网要闻", "一屏速览", "8 源聚合 · 权重排序 · 要点摘要"),
+        cfg = {"today":  ("每日日报", "全网要闻", "一屏速览", "8 源聚合 · 权重排序 · 要点摘要"),
                "weekly": ("每周一期", "AI 周刊", "一周精华", "总综述 + 主题板块 + 精选条目"),
                "trends": ("趋势风向", "热词榜 ×", "趋势词云", "近 14 天热词 · 点击词条即搜"),
                "read":   ("纯净阅读", "沉浸阅读", "一键收藏", "内置浏览器 · 阅读模式 · 稍后读"),
@@ -375,7 +375,7 @@ def render_bg_seg(seg, dur):
         h1, _, _ = text_layer(cfg[1], SONG_BLACK, 116, INK)
         h2, _, _ = text_layer(cfg[2], SONG_BLACK, 116, INK)
         sub, _, _ = text_layer(cfg[3], HIRA_W3, 44, INK_SOFT)
-        bot, _, _ = text_layer("AI News Hub · 你的 AI 资讯早刊", HIRA_W3, 36, INK_90)
+        bot, _, _ = text_layer("AI News Hub · 你的 AI 资讯日报", HIRA_W3, 36, INK_90)
         lines = [("L", kick, (128, 208), 0), ("H", (128, 292, 560), None, 1),
                  ("L", h1, (128, 340), 3), ("L", h2, (128, 500), 5),
                  ("R", (128, 690, 560), None, 8), ("L", sub, (128, 760), 10),

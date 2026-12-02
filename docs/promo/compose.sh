@@ -38,8 +38,8 @@ normalize() {
 }
 normalize launch 0.15 3.2
 normalize today  0.05 4.4
-normalize weekly 2.00 3.0
-normalize trends 0.50 6.6
+normalize weekly 1.20 3.0
+normalize trends 0.00 6.6
 normalize read   0.30 5.6
 normalize dark   0.30 4.2
 
