@@ -158,6 +158,8 @@ fun WebViewScreen(
     val scope = rememberCoroutineScope()
     // 无 DI,Repository 就地构造(与项目惯例一致);翻译缓存/用量统计由仓库内部处理
     val translationRepo = remember { TranslationRepository.get(context) }
+    // 阅读模式正文磁盘缓存(cacheDir/reader_cache/):已读文章二次打开秒开,自动随缓存清理
+    val readerCache = remember { ReaderArticleCache(context) }
 
     var pageTitle by remember { mutableStateOf(title) }
     // 当前页真实 URL(随导航更新,已剥阅读页哨兵),分享/复制/打开浏览器都用它
@@ -354,8 +356,20 @@ fun WebViewScreen(
         if (web.url.isNullOrBlank()) web.loadUrl(url) else web.reload()
     }
 
+    /** 将提取或缓存命中的正文套模板渲染到 WebView。 */
+    suspend fun loadReaderArticle(web: WebView, targetUrl: String, article: ReaderArticle) {
+        translateResults = null
+        translateMode = TranslateDisplayMode.Bilingual
+        val html = withContext(Dispatchers.Default) { buildReaderHtml(article) }
+        web.loadDataWithBaseURL(
+            targetUrl + READER_SENTINEL,
+            html,
+            "text/html", "utf-8", null
+        )
+    }
+
     /**
-     * 进入阅读模式:注入 Readability 提取正文,套模板经 loadDataWithBaseURL 渲染。
+     * 进入阅读模式:优先读磁盘正文缓存(秒开/断网可读);未命中则注入 Readability 提取并写回缓存。
      * @param silent 自动触发时传 true —— 不显示全屏加载遮罩,提取失败静默留在原页不弹 Toast。
      */
     fun enterReaderMode(silent: Boolean = false) {
@@ -369,6 +383,13 @@ fun WebViewScreen(
                 readerLoading = true
             }
             try {
+                // 优先命中本地正文缓存,跳过 Readability 注入
+                val cached = readerCache.get(targetUrl)
+                if (cached != null) {
+                    if (silent && (readerActive || currentUrl != targetUrl)) return@launch
+                    loadReaderArticle(web, targetUrl, cached)
+                    return@launch
+                }
                 // readability.js 文本只读一次 assets,进程内缓存
                 val lib = readabilityRef.js ?: withContext(Dispatchers.IO) {
                     context.assets.open("readability.js").bufferedReader().use { it.readText() }
@@ -383,16 +404,9 @@ fun WebViewScreen(
                 }
                 // 自动触发期间若用户已跳去其他页面或已在阅读模式,放弃覆盖
                 if (silent && (readerActive || currentUrl != targetUrl)) return@launch
-                // 进入新阅读页前清掉上一页的翻译产物
-                translateResults = null
-                translateMode = TranslateDisplayMode.Bilingual
-                val html = withContext(Dispatchers.Default) { buildReaderHtml(article) }
-                // baseUrl 带哨兵 fragment 标记阅读页;相对路径资源仍按原 URL 解析
-                web.loadDataWithBaseURL(
-                    targetUrl + READER_SENTINEL,
-                    html,
-                    "text/html", "utf-8", null
-                )
+                // 写回正文缓存供下次秒开(IO 线程)
+                readerCache.put(targetUrl, article)
+                loadReaderArticle(web, targetUrl, article)
             } finally {
                 if (silent) {
                     autoReaderJobRef.running = false
@@ -400,6 +414,20 @@ fun WebViewScreen(
                     readerLoading = false
                 }
             }
+        }
+    }
+
+    // 命中「按域名自动阅读」且本地已有正文缓存时,不等原网页网络完成即瞬开缓存正文
+    LaunchedEffect(url, autoReaderHosts) {
+        if (readerActive || url.isBlank() || url in autoReaderHandledUrls) return@LaunchedEffect
+        val host = normalizeReaderHost(url) ?: return@LaunchedEffect
+        if (host !in autoReaderHosts) return@LaunchedEffect
+        val cached = readerCache.get(url) ?: return@LaunchedEffect
+        val web = webViewRef.web ?: return@LaunchedEffect
+        if (!readerActive && currentUrl == url && url !in autoReaderHandledUrls) {
+            autoReaderHandledUrls += url
+            web.stopLoading()
+            loadReaderArticle(web, url, cached)
         }
     }
 
@@ -861,6 +889,7 @@ fun WebViewScreen(
                                             text = { Text(stringResource(R.string.common_refresh)) },
                                             onClick = {
                                                 menuExpanded = false
+                                                scope.launch { readerCache.remove(currentUrl) }
                                                 webViewRef.web?.reload()
                                             }
                                         )
