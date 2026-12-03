@@ -21,11 +21,20 @@ import org.robolectric.RuntimeEnvironment
 class SettingsStoreTest {
 
     @Test
-    fun `主题模式默认 System 且 updateTheme 持久化往返`() {
+    fun `主题模式与自动阅读域名持久化往返`() {
         val store = SettingsStore(RuntimeEnvironment.getApplication())
         // 全新 DataStore 无 theme_mode 键 → 默认 System
         assertEquals(ThemeMode.System, runBlocking { store.prefsFlow.first() }.themeMode)
         runBlocking { store.updateTheme(ThemeMode.Dark) }
         assertEquals(ThemeMode.Dark, runBlocking { store.prefsFlow.first() }.themeMode)
+
+        // 自动阅读域名:默认空集 → 开启后持久化 → 再切关闭清空
+        assertEquals(emptySet<String>(), runBlocking { store.autoReaderHostsFlow.first() })
+        val enabled = runBlocking { store.toggleAutoReaderHost("Medium.com") }
+        assertEquals(true, enabled)
+        assertEquals(setOf("medium.com"), runBlocking { store.autoReaderHostsFlow.first() })
+        val disabled = runBlocking { store.toggleAutoReaderHost("medium.com") }
+        assertEquals(false, disabled)
+        assertEquals(emptySet<String>(), runBlocking { store.autoReaderHostsFlow.first() })
     }
 }

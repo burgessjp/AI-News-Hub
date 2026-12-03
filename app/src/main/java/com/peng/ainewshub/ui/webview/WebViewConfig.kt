@@ -2,13 +2,19 @@ package com.peng.ainewshub.ui.webview
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Rect
+import android.view.ActionMode
 import android.view.ContextThemeWrapper
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.prefs.FontScale
+import org.json.JSONTokener
 import kotlin.math.roundToInt
 
 /**
@@ -71,4 +77,111 @@ internal fun WebView.configureWebSettings(darkTheme: Boolean, fontScale: FontSca
             .replace(Regex("Version/\\d+(\\.\\d+)*\\s+"), "")
     }
     applyDarkTheme(settings, darkTheme)
+}
+
+/**
+ * 带划词「金句卡片 / 复制引用」菜单项的 WebView 子类。
+ *
+ * 通过包装系统 [ActionMode.Callback2] 注入两个高优先级菜单项,同时透传
+ * `onGetContentRect` 与其余全部系统项(复制 / 全选 / 选中「译」),普通网页与
+ * 阅读模式(含原位双语译文)均可直接划词生成金句卡片。
+ */
+internal class SelectionWebView(context: Context) : WebView(context) {
+
+    var onQuoteCardSelected: ((String) -> Unit)? = null
+    var onCopyQuoteSelected: ((String) -> Unit)? = null
+
+    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
+        if (callback == null) return super.startActionMode(null, type)
+        return super.startActionMode(wrapCallback(callback), type)
+    }
+
+    override fun startActionMode(callback: ActionMode.Callback?): ActionMode? {
+        if (callback == null) return super.startActionMode(null)
+        return super.startActionMode(wrapCallback(callback))
+    }
+
+    private fun wrapCallback(delegate: ActionMode.Callback): ActionMode.Callback2 =
+        object : ActionMode.Callback2() {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                val created = delegate.onCreateActionMode(mode, menu)
+                if (created) addSelectionItems(menu)
+                return created
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                val prepared = delegate.onPrepareActionMode(mode, menu)
+                addSelectionItems(menu)
+                return prepared
+            }
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                when (item.itemId) {
+                    MENU_ID_QUOTE_CARD -> {
+                        // 必须先异步读完选区再 finish ActionMode —— finish 会立刻清空
+                        // Chromium 选区,若同步调用会导致 window.getSelection() 返回空串
+                        readCurrentSelection { text ->
+                            mode.finish()
+                            if (text != null) onQuoteCardSelected?.invoke(text)
+                        }
+                        return true
+                    }
+                    MENU_ID_COPY_QUOTE -> {
+                        readCurrentSelection { text ->
+                            mode.finish()
+                            if (text != null) onCopyQuoteSelected?.invoke(text)
+                        }
+                        return true
+                    }
+                }
+                return delegate.onActionItemClicked(mode, item)
+            }
+
+            override fun onDestroyActionMode(mode: ActionMode) {
+                delegate.onDestroyActionMode(mode)
+            }
+
+            override fun onGetContentRect(mode: ActionMode?, view: View?, outRect: Rect?) {
+                if (delegate is ActionMode.Callback2) {
+                    delegate.onGetContentRect(mode, view, outRect)
+                } else {
+                    super.onGetContentRect(mode, view, outRect)
+                }
+            }
+        }
+
+    private fun addSelectionItems(menu: Menu) {
+        if (menu.findItem(MENU_ID_QUOTE_CARD) == null) {
+            menu.add(
+                Menu.NONE,
+                MENU_ID_QUOTE_CARD,
+                0,
+                context.getString(R.string.webview_selection_quote_card)
+            )
+        }
+        if (menu.findItem(MENU_ID_COPY_QUOTE) == null) {
+            menu.add(
+                Menu.NONE,
+                MENU_ID_COPY_QUOTE,
+                1,
+                context.getString(R.string.webview_selection_copy_quote)
+            )
+        }
+    }
+
+    private fun readCurrentSelection(onReady: (String?) -> Unit) {
+        evaluateJavascript(
+            "(function(){var s=window.getSelection();return s?s.toString():'';})();"
+        ) { raw ->
+            val selected = raw
+                ?.let { runCatching { JSONTokener(it).nextValue() as? String }.getOrNull() }
+                ?.let { normalizeSelectionQuote(it) }
+            onReady(selected)
+        }
+    }
+
+    private companion object {
+        const val MENU_ID_QUOTE_CARD = 0x5A1E_0001
+        const val MENU_ID_COPY_QUOTE = 0x5A1E_0002
+    }
 }

@@ -1,0 +1,555 @@
+package com.peng.ainewshub.ui.webview
+
+import android.content.ClipData
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.Log
+import android.webkit.WebView
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.FileProvider
+import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.UiToasts
+import com.peng.ainewshub.ui.theme.DarkColors
+import com.peng.ainewshub.ui.theme.LightColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONTokener
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * 杂志风分享卡片渲染与落盘出口 —— 沿用「纸墨日报」视觉系统(Color.kt 亮/暗双色板 + 宋体衬线)。
+ *
+ * 构成:
+ *  - [extractPageExcerpt]: 从当前网页 DOM 轻量抽取摘要(og:description / meta description / 首段正文)
+ *  - [renderShareCard]: 离线 Canvas 绘制 1080px 宽自适应高卡片 Bitmap(纸白 / 墨底双版 + 原文二维码)
+ *  - [shareCardBitmap]: 落盘 cacheDir/share_cards/ 经 FileProvider 唤起系统图片分享
+ *  - [saveCardBitmap]: 写入系统相册(Pictures/AI News Hub)
+ */
+
+internal data class ShareCardData(
+    val title: String,
+    val url: String,
+    val source: String?,
+    val excerpt: String?,
+    val dateLabel: String,
+    val brandLabel: String,
+    val scanHint: String,
+    /** 非空时切换为「划词金句卡片」版式:大号引语作主角,原标题退为底部出处落款。 */
+    val quote: String? = null
+)
+
+private const val CARD_WIDTH = 1080
+private const val FRAME_INSET = 32f
+private const val CONTENT_PADDING_X = 76f
+private const val QR_BOX_SIZE = 188f
+private const val QR_QUIET_PADDING = 14f
+private const val MAX_EXCERPT_CHARS = 180
+private const val SHARE_CARDS_DIR = "share_cards"
+private const val MAX_CACHED_CARDS = 5
+
+/** 生成卡片报头日期(如 `2026.12.03`)。 */
+internal fun formatCardDate(nowMillis: Long = System.currentTimeMillis()): String =
+    SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date(nowMillis))
+
+/**
+ * 从当前 WebView DOM 轻量提取页面摘要(用于分享卡片导语)。
+ * 优先级: og:description -> twitter:description -> meta[name=description] -> 首个较长正文段落。
+ * 提取失败或过短返回 null(卡片自动省略导语区)。
+ */
+internal suspend fun extractPageExcerpt(webView: WebView): String? {
+    val js = """
+        (function(){
+          try {
+            var pick = function(sel) {
+              var el = document.querySelector(sel);
+              return el ? (el.getAttribute('content') || '').trim() : '';
+            };
+            var desc = pick('meta[property="og:description"]')
+              || pick('meta[name="twitter:description"]')
+              || pick('meta[name="description"]');
+            if (desc && desc.length >= 20) return desc;
+            var ps = document.querySelectorAll('#ainewshub-reader p, article p, main p, p');
+            for (var i = 0; i < ps.length && i < 20; i++) {
+              var t = (ps[i].innerText || '').replace(/\s+/g, ' ').trim();
+              if (t.length >= 30) return t;
+            }
+            return desc || null;
+          } catch (e) { return null; }
+        })();
+    """.trimIndent()
+    val raw = evaluateJs(webView, js) ?: return null
+    val text = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull() ?: return null
+    val normalized = text.replace(Regex("\\s+"), " ").trim()
+    if (normalized.length < 12) return null
+    return if (normalized.length > MAX_EXCERPT_CHARS) {
+        normalized.take(MAX_EXCERPT_CHARS - 1).trimEnd() + "…"
+    } else {
+        normalized
+    }
+}
+
+/**
+ * 离线绘制「纸墨日报」风分享卡片图。
+ * 颜色全部取自 [LightColors]/[DarkColors],不硬编码额外色板。
+ */
+internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
+    val scheme = if (darkStyle) DarkColors else LightColors
+    val bgColor = scheme.surface.toArgb()
+    val fgColor = scheme.onSurface.toArgb()
+    val mutedColor = scheme.onSurfaceVariant.toArgb()
+    val lineColor = scheme.outlineVariant.toArgb()
+    val accentColor = scheme.primary.toArgb()
+
+    val cleanUrl = cleanShareUrl(data.url)
+    val displayHost = extractDisplayHost(cleanUrl)
+    val sourceTag = data.source?.takeIf { it.isNotBlank() } ?: displayHost
+    val qrMatrix = QrCodeEncoder.encode(cleanUrl)
+
+    val contentWidth = (CARD_WIDTH - CONTENT_PADDING_X * 2).toInt()
+    val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+    val serifNormal = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+
+    val normalizedQuote = data.quote?.let { normalizeSelectionQuote(it) }
+    val articleTitleText = data.title.trim().ifBlank { displayHost.ifBlank { cleanUrl } }
+
+    // 金句版式布局(大号引语作主角 + 文章标题作底部出处)
+    val quoteLayout = normalizedQuote?.let {
+        val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fgColor
+            textSize = 46f
+            typeface = serifNormal
+        }
+        buildStaticLayout(
+            text = it,
+            paint = quotePaint,
+            width = contentWidth,
+            maxLines = 10,
+            lineSpacingMult = 1.52f
+        )
+    }
+    val attributionLayout = if (quoteLayout != null && articleTitleText.isNotBlank()) {
+        val attrPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = mutedColor
+            textSize = 29f
+            typeface = serifNormal
+        }
+        buildStaticLayout(
+            text = articleTitleText,
+            paint = attrPaint,
+            width = contentWidth,
+            maxLines = 2,
+            lineSpacingMult = 1.38f
+        )
+    } else {
+        null
+    }
+
+    // 文章版式布局(标题 + 可选摘要导语)
+    val titleLayout = if (quoteLayout == null) {
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fgColor
+            textSize = 54f
+            typeface = serifBold
+        }
+        buildStaticLayout(
+            text = articleTitleText,
+            paint = titlePaint,
+            width = contentWidth,
+            maxLines = 4,
+            lineSpacingMult = 1.32f
+        )
+    } else {
+        null
+    }
+
+    val excerptText = if (quoteLayout == null) data.excerpt?.trim()?.takeIf { it.isNotEmpty() } else null
+    val excerptIndent = 26f
+    val excerptLayout = excerptText?.let {
+        val excerptPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = mutedColor
+            textSize = 33f
+            typeface = serifNormal
+        }
+        buildStaticLayout(
+            text = it,
+            paint = excerptPaint,
+            width = (contentWidth - excerptIndent).toInt(),
+            maxLines = 5,
+            lineSpacingMult = 1.52f
+        )
+    }
+
+    // 计算动态总高度
+    val topDoubleRuleY = 80f
+    val mastheadRowY = topDoubleRuleY + 56f
+    val mastheadDividerY = mastheadRowY + 28f
+
+    val bodyTopY = mastheadDividerY + 48f
+    val quoteMarkBaselineY = bodyTopY + 72f
+    val quoteTextTopY = bodyTopY + 86f
+    val quoteRuleTopY = if (quoteLayout != null) quoteTextTopY + quoteLayout.height + 44f else bodyTopY
+    val attributionTopY = quoteRuleTopY + 22f
+
+    val titleBottomY = if (titleLayout != null) bodyTopY + titleLayout.height else bodyTopY
+    val excerptTopY = if (excerptLayout != null) titleBottomY + 40f else titleBottomY
+    val excerptBottomY = if (excerptLayout != null) excerptTopY + excerptLayout.height else titleBottomY
+
+    val bodyBottomY = when {
+        quoteLayout != null -> if (attributionLayout != null) {
+            attributionTopY + attributionLayout.height
+        } else {
+            quoteTextTopY + quoteLayout.height
+        }
+        else -> excerptBottomY
+    }
+
+    val footerDividerY = maxOf(bodyBottomY + 54f, 520f)
+    val footerContentHeight = if (qrMatrix != null) QR_BOX_SIZE else 110f
+    val footerTopY = footerDividerY + 38f
+    val totalHeight = (footerTopY + footerContentHeight + 76f).toInt()
+
+    val bitmap = Bitmap.createBitmap(CARD_WIDTH, totalHeight, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+
+    // 1. 纸面底色 + 细线版心外框
+    canvas.drawColor(bgColor)
+    val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = lineColor
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+    }
+    canvas.drawRect(
+        FRAME_INSET,
+        FRAME_INSET,
+        CARD_WIDTH - FRAME_INSET,
+        totalHeight - FRAME_INSET,
+        framePaint
+    )
+
+    // 2. 报头双线(上粗下细,纸墨日报语言)
+    val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fgColor
+        style = Paint.Style.FILL
+    }
+    canvas.drawRect(CONTENT_PADDING_X, topDoubleRuleY, CARD_WIDTH - CONTENT_PADDING_X, topDoubleRuleY + 4f, rulePaint)
+    canvas.drawRect(CONTENT_PADDING_X, topDoubleRuleY + 9f, CARD_WIDTH - CONTENT_PADDING_X, topDoubleRuleY + 10.5f, rulePaint)
+
+    // 3. 报头文字:左品牌字标,右日期 + 来源标签
+    val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fgColor
+        textSize = 26f
+        typeface = serifBold
+        letterSpacing = 0.14f
+    }
+    canvas.drawText(data.brandLabel.uppercase(Locale.US), CONTENT_PADDING_X, mastheadRowY, brandPaint)
+
+    val metaRightX = CARD_WIDTH - CONTENT_PADDING_X
+    val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = mutedColor
+        textSize = 24f
+        typeface = serifNormal
+        textAlign = Paint.Align.RIGHT
+    }
+    val sourcePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
+        textSize = 24f
+        typeface = serifBold
+        textAlign = Paint.Align.RIGHT
+    }
+    val clippedSource = TextUtils.ellipsize(
+        sourceTag,
+        TextPaint(sourcePaint),
+        340f,
+        TextUtils.TruncateAt.END
+    ).toString()
+    if (clippedSource.isNotEmpty()) {
+        canvas.drawText(clippedSource, metaRightX, mastheadRowY, sourcePaint)
+        val sourceWidth = sourcePaint.measureText(clippedSource)
+        canvas.drawText("${data.dateLabel}  ·  ", metaRightX - sourceWidth, mastheadRowY, datePaint)
+    } else {
+        canvas.drawText(data.dateLabel, metaRightX, mastheadRowY, datePaint)
+    }
+
+    // 报头下方发丝线
+    val hairlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = lineColor
+        strokeWidth = 1.5f
+    }
+    canvas.drawLine(CONTENT_PADDING_X, mastheadDividerY, CARD_WIDTH - CONTENT_PADDING_X, mastheadDividerY, hairlinePaint)
+
+    // 4 & 5. 正文区:金句版式 vs 文章版式
+    if (quoteLayout != null) {
+        val quoteMarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            textSize = 112f
+            typeface = serifBold
+        }
+        canvas.drawText("\u201C", CONTENT_PADDING_X - 6f, quoteMarkBaselineY, quoteMarkPaint)
+
+        canvas.save()
+        canvas.translate(CONTENT_PADDING_X, quoteTextTopY)
+        quoteLayout.draw(canvas)
+        canvas.restore()
+
+        if (attributionLayout != null) {
+            val shortRulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentColor
+                style = Paint.Style.FILL
+            }
+            canvas.drawRoundRect(
+                RectF(CONTENT_PADDING_X, quoteRuleTopY, CONTENT_PADDING_X + 48f, quoteRuleTopY + 4f),
+                2f,
+                2f,
+                shortRulePaint
+            )
+            canvas.save()
+            canvas.translate(CONTENT_PADDING_X, attributionTopY)
+            attributionLayout.draw(canvas)
+            canvas.restore()
+        }
+    } else if (titleLayout != null) {
+        canvas.save()
+        canvas.translate(CONTENT_PADDING_X, bodyTopY)
+        titleLayout.draw(canvas)
+        canvas.restore()
+
+        if (excerptLayout != null) {
+            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentColor
+                style = Paint.Style.FILL
+            }
+            val barRect = RectF(
+                CONTENT_PADDING_X,
+                excerptTopY + 6f,
+                CONTENT_PADDING_X + 5f,
+                excerptBottomY - 4f
+            )
+            canvas.drawRoundRect(barRect, 3f, 3f, barPaint)
+
+            canvas.save()
+            canvas.translate(CONTENT_PADDING_X + excerptIndent, excerptTopY)
+            excerptLayout.draw(canvas)
+            canvas.restore()
+        }
+    }
+
+    // 6. 底栏分隔发丝线
+    canvas.drawLine(CONTENT_PADDING_X, footerDividerY, CARD_WIDTH - CONTENT_PADDING_X, footerDividerY, hairlinePaint)
+
+    // 7. 底栏左信息 + 右二维码
+    val footerTextMaxWidth = if (qrMatrix != null) {
+        contentWidth - QR_BOX_SIZE - 36f
+    } else {
+        contentWidth.toFloat()
+    }
+    val hostLabel = displayHost.ifBlank { cleanUrl }
+    val hostPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fgColor
+        textSize = 28f
+        typeface = serifBold
+    }
+    val clippedHost = TextUtils.ellipsize(
+        hostLabel,
+        hostPaint,
+        footerTextMaxWidth - 22f,
+        TextUtils.TruncateAt.END
+    ).toString()
+
+    val infoCenterY = footerTopY + footerContentHeight / 2f
+    val dotY = infoCenterY - 26f
+    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(CONTENT_PADDING_X + 6f, dotY - 9f, 5.5f, dotPaint)
+    canvas.drawText(clippedHost, CONTENT_PADDING_X + 22f, dotY, hostPaint)
+
+    val hintPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = mutedColor
+        textSize = 24f
+        typeface = serifNormal
+    }
+    val clippedHint = TextUtils.ellipsize(
+        data.scanHint,
+        hintPaint,
+        footerTextMaxWidth,
+        TextUtils.TruncateAt.END
+    ).toString()
+    canvas.drawText(clippedHint, CONTENT_PADDING_X, infoCenterY + 22f, hintPaint)
+
+    if (qrMatrix != null) {
+        val qrLeft = CARD_WIDTH - CONTENT_PADDING_X - QR_BOX_SIZE
+        val qrTop = footerTopY
+        drawQrBox(canvas, qrMatrix, qrLeft, qrTop, QR_BOX_SIZE, lineColor)
+    }
+
+    return bitmap
+}
+
+/** 绘制高对比度白底二维码方块(深色卡片亦保扫码识别率)。 */
+private fun drawQrBox(
+    canvas: Canvas,
+    qr: QrMatrix,
+    left: Float,
+    top: Float,
+    boxSize: Float,
+    borderColor: Int
+) {
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+    val rect = RectF(left, top, left + boxSize, top + boxSize)
+    canvas.drawRoundRect(rect, 10f, 10f, bgPaint)
+
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = borderColor
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+    }
+    canvas.drawRoundRect(rect, 10f, 10f, borderPaint)
+
+    val innerSize = boxSize - QR_QUIET_PADDING * 2
+    val moduleSize = innerSize / qr.size
+    val originX = left + QR_QUIET_PADDING
+    val originY = top + QR_QUIET_PADDING
+    val modulePaint = Paint().apply {
+        color = Color.BLACK
+        style = Paint.Style.FILL
+        isAntiAlias = false
+    }
+    for (y in 0 until qr.size) {
+        for (x in 0 until qr.size) {
+            if (qr[x, y]) {
+                val mx = originX + x * moduleSize
+                val my = originY + y * moduleSize
+                // 轻微外扩 0.3px 消除相邻浮点缝隙
+                canvas.drawRect(mx, my, mx + moduleSize + 0.3f, my + moduleSize + 0.3f, modulePaint)
+            }
+        }
+    }
+}
+
+private fun buildStaticLayout(
+    text: String,
+    paint: TextPaint,
+    width: Int,
+    maxLines: Int,
+    lineSpacingMult: Float
+): StaticLayout = StaticLayout.Builder
+    .obtain(text, 0, text.length, paint, width.coerceAtLeast(1))
+    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+    .setLineSpacing(0f, lineSpacingMult)
+    .setIncludePad(false)
+    .setMaxLines(maxLines)
+    .setEllipsize(TextUtils.TruncateAt.END)
+    .build()
+
+/**
+ * 将分享卡片 PNG 写入 cacheDir/share_cards/ 并经 FileProvider 发起系统图片分享。
+ * 同时清理旧缓存(仅保留最近 [MAX_CACHED_CARDS] 张)。
+ */
+internal suspend fun shareCardBitmap(context: Context, bitmap: Bitmap, title: String) {
+    val file = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.cacheDir, SHARE_CARDS_DIR).apply { mkdirs() }
+            pruneOldCardFiles(dir)
+            val target = File(dir, "card_${System.currentTimeMillis()}.png")
+            FileOutputStream(target).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            target
+        }.onFailure { Log.w("ShareCard", "导出分享卡片失败", it) }.getOrNull()
+    }
+    if (file == null) {
+        UiToasts.show(context.getString(R.string.webview_share_card_failed))
+        return
+    }
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+        // Android 10+ 系统分享面板缩略预览需要 ClipData
+        clipData = ClipData.newUri(context.contentResolver, "share_card", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.common_share)))
+}
+
+/**
+ * 将分享卡片保存到系统相册(Pictures/AI News Hub)。
+ * API ≥ 29 走 MediaStore 无需存储权限; API < 29 需调用方先确保 WRITE_EXTERNAL_STORAGE。
+ */
+internal suspend fun saveCardBitmapToGallery(context: Context, bitmap: Bitmap) {
+    val filename = "AINewsHub_${System.currentTimeMillis()}.png"
+    val ok = withContext(Dispatchers.IO) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        "${Environment.DIRECTORY_PICTURES}/AI News Hub"
+                    )
+                }
+                val uri = context.contentResolver.insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    values
+                ) ?: return@runCatching false
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                } ?: return@runCatching false
+                true
+            } else {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    "AI News Hub"
+                ).apply { mkdirs() }
+                val file = File(dir, filename)
+                FileOutputStream(file).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(file.absolutePath),
+                    arrayOf("image/png"),
+                    null
+                )
+                true
+            }
+        }.onFailure { Log.w("ShareCard", "保存分享卡片失败", it) }.getOrDefault(false)
+    }
+    UiToasts.show(
+        context.getString(
+            if (ok) R.string.webview_share_card_saved else R.string.webview_share_card_failed
+        )
+    )
+}
+
+private fun pruneOldCardFiles(dir: File) {
+    val files = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: return
+    if (files.size >= MAX_CACHED_CARDS) {
+        files.drop(MAX_CACHED_CARDS - 1).forEach { runCatching { it.delete() } }
+    }
+}

@@ -1,10 +1,12 @@
 package com.peng.ainewshub.ui.webview
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,40 +18,42 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 
 /**
- * 顶部加载进度条 —— Safari/Chrome 风格的细线进度。
+ * 顶部进度细线 —— 页面加载 / 整页翻译 / 沉浸阅读滚动进度共用。
  *
- * 与默认 [LinearProgressIndicator] 的差异:
- *  1. 更细(2dp),贴顶精致,不抢视觉
- *  2. 无背景轨道(trackColor = transparent),加载区是干净的细线,
- *     不再铺满整条灰轨显得笨重
- *  3. [AnimatedVisibility] 包裹,加载完成时平滑淡出,而非硬切消失
- *
- * @param loading  是否加载中(控制显隐)
- * @param progress 0f..1f 加载进度
+ * 优先级由调用方决定: 加载或翻译时显示 2dp 进度线; 空闲且顶栏收起时以 1.5dp
+ * 静默指示文章阅读进度。
  */
 @Composable
 internal fun TopProgressBar(
-    loading: Boolean,
-    progress: () -> Float
+    visible: Boolean,
+    progress: () -> Float,
+    subtle: Boolean = false
 ) {
+    val cs = MaterialTheme.colorScheme
     AnimatedVisibility(
-        visible = loading,
+        visible = visible,
         enter = fadeIn(tween(Motion.SHORT)),
         exit = fadeOut(tween(Motion.MEDIUM))
     ) {
@@ -57,8 +61,8 @@ internal fun TopProgressBar(
             progress = progress,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.dp),
-            color = MaterialTheme.colorScheme.primary,
+                .height(if (subtle) 1.5.dp else 2.dp),
+            color = if (subtle) cs.primary.copy(alpha = AppAlpha.barOverlay) else cs.primary,
             trackColor = Color.Transparent,
             strokeCap = StrokeCap.Round,
             gapSize = 0.dp,
@@ -68,32 +72,45 @@ internal fun TopProgressBar(
 }
 
 /**
- * WebView 底部工具栏 —— 高频导航操作(后退/前进/阅读模式/分享)提为一级操作,
- * 不再藏在「更多」菜单里(对齐浏览器惯例);阅读模式按 [readerActive] 切换进出。
- * 视频全屏时由调用方整体隐藏。
+ * WebView 底部工具栏 —— 精简为 5 个高频拇指操作:
+ * 后退 / 阅读模式 / 翻译(三态循环) / 收藏 / 分享。
+ * 低频的「前进」「刷新」归入顶栏「更多」菜单。
  */
 @Composable
 internal fun WebBottomBar(
     canGoBack: Boolean,
-    canGoForward: Boolean,
     readerActive: Boolean,
     readerLoading: Boolean,
     translateEnabled: Boolean,
-    translateActive: Boolean,
+    translating: Boolean,
+    hasInlineTranslation: Boolean,
+    translateMode: TranslateDisplayMode,
+    isFavorited: Boolean,
     onBack: () -> Unit,
-    onForward: () -> Unit,
     onToggleReader: () -> Unit,
     onTranslate: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onShare: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val translateLabel = when {
+        translating -> stringResource(R.string.webview_bar_translating)
+        hasInlineTranslation -> when (translateMode) {
+            TranslateDisplayMode.Bilingual -> stringResource(R.string.webview_tr_mode_bilingual)
+            TranslateDisplayMode.TranslatedOnly -> stringResource(R.string.webview_tr_mode_translated)
+            TranslateDisplayMode.OriginalOnly -> stringResource(R.string.webview_tr_mode_original)
+        }
+        else -> stringResource(R.string.webview_bar_translate)
+    }
+    val translateHighlight = translating ||
+        (hasInlineTranslation && translateMode != TranslateDisplayMode.OriginalOnly)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(cs.surface)
             .navigationBarsPadding()
     ) {
-        // 顶部发丝线,与网页内容区分隔
         Spacer(
             Modifier
                 .fillMaxWidth()
@@ -112,12 +129,6 @@ internal fun WebBottomBar(
                 modifier = Modifier.weight(1f)
             )
             WebBarItem(
-                label = stringResource(R.string.webview_bar_forward),
-                enabled = canGoForward,
-                onClick = onForward,
-                modifier = Modifier.weight(1f)
-            )
-            WebBarItem(
                 label = stringResource(
                     if (readerActive) R.string.webview_bar_exit_reader else R.string.webview_bar_reader
                 ),
@@ -126,13 +137,21 @@ internal fun WebBottomBar(
                 onClick = onToggleReader,
                 modifier = Modifier.weight(1f)
             )
-            // 翻译:非阅读模式下点击会先自动进阅读模式再接续翻译(调用方负责),
-            // 阅读模式构建中(readerLoading)暂不可点;翻译中/已有结果时图标高亮
             WebBarItem(
-                label = stringResource(R.string.webview_bar_translate),
+                label = translateLabel,
                 enabled = translateEnabled && !readerLoading,
-                highlight = translateActive,
+                highlight = translateHighlight,
                 onClick = onTranslate,
+                modifier = Modifier.weight(1f)
+            )
+            WebBarItem(
+                label = stringResource(
+                    if (isFavorited) R.string.webview_action_unfavorite
+                    else R.string.webview_action_favorite
+                ),
+                enabled = true,
+                highlight = isFavorited,
+                onClick = onToggleFavorite,
                 modifier = Modifier.weight(1f)
             )
             WebBarItem(
@@ -146,8 +165,113 @@ internal fun WebBottomBar(
 }
 
 /**
- * 底部工具栏单项:纯文字(去图标,与根底栏铅字块同语言)—— 中文双字词本身
- * 就是最好的符号;高亮(激活)用 primary + SemiBold,禁用态用 outline 色压低,
+ * 原位双语翻译悬浮控制条 —— 随底栏一同显隐,不遮挡阅读正文。
+ *
+ * - 翻译中: 展示进度 `x/y` + 「取消」
+ * - 已有译文: 展示「双语 / 译文 / 原文」三态直达 + 「复制译文」
+ */
+@Composable
+internal fun InlineTranslateBar(
+    translating: Boolean,
+    progress: Pair<Int, Int>?,
+    mode: TranslateDisplayMode,
+    hasTranslatedContent: Boolean,
+    onSelectMode: (TranslateDisplayMode) -> Unit,
+    onCopyTranslated: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .clip(CircleShape)
+            .background(cs.surface.copy(alpha = AppAlpha.barOverlay))
+            .border(1.dp, cs.outlineVariant, CircleShape)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        if (translating) {
+            val statusText = if (progress != null) {
+                stringResource(R.string.webview_translate_progress, progress.first, progress.second)
+            } else {
+                stringResource(R.string.webview_bar_translating)
+            }
+            Text(
+                text = statusText,
+                style = AppText.caption,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            Text(
+                text = stringResource(R.string.common_cancel),
+                style = AppText.caption,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.primary,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onCancel)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        } else {
+            TranslateModePill(
+                label = stringResource(R.string.webview_tr_mode_bilingual),
+                selected = mode == TranslateDisplayMode.Bilingual,
+                onClick = { onSelectMode(TranslateDisplayMode.Bilingual) }
+            )
+            TranslateModePill(
+                label = stringResource(R.string.webview_tr_mode_translated),
+                selected = mode == TranslateDisplayMode.TranslatedOnly,
+                onClick = { onSelectMode(TranslateDisplayMode.TranslatedOnly) }
+            )
+            TranslateModePill(
+                label = stringResource(R.string.webview_tr_mode_original),
+                selected = mode == TranslateDisplayMode.OriginalOnly,
+                onClick = { onSelectMode(TranslateDisplayMode.OriginalOnly) }
+            )
+            if (hasTranslatedContent) {
+                Spacer(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(14.dp)
+                        .background(cs.outlineVariant)
+                )
+                Text(
+                    text = stringResource(R.string.webview_tr_copy),
+                    style = AppText.caption,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onCopyTranslated)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranslateModePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Text(
+        text = label,
+        style = AppText.caption,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        color = if (selected) cs.primary else cs.onSurfaceVariant,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) cs.surfaceContainerHigh else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    )
+}
+
+/**
+ * 底部工具栏单项:纯文字(去图标),高亮用 primary + SemiBold,禁用态用 outline 色压低,
  * 触摸区 ≥48dp。
  */
 @Composable
@@ -159,11 +283,16 @@ private fun WebBarItem(
     highlight: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
-    val color = when {
+    val targetColor = when {
         highlight -> cs.primary
         enabled -> cs.onSurfaceVariant
         else -> cs.outline
     }
+    val color by animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+        label = "webBarItemColor"
+    )
     Box(
         modifier = modifier
             .clickable(enabled = enabled, onClick = onClick)
@@ -177,7 +306,7 @@ private fun WebBarItem(
             color = color,
             maxLines = 1,
             softWrap = false,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
     }

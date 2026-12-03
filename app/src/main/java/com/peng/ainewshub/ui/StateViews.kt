@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -83,7 +84,9 @@ fun ErrorState(
     message: String,
     onRetry: () -> Unit,
     title: String = stringResource(R.string.common_load_failed),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null
 ) {
     Box(modifier = modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Column(
@@ -104,7 +107,21 @@ fun ErrorState(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            StateActionButton(label = stringResource(R.string.common_retry), onClick = onRetry)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StateActionButton(label = stringResource(R.string.common_retry), onClick = onRetry)
+                if (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null) {
+                    TextButton(onClick = onSecondaryAction) {
+                        Text(
+                            text = secondaryActionLabel,
+                            style = AppText.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
         }
     }
 }

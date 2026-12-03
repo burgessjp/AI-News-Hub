@@ -25,13 +25,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,11 +44,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -58,6 +55,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -65,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,7 +72,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -104,6 +102,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import com.peng.ainewshub.data.prefs.FontScale
+import com.peng.ainewshub.data.prefs.SettingsStore
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * 内置 WebView 屏幕 — 不跳出 App。
@@ -128,10 +128,9 @@ import com.peng.ainewshub.data.prefs.FontScale
  *    信号机制见 WebViewConfig.kt)
  *  - 字号跟随「设置 → 字号档位」(settings.textZoom)
  *
- * 2026-08-29 拆分:下载链路(DownloadsHelper.kt)、系统交互(WebIntents.kt)、
- * 实例配置(WebViewConfig.kt)、底部工具栏与进度条(WebBars.kt)、翻译弹层
- * (TranslateSheet.kt)已移至同包独立文件;本文件保留主组合函数、WebView 装配
- * (两个 Client + 滚动/长按/下载监听)、顶栏、弹窗与「继续上次阅读」chip。
+ * 拆分文件:下载链路(DownloadsHelper.kt)、系统交互(WebIntents.kt)、实例配置与
+ * 划词菜单(WebViewConfig.kt)、工具栏与原位翻译条(WebBars.kt)、分享面板与杂志卡片
+ * (ShareSheet.kt / ShareCardRenderer.kt / ShareFormats.kt / QrCodeEncoder.kt)。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -147,6 +146,8 @@ fun WebViewScreen(
     // 浏览历史仓库:阅读进度(「继续上次阅读」)按 URL 落库读取(PageEnv 下传,
     // 与 favoritesRepo 同款方式)
     browseHistoryRepo: BrowseHistoryRepository,
+    // 偏好存储:按域名自动进入阅读模式白名单(display_prefs)
+    settingsStore: SettingsStore? = null,
     // 来源标签(如 "GitHub Trending"),随收藏落库;少数入口未标注时为 null
     source: String? = null,
     onBack: () -> Unit,
@@ -170,27 +171,34 @@ fun WebViewScreen(
     var loadError by remember { mutableStateOf<String?>(null) }
     // 待下载任务:API<29 时等用户授予存储权限后再入队
     var pendingDownload by remember { mutableStateOf<DownloadParams?>(null) }
-    // 「更多」菜单 / 长按目标 / AI 配置引导弹窗
+    // 「更多」菜单 / 长按目标 / AI 配置引导弹窗 / 分享面板(含划词金句)
     var menuExpanded by remember { mutableStateOf(false) }
     var longPressTarget by remember { mutableStateOf<LongPressTarget?>(null) }
     var showAiConfigDialog by remember { mutableStateOf(false) }
-    // 全屏视频:onShowCustomView 给的 View 非空即覆盖全屏
+    var showShareSheet by remember { mutableStateOf(false) }
+    var shareExcerpt by remember { mutableStateOf<String?>(null) }
+    var shareQuote by remember { mutableStateOf<String?>(null) }
+    // 全屏视频:onShowCustomView 给的 View 非空即覆盖全屏;图片灯箱:点击正文大图非空即全屏看图
     var fullscreenView by remember { mutableStateOf<View?>(null) }
-    // 底部工具栏随网页滚动隐现:向下滚动隐藏扩大阅读空间,向上滚动滑回(浏览器惯例)。
-    // 累积量为瞬态值(普通 var 即可),方向反转即清零防边缘抖动;阈值按 dp 换算。
-    var webBottomBarVisible by remember { mutableStateOf(true) }
+    var lightboxState by remember { mutableStateOf<LightboxState?>(null) }
+    // 顶栏与底栏同步随网页滚动隐现:向下滚动双双隐藏进入沉浸阅读,向上滚动或回顶滑回。
+    // 累积量为瞬态值(普通 var 即可),方向反转即清零防边缘抖动;阈值 24dp 防手指微颤误切。
+    var chromeBarsVisible by remember { mutableStateOf(true) }
     var scrollAccum = 0
-    val bottomBarScrollThreshold = with(LocalDensity.current) { 8.dp.toPx() }
+    val density = LocalDensity.current
+    val barsScrollThreshold = with(density) { 24.dp.toPx() }
+    val hideTopMinScrollPx = with(density) { 64.dp.roundToPx() }
+    // 当前阅读滚动百分比(0-100):驱动顶栏收起时的静默进度细线
+    var readingPercent by remember { mutableIntStateOf(0) }
     // 阅读模式:readerActive 由 onPageStarted 按哨兵 URL 判定(见 ReaderMode.kt);
-    // 翻译状态:原文块 + 译文结果(底部弹层对照展示,不改写原页 DOM)
+    // 原位双语翻译:译文直接注入阅读页 DOM 对应段落下方,保留图片/代码块/表格与链接
     var readerActive by remember { mutableStateOf(false) }
     var readerLoading by remember { mutableStateOf(false) }
     var translating by remember { mutableStateOf(false) }
     var translateProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var translateOriginals by remember { mutableStateOf<List<String>?>(null) }
     var translateResults by remember { mutableStateOf<List<String?>?>(null) }
-    var showTranslateSheet by remember { mutableStateOf(false) }
-    // 「翻译直达」待接续标记:非阅读模式下点翻译 → 先自动进阅读模式(译文抽块依赖
+    var translateMode by remember { mutableStateOf(TranslateDisplayMode.Bilingual) }
+    // 「翻译直达」待接续标记:非阅读模式下点翻译 → 先自动进阅读模式(原位译文依赖
     // 阅读模板的干净 DOM),阅读页 onPageFinished 后自动接续 startTranslate。
     // 提取失败/手动退出阅读时清除,避免下次进阅读模式被误触发。
     var pendingTranslate by remember { mutableStateOf(false) }
@@ -201,10 +209,17 @@ fun WebViewScreen(
     // factory 里赋值会触发 key 变化 → dispose 循环 → WebView 被提前 destroy → 页面加载中断。
     // 这里 key 用 Unit,仅在离开 composition 时执行一次 onDispose。
     val webViewRef = remember { object { var web: WebView? = null } }
-    // 视频全屏回调 / 翻译协程 / readability.js 文本缓存,同样用 Ref 避免触发重组
+    // 视频全屏回调 / 翻译协程 / 自动阅读延迟协程 / readability.js 文本缓存,同样用 Ref 避免触发重组
     val fullscreenCallbackRef = remember { object { var cb: WebChromeClient.CustomViewCallback? = null } }
     val translateJobRef = remember { object { var job: Job? = null } }
+    val autoReaderJobRef = remember { object { var job: Job? = null; var running: Boolean = false } }
     val readabilityRef = remember { object { var js: String? = null } }
+    // 本会话已自动处理或用户手动退出阅读模式的 URL 集合:防退回原页时死循环重进
+    val autoReaderHandledUrls = remember { mutableSetOf<String>() }
+    val autoReaderHosts by remember(settingsStore) {
+        settingsStore?.autoReaderHostsFlow ?: flowOf(emptySet())
+    }.collectAsStateWithLifecycle(initialValue = emptySet())
+    val currentAutoReaderHosts by rememberUpdatedState(autoReaderHosts)
     // WebView 深色信号 context(见 WebViewConfig.forWebView):运行中明暗切换时
     // 经 setTheme 换 overlay,Chromium 现读主题、下次查询即跟随新明暗
     val themeContextRef = remember { object { var ctx: ContextThemeWrapper? = null } }
@@ -238,10 +253,12 @@ fun WebViewScreen(
     DisposableEffect(Unit) {
         onDispose {
             translateJobRef.job?.cancel()
+            autoReaderJobRef.job?.cancel()
             // 离开页面:进度落库要在 destroy 前读(scrollY 随 destroy 失效)
             flushReadingProgress()
             webViewRef.web?.let { web ->
                 web.removeJavascriptInterface("AndroidBlobSaver")
+                web.removeJavascriptInterface(IMAGE_LIGHTBOX_JS_NAME)
                 (web.parent as? android.view.ViewGroup)?.removeView(web)
                 web.destroy()
             }
@@ -288,10 +305,12 @@ fun WebViewScreen(
             throw e
         }
     }
-    // 视频全屏时返回键先退全屏(声明在上方 BackHandler 之后,同层级后声明者优先)。
-    // onHideCustomView 是 WebChromeClient 公开方法,直接调用即走我们的 override 复位状态。
+    // 视频全屏或图片灯箱打开时,返回键优先关闭全屏覆层
     androidx.activity.compose.BackHandler(enabled = fullscreenView != null) {
         webViewRef.web?.webChromeClient?.onHideCustomView()
+    }
+    androidx.activity.compose.BackHandler(enabled = lightboxState != null) {
+        lightboxState = null
     }
 
     // 存储权限请求(API<29 下载需要)。授权回调里把暂存的任务入队 DownloadManager。
@@ -335,12 +354,20 @@ fun WebViewScreen(
         if (web.url.isNullOrBlank()) web.loadUrl(url) else web.reload()
     }
 
-    /** 进入阅读模式:注入 Readability 提取正文,套模板经 loadDataWithBaseURL 渲染。 */
-    fun enterReaderMode() {
+    /**
+     * 进入阅读模式:注入 Readability 提取正文,套模板经 loadDataWithBaseURL 渲染。
+     * @param silent 自动触发时传 true —— 不显示全屏加载遮罩,提取失败静默留在原页不弹 Toast。
+     */
+    fun enterReaderMode(silent: Boolean = false) {
         val web = webViewRef.web ?: return
-        if (readerLoading) return
+        if (readerLoading || autoReaderJobRef.running) return
+        val targetUrl = currentUrl
         scope.launch {
-            readerLoading = true
+            if (silent) {
+                autoReaderJobRef.running = true
+            } else {
+                readerLoading = true
+            }
             try {
                 // readability.js 文本只读一次 assets,进程内缓存
                 val lib = readabilityRef.js ?: withContext(Dispatchers.IO) {
@@ -348,26 +375,30 @@ fun WebViewScreen(
                 }.also { readabilityRef.js = it }
                 val article = extractReaderArticle(web, lib)
                 if (article == null) {
-                    toast(context.getString(R.string.webview_toast_reader_extract_failed))
-                    // 直达翻译的接续作废:本次没能进阅读模式
+                    if (!silent) {
+                        toast(context.getString(R.string.webview_toast_reader_extract_failed))
+                    }
                     pendingTranslate = false
                     return@launch
                 }
+                // 自动触发期间若用户已跳去其他页面或已在阅读模式,放弃覆盖
+                if (silent && (readerActive || currentUrl != targetUrl)) return@launch
                 // 进入新阅读页前清掉上一页的翻译产物
-                translateOriginals = null
                 translateResults = null
-                showTranslateSheet = false
-                // 模板拼接(数十 KB 级大字符串)挪到 Default 线程;loadDataWithBaseURL
-                // 是 View 调用,回到主线程执行
+                translateMode = TranslateDisplayMode.Bilingual
                 val html = withContext(Dispatchers.Default) { buildReaderHtml(article) }
                 // baseUrl 带哨兵 fragment 标记阅读页;相对路径资源仍按原 URL 解析
                 web.loadDataWithBaseURL(
-                    currentUrl + READER_SENTINEL,
+                    targetUrl + READER_SENTINEL,
                     html,
                     "text/html", "utf-8", null
                 )
             } finally {
-                readerLoading = false
+                if (silent) {
+                    autoReaderJobRef.running = false
+                } else {
+                    readerLoading = false
+                }
             }
         }
     }
@@ -376,47 +407,57 @@ fun WebViewScreen(
     fun exitReaderMode() {
         val web = webViewRef.web ?: return
         translateJobRef.job?.cancel()
+        autoReaderJobRef.job?.cancel()
         pendingTranslate = false
+        // 记录本次会话手动退出,防止回到原页后 onPageFinished 再次自动触发阅读模式
+        if (currentUrl.isNotBlank()) autoReaderHandledUrls += currentUrl
         if (web.canGoBack()) web.goBack() else web.loadUrl(currentUrl)
     }
 
+    /** 切换原位译文显示模式(双语 / 仅译文 / 原文)并立即同步到阅读页 DOM。 */
+    fun switchTranslateMode(newMode: TranslateDisplayMode) {
+        translateMode = newMode
+        webViewRef.web?.let { setTranslationDisplayMode(it, newMode) }
+    }
+
     /**
-     * 整页翻译:抽块 → 打开翻译弹层 → 逐块翻译,每批结果渐进写入弹层状态。
-     * 不改写阅读页 DOM;已有结果(或正在翻译)时直接打开弹层,不重复请求。
+     * 原位双语翻译:抽块 → 逐批翻译 → 每批结果直接注入阅读页 DOM 对应段落下方,
+     * 完整保留图片/代码块/表格与超链接。已有译文时循环切换双语/译文/原文三态。
      */
     fun startTranslate() {
         if (!aiConfig.isReady) {
             showAiConfigDialog = true
             return
         }
-        if (translating || (translateResults != null && translateResults!!.any { it != null })) {
-            showTranslateSheet = true
+        if (translating) return
+        val hasResult = translateResults?.any { it != null } == true
+        if (hasResult) {
+            switchTranslateMode(translateMode.next())
             return
         }
         val web = webViewRef.web ?: return
         translateJobRef.job = scope.launch {
             translating = true
             translateProgress = null
+            translateMode = TranslateDisplayMode.Bilingual
             try {
                 val texts = extractBlockTexts(web)
                 if (texts.isNullOrEmpty() || texts.all { it.isBlank() }) {
                     toast(context.getString(R.string.webview_toast_nothing_to_translate))
                     return@launch
                 }
-                translateOriginals = texts
-                // 占位结果:弹层立即按原文渲染,译文随后逐批填入
                 translateResults = List(texts.size) { null }
-                showTranslateSheet = true
                 val finalResults = translateReaderBlocks(translationRepo, aiConfig, texts) { partial, done, total ->
                     translateResults = partial
                     translateProgress = done to total
+                    applyInlineTranslations(web, partial, translateMode)
                 }
                 if (finalResults.none { it != null }) {
-                    // 全部段落失败:清空结果允许用户再次点击重试,并提示失败
                     translateResults = null
                     toast(context.getString(R.string.translate_failed))
                 } else {
                     translateResults = finalResults
+                    applyInlineTranslations(web, finalResults, translateMode)
                 }
             } finally {
                 translating = false
@@ -450,214 +491,150 @@ fun WebViewScreen(
     // 星标收藏状态:跟随当前真实 URL(站内导航后 currentUrl 变化,星标随之切换)
     val favoriteEntity by remember(currentUrl) { favoritesRepo.observeByUrl(currentUrl) }
         .collectAsStateWithLifecycle(initialValue = null)
+    val isFavorited = favoriteEntity != null
+    val haptics = rememberHaptics()
+    val hasInlineTranslation = translateResults?.any { it != null } == true
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.surface,
-            // WebView 铺到屏幕物理底缘(edge-to-edge,同浏览器惯例):
-            // 底部导航栏 inset 交给悬浮工具栏自带的 navigationBarsPadding 处理。
-            // 若沿用默认 contentWindowInsets(内容止于导航栏上方),转场退出根页后
-            // 导航栏条带区域不会被重绘,残留根页最后的像素(陈旧像素伪影)——
-            // 内容铺满后该区域由不透明的 WebView 持续绘制,伪影无从产生。
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            topBar = {
-                AppTopBar(
-                    title = pageTitle.ifBlank { stringResource(R.string.common_loading) },
-                    subtitle = pageHost.ifBlank { null },
-                    titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        // 内容层:从状态栏下缘铺到屏幕物理底缘(edge-to-edge),位置与尺寸恒定,
+        // 不随顶/底栏显隐平移或重排(平移 WebView 会改变触摸本地坐标系,引发拖动反馈振荡)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    SelectionWebView(ctx.forWebView(darkTheme).also { themeContextRef.ctx = it }).apply {
+                        webViewRef.web = this
+                        configureWebSettings(darkTheme, fontScale)
+                        onQuoteCardSelected = { quote ->
+                            shareQuote = quote
+                            shareExcerpt = null
+                            showShareSheet = true
                         }
-                    },
-                    actions = {
-                        // 收藏当前页(toggle):文字按钮双态(去图标)——已藏 = 报纸红。
-                        // 颜色过渡 + 落定触感:状态切换不再硬跳
-                        val haptics = rememberHaptics()
-                        val isFavorited = favoriteEntity != null
-                        val favColor by animateColorAsState(
-                            targetValue = if (isFavorited) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
-                            label = "favColor"
-                        )
-                        Text(
-                            text = stringResource(
-                                if (isFavorited) R.string.webview_action_unfavorite
-                                else R.string.webview_action_favorite
-                            ),
-                            style = AppText.bodySmall,
-                            fontWeight = if (isFavorited) FontWeight.SemiBold else FontWeight.Normal,
-                            color = favColor,
-                            modifier = Modifier
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable {
-                                    haptics.tick()
-                                    scope.launch {
-                                        val favorited = favoritesRepo.toggle(currentUrl, pageTitle, source)
-                                        toast(
-                                            context.getString(
-                                                if (favorited) R.string.webview_toast_favorited
-                                                else R.string.webview_toast_unfavorited
-                                            )
-                                        )
-                                    }
-                                }
-                                .padding(horizontal = 10.dp, vertical = 12.dp)
-                        )
-                        Box {
-                            // 更多菜单入口:文字按钮(去图标)
-                            Text(
-                                text = stringResource(R.string.tab_more),
-                                style = AppText.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .padding(end = 6.dp)
-                                    .clip(MaterialTheme.shapes.small)
-                                    .clickable { menuExpanded = true }
-                                    .padding(horizontal = 10.dp, vertical = 12.dp)
-                            )
-                            DropdownMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false }
-                            ) {
-                                // 高频导航(后退/前进/阅读模式/分享)已提到底部工具栏,
-                                // 菜单只留低频与场景项
-                                if (!readerActive) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.common_refresh)) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            webViewRef.web?.reload()
-                                        }
-                                    )
-                                    HorizontalDivider()
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.webview_menu_copy_link)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        copyText(currentUrl)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.webview_menu_open_browser)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        openInBrowser(currentUrl)
-                                    }
-                                )
-                            }
+                        onCopyQuoteSelected = { quote ->
+                            copyToClipboard(context, formatQuoteText(quote, pageTitle, currentUrl))
                         }
-                    }
-                )
-            }
-        ) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-            ) {
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx.forWebView(darkTheme).also { themeContextRef.ctx = it }).apply {
-                            webViewRef.web = this
-                            configureWebSettings(darkTheme, fontScale)
-                            // 滚动隐现底部栏:按方向累积位移,超阈值切换显隐;方向反转先清零
-                            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-                                val dy = scrollY - oldScrollY
-                                if (dy != 0) {
-                                    if ((scrollAccum > 0) != (dy > 0)) scrollAccum = 0
-                                    scrollAccum += dy
-                                    if (scrollAccum > bottomBarScrollThreshold && webBottomBarVisible) {
-                                        webBottomBarVisible = false
-                                        scrollAccum = 0
-                                    } else if (scrollAccum < -bottomBarScrollThreshold && !webBottomBarVisible) {
-                                        webBottomBarVisible = true
-                                        scrollAccum = 0
-                                    }
-                                }
-                                // 阅读进度:节流只写 Ref(阅读模式是另一套内容,不记录)
-                                if (!readerActive) {
-                                    readingProgressRef.percent = computeReadingPercent(this)
-                                    readingProgressRef.url = currentUrl
+                        // 滚动同步隐现顶栏与底栏:向下滚过顶栏高度后收起进入沉浸阅读,向上滚动或回顶滑回
+                        setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                            val dy = scrollY - oldScrollY
+                            if (dy != 0) {
+                                if ((scrollAccum > 0) != (dy > 0)) scrollAccum = 0
+                                scrollAccum += dy
+                                if (scrollY <= 8 && !chromeBarsVisible) {
+                                    chromeBarsVisible = true
+                                    scrollAccum = 0
+                                } else if (scrollAccum > barsScrollThreshold &&
+                                    scrollY > hideTopMinScrollPx &&
+                                    chromeBarsVisible
+                                ) {
+                                    chromeBarsVisible = false
+                                    scrollAccum = 0
+                                } else if (scrollAccum < -barsScrollThreshold && !chromeBarsVisible) {
+                                    chromeBarsVisible = true
+                                    scrollAccum = 0
                                 }
                             }
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView,
-                                    request: WebResourceRequest
-                                ): Boolean {
-                                    // 子框架(iframe 等)导航不拦截,交 WebView 自己处理;
-                                    // 主帧按 scheme 分流:
-                                    //  - http(s)/about/data:返回 false 原生加载,保留 POST
-                                    //    与跳转语义(此前 loadUrl+true 会丢 POST 数据);
-                                    //  - blob: 下载由 DownloadListener 托管,导航层忽略;
-                                    //  - javascript: 拒绝执行(防注入);
-                                    //  - 其余 scheme(intent://、weixin://、mailto:、tel:…)
-                                    //    唤起外部 App,失败时优雅降级。
-                                    if (!request.isForMainFrame) return false
-                                    val uri = request.url
-                                    when (uri.scheme?.lowercase()) {
-                                        "http", "https", "about", "data" -> return false
-                                        "blob", "javascript" -> return true
-                                    }
-                                    handleExternalUri(view.context, uri)
-                                    return true
+                            // 阅读进度(普通页与阅读模式均记录):同时驱动顶部静默进度线与落库
+                            val pct = computeReadingPercent(this)
+                            if (pct != readingPercent) readingPercent = pct
+                            if (currentUrl.isNotBlank()) {
+                                readingProgressRef.percent = pct
+                                readingProgressRef.url = currentUrl
+                            }
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: WebResourceRequest
+                            ): Boolean {
+                                if (!request.isForMainFrame) return false
+                                val uri = request.url
+                                when (uri.scheme?.lowercase()) {
+                                    "http", "https", "about", "data" -> return false
+                                    "blob", "javascript" -> return true
                                 }
+                                handleExternalUri(view.context, uri)
+                                return true
+                            }
 
-                                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                                    loading = true
-                                    loadError = null
-                                    // 新页面起始:底部栏复位为可见(浏览器惯例)
-                                    webBottomBarVisible = true
-                                    // 离开当前页(站内跳转/进出阅读模式):旧页进度先落库再清空,
-                                    // 防止归到新 URL 头上;恢复提示同时隐藏
-                                    flushReadingProgress()
-                                    resumeProgress = null
-                                    val isReader = url?.endsWith(READER_SENTINEL) == true
-                                    if (!isReader) {
-                                        // 离开阅读页(点链接/回退/退出):清理翻译状态
-                                        translateJobRef.job?.cancel()
-                                        translating = false
-                                        translateProgress = null
-                                        translateOriginals = null
-                                        translateResults = null
-                                        showTranslateSheet = false
-                                    }
-                                    readerActive = isReader
+                            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                                loading = true
+                                loadError = null
+                                autoReaderJobRef.job?.cancel()
+                                // 新页面起始:顶/底栏复位为可见,静默进度归零
+                                chromeBarsVisible = true
+                                readingPercent = 0
+                                // 离开当前页(站内跳转/进出阅读模式):旧页进度先落库再清空,
+                                // 防止归到新 URL 头上;恢复提示同时隐藏
+                                flushReadingProgress()
+                                resumeProgress = null
+                                val isReader = url?.endsWith(READER_SENTINEL) == true
+                                if (!isReader) {
+                                    // 离开阅读页(点链接/回退/退出):清理翻译状态
+                                    translateJobRef.job?.cancel()
+                                    translating = false
+                                    translateProgress = null
+                                    translateResults = null
+                                    translateMode = TranslateDisplayMode.Bilingual
                                 }
+                                readerActive = isReader
+                            }
 
-                                override fun onPageFinished(view: WebView, url: String?) {
-                                    pageTitle = view.title ?: title
-                                    // 阅读页 URL 带哨兵,剥掉后再用于分享/复制/历史
-                                    val finishedUrl = url?.removeSuffix(READER_SENTINEL)
-                                    currentUrl = finishedUrl ?: currentUrl
-                                    loading = false
-                                    // 「翻译直达」接续:阅读页 DOM 就绪后自动开始翻译
-                                    if (readerActive && pendingTranslate) {
-                                        pendingTranslate = false
-                                        startTranslate()
-                                    }
-                                    webCanGoBack = view.canGoBack()
-                                    webCanGoForward = view.canGoForward()
-                                    // 回写真实标题到浏览历史(用最终落地 URL,跟随重定向)
-                                    val resolvedUrl = finishedUrl ?: currentUrl
-                                    val resolvedTitle = view.title?.takeIf { it.isNotBlank() }
-                                    if (resolvedTitle != null) onTitleResolved(resolvedUrl, resolvedTitle)
-                                    // 「继续上次阅读」:查上次进度,深浅适中才提示;每 URL 每会话一次
-                                    if (!readerActive && resolvedUrl.isNotBlank()) {
-                                        scope.launch {
-                                            val saved = browseHistoryRepo.progressOf(resolvedUrl)
-                                            if (saved in RESUME_PROGRESS_MIN..RESUME_PROGRESS_MAX &&
-                                                resolvedUrl !in resumeShownUrls
-                                            ) {
-                                                resumeShownUrls += resolvedUrl
-                                                resumeProgress = saved
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                pageTitle = view.title ?: title
+                                // 阅读页 URL 带哨兵,剥掉后再用于分享/复制/历史
+                                val finishedUrl = url?.removeSuffix(READER_SENTINEL)
+                                currentUrl = finishedUrl ?: currentUrl
+                                loading = false
+                                // 「翻译直达」接续:阅读页 DOM 就绪后自动开始原位翻译
+                                if (readerActive && pendingTranslate) {
+                                    pendingTranslate = false
+                                    startTranslate()
+                                }
+                                webCanGoBack = view.canGoBack()
+                                webCanGoForward = view.canGoForward()
+                                // 注入图片灯箱点击监听(普通网页与阅读模式均生效,幂等防重绑)
+                                injectImageLightboxScript(view)
+                                // 回写真实标题到浏览历史(用最终落地 URL,跟随重定向)
+                                val resolvedUrl = finishedUrl ?: currentUrl
+                                val resolvedTitle = view.title?.takeIf { it.isNotBlank() }
+                                if (resolvedTitle != null) onTitleResolved(resolvedUrl, resolvedTitle)
+                                // 按域名自动进入阅读模式:每个 URL 本会话只自动尝试一次,静默降级不打扰
+                                if (!readerActive &&
+                                    resolvedUrl.isNotBlank() &&
+                                    resolvedUrl !in autoReaderHandledUrls
+                                ) {
+                                    val normalizedHost = normalizeReaderHost(resolvedUrl)
+                                    if (normalizedHost != null && normalizedHost in currentAutoReaderHosts) {
+                                        autoReaderHandledUrls += resolvedUrl
+                                        autoReaderJobRef.job?.cancel()
+                                        autoReaderJobRef.job = scope.launch {
+                                            delay(AUTO_READER_DELAY_MS)
+                                            if (!readerActive && !loading && currentUrl == resolvedUrl) {
+                                                enterReaderMode(silent = true)
                                             }
                                         }
                                     }
                                 }
+                                // 「继续上次阅读」:查上次进度,深浅适中才提示;每 URL 每会话一次
+                                if (resolvedUrl.isNotBlank()) {
+                                    scope.launch {
+                                        val saved = browseHistoryRepo.progressOf(resolvedUrl)
+                                        if (saved in RESUME_PROGRESS_MIN..RESUME_PROGRESS_MAX &&
+                                            resolvedUrl !in resumeShownUrls
+                                        ) {
+                                            resumeShownUrls += resolvedUrl
+                                            resumeProgress = saved
+                                        }
+                                    }
+                                }
+                            }
 
                                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                                     // 站内跳转/回退都会更新历史栈,同步「可回退/前进」状态
@@ -747,6 +724,10 @@ fun WebViewScreen(
                                 },
                                 "AndroidBlobSaver"
                             )
+                            addJavascriptInterface(
+                                ImageLightboxBridge { state -> lightboxState = state },
+                                IMAGE_LIGHTBOX_JS_NAME
+                            )
                             setDownloadListener { downloadUrl, userAgent, contentDisposition, mimetype, _ ->
                                 when {
                                     downloadUrl.startsWith("blob:", ignoreCase = true) ->
@@ -790,16 +771,15 @@ fun WebViewScreen(
                         }
                 )
 
-                // 顶部加载进度条(2dp 细线,加载完成淡出)
-                TopProgressBar(loading = loading, progress = { progress / 100f })
-
-                // 主帧加载失败:错误态覆盖(挡住 WebView 自带的错误页),可重试
+                // 主帧加载失败:错误态覆盖(挡住 WebView 自带的错误页),支持重试与浏览器打开
                 loadError?.let { err ->
                     ErrorState(
                         message = err,
                         onRetry = { retryLoad() },
                         title = stringResource(R.string.webview_error_title),
-                        modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+                        secondaryActionLabel = stringResource(R.string.webview_menu_open_browser),
+                        onSecondaryAction = { openInBrowser(cleanShareUrl(currentUrl)) }
                     )
                 }
 
@@ -818,6 +798,141 @@ fun WebViewScreen(
                         LoadingState()
                     }
                 }
+            }
+
+        // 顶部沉浸层:状态栏安全垫 + 随滚动隐现的顶栏 + 顶部进度线(加载/翻译/静默阅读进度)
+        if (fullscreenView == null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .statusBarsPadding()
+                )
+                AnimatedVisibility(
+                    visible = chromeBarsVisible,
+                    enter = slideInVertically(initialOffsetY = { -it }),
+                    exit = slideOutVertically(targetOffsetY = { -it })
+                ) {
+                    AppTopBar(
+                        title = pageTitle.ifBlank { stringResource(R.string.common_loading) },
+                        subtitle = pageHost.ifBlank { null },
+                        titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
+                        applyTopInset = false,
+                        navigationIcon = {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.common_back)
+                                )
+                            }
+                        },
+                        actions = {
+                            Box {
+                                Text(
+                                    text = stringResource(R.string.tab_more),
+                                    style = AppText.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(end = 6.dp)
+                                        .clip(MaterialTheme.shapes.small)
+                                        .clickable { menuExpanded = true }
+                                        .padding(horizontal = 10.dp, vertical = 12.dp)
+                                )
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false }
+                                ) {
+                                    if (webCanGoForward) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.webview_bar_forward)) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                webViewRef.web?.goForward()
+                                            }
+                                        )
+                                    }
+                                    if (!readerActive) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.common_refresh)) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                webViewRef.web?.reload()
+                                            }
+                                        )
+                                    }
+                                    if (webCanGoForward || !readerActive) {
+                                        HorizontalDivider()
+                                    }
+                                    val autoReaderHost = normalizeReaderHost(currentUrl)
+                                    if (settingsStore != null && autoReaderHost != null) {
+                                        val autoEnabled = autoReaderHost in autoReaderHosts
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    stringResource(
+                                                        if (autoEnabled) R.string.webview_menu_auto_reader_on
+                                                        else R.string.webview_menu_auto_reader_off
+                                                    )
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpanded = false
+                                                scope.launch {
+                                                    val nowEnabled = settingsStore.toggleAutoReaderHost(autoReaderHost)
+                                                    toast(
+                                                        context.getString(
+                                                            if (nowEnabled) R.string.webview_toast_auto_reader_enabled
+                                                            else R.string.webview_toast_auto_reader_disabled,
+                                                            autoReaderHost
+                                                        )
+                                                    )
+                                                    if (nowEnabled && !readerActive) {
+                                                        enterReaderMode()
+                                                    }
+                                                }
+                                            }
+                                        )
+                                        HorizontalDivider()
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.webview_menu_copy_link)) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            copyText(cleanShareUrl(currentUrl))
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.webview_menu_open_browser)) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            openInBrowser(cleanShareUrl(currentUrl))
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    )
+                }
+                val trProgressFraction = translateProgress
+                    ?.takeIf { it.second > 0 }
+                    ?.let { it.first.toFloat() / it.second }
+                val barVisible = loading || translating || (!chromeBarsVisible && readingPercent > 0)
+                val barSubtle = !loading && !translating
+                val barFraction = when {
+                    loading -> progress / 100f
+                    translating -> trProgressFraction ?: 0.12f
+                    else -> readingPercent / 100f
+                }
+                TopProgressBar(
+                    visible = barVisible,
+                    progress = { barFraction.coerceIn(0f, 1f) },
+                    subtle = barSubtle
+                )
             }
         }
 
@@ -870,26 +985,58 @@ fun WebViewScreen(
             }
         }
 
+        // 原位双语悬浮控制条:翻译中常驻,完成后随工具栏显隐(不遮挡正文阅读)
+        if (fullscreenView == null) {
+            val showInlineBar = readerActive &&
+                (translating || (hasInlineTranslation && chromeBarsVisible)) &&
+                resumeProgress == null
+            AnimatedVisibility(
+                visible = showInlineBar,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (chromeBarsVisible) 60.dp else 16.dp),
+                enter = fadeIn(tween(Motion.SHORT)),
+                exit = fadeOut(tween(Motion.SHORT))
+            ) {
+                InlineTranslateBar(
+                    translating = translating,
+                    progress = translateProgress,
+                    mode = translateMode,
+                    hasTranslatedContent = hasInlineTranslation,
+                    onSelectMode = { switchTranslateMode(it) },
+                    onCopyTranslated = {
+                        val text = joinTranslatedText(translateResults)
+                        if (text.isNotEmpty()) {
+                            copyToClipboard(context, text)
+                        }
+                    },
+                    onCancel = { translateJobRef.job?.cancel() }
+                )
+            }
+        }
+
         // 底部工具栏:悬浮在 WebView 之上(网页布局高度固定,栏隐现不触发网页重排)。
-        // 网页向下滚动时向下滑出以扩大阅读空间,向上滚动/打开新页时滑回;视频全屏时隐藏。
+        // 精简为 5 项高频操作:后退 / 阅读模式 / 翻译三态 / 收藏 / 分享。
         if (fullscreenView == null) {
             AnimatedVisibility(
-                visible = webBottomBarVisible,
+                visible = chromeBarsVisible,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically(initialOffsetY = { it }),
                 exit = slideOutVertically(targetOffsetY = { it })
             ) {
                 WebBottomBar(
                     canGoBack = webCanGoBack,
-                    canGoForward = webCanGoForward,
                     readerActive = readerActive,
                     readerLoading = readerLoading,
                     translateEnabled = aiConfig.translateEnabled,
-                    translateActive = translating || translateResults != null,
+                    translating = translating,
+                    hasInlineTranslation = hasInlineTranslation,
+                    translateMode = translateMode,
+                    isFavorited = isFavorited,
                     onBack = { webViewRef.web?.goBack() },
-                    onForward = { webViewRef.web?.goForward() },
                     onToggleReader = { if (readerActive) exitReaderMode() else enterReaderMode() },
-                    // 翻译直达:先校验 AI 配置就绪,再按需进阅读模式接续翻译
+                    // 翻译直达:先校验 AI 配置就绪,再按需进阅读模式接续原位翻译;已有译文则循环切三态
                     onTranslate = {
                         if (!aiConfig.isReady) {
                             showAiConfigDialog = true
@@ -900,9 +1047,41 @@ fun WebViewScreen(
                             startTranslate()
                         }
                     },
-                    onShare = { shareUrl(context, pageTitle, currentUrl) }
+                    onToggleFavorite = {
+                        haptics.tick()
+                        scope.launch {
+                            val favorited = favoritesRepo.toggle(currentUrl, pageTitle, source)
+                            toast(
+                                context.getString(
+                                    if (favorited) R.string.webview_toast_favorited
+                                    else R.string.webview_toast_unfavorited
+                                )
+                            )
+                        }
+                    },
+                    onShare = {
+                        shareQuote = null
+                        shareExcerpt = null
+                        showShareSheet = true
+                        webViewRef.web?.let { web ->
+                            scope.launch {
+                                shareExcerpt = extractPageExcerpt(web)
+                            }
+                        }
+                    }
                 )
             }
+        }
+
+        // 图片灯箱全屏覆盖层:点击正文大图呼出,支持双指缩放、左右切图、保存与分享
+        lightboxState?.let { state ->
+            ImageLightboxOverlay(
+                state = state,
+                refererUrl = currentUrl,
+                onSaveImage = { imgUrl -> savePressedImage(imgUrl) },
+                onShareImage = { imgUrl -> shareText(context, pageTitle, imgUrl) },
+                onDismiss = { lightboxState = null }
+            )
         }
 
         // HTML5 视频全屏覆盖层:盖住顶栏与 WebView,黑底(视频功能色,与主题无关)
@@ -974,16 +1153,20 @@ fun WebViewScreen(
         }
     }
 
-    // 翻译弹层:原文/译文对照,逐批渐进刷新;半屏起步,可拖拽全屏/拖下关闭
-    val sheetOriginals = translateOriginals
-    if (showTranslateSheet && sheetOriginals != null) {
-        TranslateSheet(
-            originals = sheetOriginals,
-            results = translateResults,
-            progress = translateProgress,
-            translating = translating,
-            onCancelTranslate = { translateJobRef.job?.cancel() },
-            onDismiss = { showTranslateSheet = false }
+    // 分享底部弹层:文章卡片 / 划词金句卡片预览 + 多格式快捷分享
+    if (showShareSheet) {
+        ShareSheet(
+            title = pageTitle,
+            url = currentUrl,
+            source = source,
+            excerpt = shareExcerpt,
+            initialDarkCard = darkTheme,
+            onOpenInBrowser = { targetUrl -> openInBrowser(targetUrl) },
+            onDismiss = {
+                showShareSheet = false
+                shareQuote = null
+            },
+            quote = shareQuote
         )
     }
 
@@ -1036,3 +1219,5 @@ private const val RESUME_PROGRESS_MIN = 8
 private const val RESUME_PROGRESS_MAX = 92
 // 恢复提示自动消失时长(毫秒)
 private const val RESUME_HINT_DISMISS_MS = 6_000L
+// 按域名自动进入阅读模式前的短暂等待(给 SPA/动态博客留出首屏挂载窗口)
+private const val AUTO_READER_DELAY_MS = 300L

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.peng.ainewshub.data.prefs.AppLanguage
 import kotlinx.coroutines.flow.Flow
@@ -183,6 +184,45 @@ class SettingsStore(context: Context) {
             if (key.isEmpty()) null else key to ms
         }.toMap()
 
+    // ===== 按域名自动进入阅读模式 =====
+
+    /** 已开启「自动进入阅读模式」的归一化域名集合(小写,去 www./m.)。 */
+    val autoReaderHostsFlow: Flow<Set<String>> = dataStore.data.map { p ->
+        p[KEY_AUTO_READER_HOSTS].orEmpty()
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    /**
+     * 切换某域名的自动阅读开关。
+     * @return 切换后的新状态(true=已开启,false=已关闭)。
+     */
+    suspend fun toggleAutoReaderHost(host: String): Boolean {
+        val key = host.trim().lowercase()
+        if (key.isEmpty()) return false
+        var enabled = false
+        dataStore.edit { p ->
+            val old = p[KEY_AUTO_READER_HOSTS].orEmpty()
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            enabled = if (key in old) {
+                old.remove(key)
+                false
+            } else {
+                // 上限保护:超出时按字典序裁旧防无限膨胀
+                if (old.size >= MAX_AUTO_READER_HOSTS) {
+                    old.sorted().firstOrNull()?.let { old.remove(it) }
+                }
+                old.add(key)
+                true
+            }
+            p[KEY_AUTO_READER_HOSTS] = old
+        }
+        return enabled
+    }
+
     private companion object {
         val KEY_THEME = stringPreferencesKey("theme_mode")
         val KEY_FONT_SCALE = stringPreferencesKey("font_scale")
@@ -191,6 +231,8 @@ class SettingsStore(context: Context) {
         val KEY_SOURCE_ORDER = stringPreferencesKey("source_order")
         val KEY_SUMMARY_SEEN = stringPreferencesKey("summary_seen")
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val KEY_AUTO_READER_HOSTS = stringSetPreferencesKey("auto_reader_hosts")
         const val MAX_SEARCH_HISTORY = 10
+        const val MAX_AUTO_READER_HOSTS = 200
     }
 }

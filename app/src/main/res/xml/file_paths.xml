@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- FileProvider 暴露路径白名单:仅应用内更新下载目录(data/UpdateDownloader.kt),
-     供系统安装器以 content:// 读取 APK;Android 7+ 禁止 file:// 直发安装 -->
+<!-- FileProvider 暴露路径白名单:
+     - updates/: 应用内更新下载目录(data/UpdateDownloader.kt),供系统安装器读取 APK
+     - share_cards/: WebView 分享卡片临时 PNG(ui/webview/ShareCardRenderer.kt),供系统分享读取 -->
 <paths>
     <cache-path
         name="updates"
         path="updates/" />
+    <cache-path
+        name="share_cards"
+        path="share_cards/" />
 </paths>
