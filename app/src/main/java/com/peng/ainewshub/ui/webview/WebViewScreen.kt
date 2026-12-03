@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -67,12 +66,19 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONTokener
+import kotlin.coroutines.resume
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -82,11 +88,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.data.prefs.AiConfig
+import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
+import com.peng.ainewshub.data.repo.ShortContentException
 import com.peng.ainewshub.data.repo.TranslationRepository
+import com.peng.ainewshub.data.repo.formatSummaryForCopy
+import com.peng.ainewshub.data.repo.stripHtmlToPlainText
 import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.LoadingState
+import com.peng.ainewshub.ui.toUiError
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
@@ -158,6 +169,7 @@ fun WebViewScreen(
     val scope = rememberCoroutineScope()
     // 无 DI,Repository 就地构造(与项目惯例一致);翻译缓存/用量统计由仓库内部处理
     val translationRepo = remember { TranslationRepository.get(context) }
+    val summaryRepo = remember { ArticleSummaryRepository(context) }
     // 阅读模式正文磁盘缓存(cacheDir/reader_cache/):已读文章二次打开秒开,自动随缓存清理
     val readerCache = remember { ReaderArticleCache(context) }
 
@@ -180,6 +192,14 @@ fun WebViewScreen(
     var showShareSheet by remember { mutableStateOf(false) }
     var shareExcerpt by remember { mutableStateOf<String?>(null) }
     var shareQuote by remember { mutableStateOf<String?>(null) }
+    // AI 网页总结弹层状态与缓存命中标记(顶栏「总结」入口在 summaryEnabled 开启时显示)
+    var showSummarySheet by remember { mutableStateOf(false) }
+    var summaryState by remember { mutableStateOf<AiSummaryUiState?>(null) }
+    var hasSummaryCache by remember { mutableStateOf(false) }
+    val summaryLang = remember(context.resources.configuration) {
+        val lang = context.resources.configuration.locales[0]?.language.orEmpty()
+        if (lang.equals("en", ignoreCase = true)) "en" else "zh"
+    }
     // 全屏视频:onShowCustomView 给的 View 非空即覆盖全屏;图片灯箱:点击正文大图非空即全屏看图
     var fullscreenView by remember { mutableStateOf<View?>(null) }
     var lightboxState by remember { mutableStateOf<LightboxState?>(null) }
@@ -214,6 +234,7 @@ fun WebViewScreen(
     // 视频全屏回调 / 翻译协程 / 自动阅读延迟协程 / readability.js 文本缓存,同样用 Ref 避免触发重组
     val fullscreenCallbackRef = remember { object { var cb: WebChromeClient.CustomViewCallback? = null } }
     val translateJobRef = remember { object { var job: Job? = null } }
+    val summaryJobRef = remember { object { var job: Job? = null } }
     val autoReaderJobRef = remember { object { var job: Job? = null; var running: Boolean = false } }
     val readabilityRef = remember { object { var js: String? = null } }
     // 本会话已自动处理或用户手动退出阅读模式的 URL 集合:防退回原页时死循环重进
@@ -255,6 +276,7 @@ fun WebViewScreen(
     DisposableEffect(Unit) {
         onDispose {
             translateJobRef.job?.cancel()
+            summaryJobRef.job?.cancel()
             autoReaderJobRef.job?.cancel()
             // 离开页面:进度落库要在 destroy 前读(scrollY 随 destroy 失效)
             flushReadingProgress()
@@ -449,6 +471,106 @@ fun WebViewScreen(
     }
 
     /**
+     * 切换 URL 或语言时同步缓存高亮状态,并取消旧页尚未完成的总结任务。
+     */
+    LaunchedEffect(currentUrl, aiConfig.summaryEnabled, summaryLang) {
+        summaryJobRef.job?.cancel()
+        summaryState = null
+        hasSummaryCache = if (aiConfig.summaryEnabled && currentUrl.isNotBlank()) {
+            summaryRepo.hasCached(currentUrl, summaryLang)
+        } else {
+            false
+        }
+    }
+
+    /**
+     * 静默提取当前页正文纯文本供 AI 总结使用(不切入阅读模式、不改写页面 DOM):
+     * 1. 优先命中 [ReaderArticleCache](零 JS 开销);
+     * 2. 阅读模式下直接读当前 DOM 文本;
+     * 3. 普通页静默运行 Readability(成功顺手回写缓存),失败则兜底取 body.innerText。
+     */
+    suspend fun extractTextForSummary(targetUrl: String): String? {
+        val cached = readerCache.get(targetUrl)
+        if (cached != null) {
+            return withContext(Dispatchers.Default) { stripHtmlToPlainText(cached.contentHtml) }
+        }
+        val web = webViewRef.web ?: return null
+        if (readerActive) {
+            return extractPagePlainText(web)
+        }
+        val lib = readabilityRef.js ?: withContext(Dispatchers.IO) {
+            context.assets.open("readability.js").bufferedReader().use { it.readText() }
+        }.also { readabilityRef.js = it }
+        val article = extractReaderArticle(web, lib)
+        if (article != null) {
+            readerCache.put(targetUrl, article)
+            return withContext(Dispatchers.Default) { stripHtmlToPlainText(article.contentHtml) }
+        }
+        return extractPagePlainText(web)
+    }
+
+    /** 打开网页 AI 总结弹层:未配 AI 引导去设置;优先命中缓存,未命中或强制刷新时发起请求。 */
+    fun openSummary(forceRefresh: Boolean = false) {
+        if (!aiConfig.isSummaryReady) {
+            showAiConfigDialog = true
+            return
+        }
+        showSummarySheet = true
+        if (!forceRefresh && summaryState is AiSummaryUiState.Success) return
+        if (!forceRefresh && summaryState is AiSummaryUiState.Loading) return
+
+        val targetUrl = currentUrl
+        val targetTitle = pageTitle
+        summaryJobRef.job?.cancel()
+        summaryJobRef.job = scope.launch {
+            if (!forceRefresh) {
+                val cached = summaryRepo.getCached(targetUrl, summaryLang)
+                if (cached != null) {
+                    summaryState = AiSummaryUiState.Success(cached)
+                    hasSummaryCache = true
+                    return@launch
+                }
+            }
+            summaryState = AiSummaryUiState.Loading(aiConfig.summaryThinkingEnabled)
+            val text = extractTextForSummary(targetUrl)
+            if (text.isNullOrBlank()) {
+                summaryState = AiSummaryUiState.Error(
+                    message = context.getString(R.string.webview_summary_extract_failed),
+                    canRetry = true
+                )
+                return@launch
+            }
+            val result = summaryRepo.summarize(
+                url = targetUrl,
+                title = targetTitle,
+                rawContent = text,
+                lang = summaryLang,
+                config = aiConfig,
+                forceRefresh = forceRefresh
+            )
+            if (currentUrl != targetUrl) return@launch
+            result
+                .onSuccess { summary ->
+                    summaryState = AiSummaryUiState.Success(summary)
+                    hasSummaryCache = true
+                }
+                .onFailure { e ->
+                    summaryState = if (e is ShortContentException) {
+                        AiSummaryUiState.Error(
+                            message = context.getString(R.string.webview_summary_too_short),
+                            canRetry = false
+                        )
+                    } else {
+                        AiSummaryUiState.Error(
+                            message = e.toUiError(context).message,
+                            canRetry = true
+                        )
+                    }
+                }
+        }
+    }
+
+    /**
      * 原位双语翻译:抽块 → 逐批翻译 → 每批结果直接注入阅读页 DOM 对应段落下方,
      * 完整保留图片/代码块/表格与超链接。已有译文时循环切换双语/译文/原文三态。
      */
@@ -528,17 +650,147 @@ fun WebViewScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
     ) {
-        // 内容层:从状态栏下缘铺到屏幕物理底缘(edge-to-edge),位置与尺寸恒定,
-        // 不随顶/底栏显隐平移或重排(平移 WebView 会改变触摸本地坐标系,引发拖动反馈振荡)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-        ) {
-            AndroidView(
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 顶栏固定占位(视频全屏时隐藏):避免遮挡网页顶部导航栏与标题,且 WebView 尺寸恒定不引发滚动抖动;
+            // zIndex(1f) 确保顶栏在绘制阶段晚于下方 AndroidView(WebView),防止 WebView 首次 attach 硬件层盖住顶栏。
+            if (fullscreenView == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(1f)
+                ) {
+                    AppTopBar(
+                    title = pageTitle.ifBlank { stringResource(R.string.common_loading) },
+                    subtitle = pageHost.ifBlank { null },
+                    titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
+                    applyTopInset = true,
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.common_back)
+                            )
+                        }
+                    },
+                    actions = {
+                        if (aiConfig.summaryEnabled) {
+                            Text(
+                                text = stringResource(R.string.webview_action_summary),
+                                style = AppText.bodySmall,
+                                fontWeight = if (hasSummaryCache) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (hasSummaryCache) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable { openSummary(forceRefresh = false) }
+                                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                            )
+                        }
+                        Box {
+                            Text(
+                                text = stringResource(R.string.tab_more),
+                                style = AppText.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(end = 6.dp)
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable { menuExpanded = true }
+                                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                            )
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false }
+                            ) {
+                                if (webCanGoForward) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.webview_bar_forward)) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            webViewRef.web?.goForward()
+                                        }
+                                    )
+                                }
+                                if (!readerActive) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.common_refresh)) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            scope.launch { readerCache.remove(currentUrl) }
+                                            webViewRef.web?.reload()
+                                        }
+                                    )
+                                }
+                                if (webCanGoForward || !readerActive) {
+                                    HorizontalDivider()
+                                }
+                                val autoReaderHost = normalizeReaderHost(currentUrl)
+                                if (settingsStore != null && autoReaderHost != null) {
+                                    val autoEnabled = autoReaderHost in autoReaderHosts
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(
+                                                    if (autoEnabled) R.string.webview_menu_auto_reader_on
+                                                    else R.string.webview_menu_auto_reader_off
+                                                )
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            scope.launch {
+                                                val nowEnabled = settingsStore.toggleAutoReaderHost(autoReaderHost)
+                                                toast(
+                                                    context.getString(
+                                                        if (nowEnabled) R.string.webview_toast_auto_reader_enabled
+                                                        else R.string.webview_toast_auto_reader_disabled,
+                                                        autoReaderHost
+                                                    )
+                                                )
+                                                if (nowEnabled && !readerActive) {
+                                                    enterReaderMode()
+                                                }
+                                            }
+                                        }
+                                    )
+                                    HorizontalDivider()
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.webview_menu_copy_link)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        copyText(cleanShareUrl(currentUrl))
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.webview_menu_open_browser)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        openInBrowser(cleanShareUrl(currentUrl))
+                                    }
+                                )
+                            }
+                        }
+                    }
+                )
+                }
+            }
+
+            // 内容层:从顶栏下缘铺到屏幕物理底缘,尺寸恒定;clipToBounds 限制 WebView/缩放不越界到顶栏
+            val webSurfaceArgb = MaterialTheme.colorScheme.surface.toArgb()
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+            ) {
+                AndroidView(
                 factory = { ctx ->
                     SelectionWebView(ctx.forWebView(darkTheme).also { themeContextRef.ctx = it }).apply {
                         webViewRef.web = this
+                        setBackgroundColor(webSurfaceArgb)
                         configureWebSettings(darkTheme, fontScale)
                         onQuoteCardSelected = { quote ->
                             shareQuote = quote
@@ -786,6 +1038,7 @@ fun WebViewScreen(
                     },
                     update = { web ->
                         // 运行时切换主题/字号档位:即时生效
+                        web.setBackgroundColor(webSurfaceArgb)
                         themeContextRef.ctx?.setTheme(webThemeOverlayRes(darkTheme))
                         applyDarkTheme(web.settings, darkTheme)
                         web.settings.textZoom = (fontScale.scale * 100).roundToInt()
@@ -826,142 +1079,30 @@ fun WebViewScreen(
                         LoadingState()
                     }
                 }
-            }
-
-        // 顶部沉浸层:状态栏安全垫 + 随滚动隐现的顶栏 + 顶部进度线(加载/翻译/静默阅读进度)
-        if (fullscreenView == null) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .statusBarsPadding()
-                )
-                AnimatedVisibility(
-                    visible = chromeBarsVisible,
-                    enter = slideInVertically(initialOffsetY = { -it }),
-                    exit = slideOutVertically(targetOffsetY = { -it })
-                ) {
-                    AppTopBar(
-                        title = pageTitle.ifBlank { stringResource(R.string.common_loading) },
-                        subtitle = pageHost.ifBlank { null },
-                        titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                        applyTopInset = false,
-                        navigationIcon = {
-                            IconButton(onClick = onBack) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(R.string.common_back)
-                                )
-                            }
-                        },
-                        actions = {
-                            Box {
-                                Text(
-                                    text = stringResource(R.string.tab_more),
-                                    style = AppText.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .padding(end = 6.dp)
-                                        .clip(MaterialTheme.shapes.small)
-                                        .clickable { menuExpanded = true }
-                                        .padding(horizontal = 10.dp, vertical = 12.dp)
-                                )
-                                DropdownMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false }
-                                ) {
-                                    if (webCanGoForward) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.webview_bar_forward)) },
-                                            onClick = {
-                                                menuExpanded = false
-                                                webViewRef.web?.goForward()
-                                            }
-                                        )
-                                    }
-                                    if (!readerActive) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.common_refresh)) },
-                                            onClick = {
-                                                menuExpanded = false
-                                                scope.launch { readerCache.remove(currentUrl) }
-                                                webViewRef.web?.reload()
-                                            }
-                                        )
-                                    }
-                                    if (webCanGoForward || !readerActive) {
-                                        HorizontalDivider()
-                                    }
-                                    val autoReaderHost = normalizeReaderHost(currentUrl)
-                                    if (settingsStore != null && autoReaderHost != null) {
-                                        val autoEnabled = autoReaderHost in autoReaderHosts
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    stringResource(
-                                                        if (autoEnabled) R.string.webview_menu_auto_reader_on
-                                                        else R.string.webview_menu_auto_reader_off
-                                                    )
-                                                )
-                                            },
-                                            onClick = {
-                                                menuExpanded = false
-                                                scope.launch {
-                                                    val nowEnabled = settingsStore.toggleAutoReaderHost(autoReaderHost)
-                                                    toast(
-                                                        context.getString(
-                                                            if (nowEnabled) R.string.webview_toast_auto_reader_enabled
-                                                            else R.string.webview_toast_auto_reader_disabled,
-                                                            autoReaderHost
-                                                        )
-                                                    )
-                                                    if (nowEnabled && !readerActive) {
-                                                        enterReaderMode()
-                                                    }
-                                                }
-                                            }
-                                        )
-                                        HorizontalDivider()
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.webview_menu_copy_link)) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            copyText(cleanShareUrl(currentUrl))
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.webview_menu_open_browser)) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            openInBrowser(cleanShareUrl(currentUrl))
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    )
+                // 顶部进度细线(加载/翻译/静默阅读进度):悬浮在内容区最上缘,不占垂直高度
+                if (fullscreenView == null) {
+                    val trProgressFraction = translateProgress
+                        ?.takeIf { it.second > 0 }
+                        ?.let { it.first.toFloat() / it.second }
+                    val barVisible = loading || translating || (!chromeBarsVisible && readingPercent > 0)
+                    val barSubtle = !loading && !translating
+                    val barFraction = when {
+                        loading -> progress / 100f
+                        translating -> trProgressFraction ?: 0.12f
+                        else -> readingPercent / 100f
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                    ) {
+                        TopProgressBar(
+                            visible = barVisible,
+                            progress = { barFraction.coerceIn(0f, 1f) },
+                            subtle = barSubtle
+                        )
+                    }
                 }
-                val trProgressFraction = translateProgress
-                    ?.takeIf { it.second > 0 }
-                    ?.let { it.first.toFloat() / it.second }
-                val barVisible = loading || translating || (!chromeBarsVisible && readingPercent > 0)
-                val barSubtle = !loading && !translating
-                val barFraction = when {
-                    loading -> progress / 100f
-                    translating -> trProgressFraction ?: 0.12f
-                    else -> readingPercent / 100f
-                }
-                TopProgressBar(
-                    visible = barVisible,
-                    progress = { barFraction.coerceIn(0f, 1f) },
-                    subtle = barSubtle
-                )
             }
         }
 
@@ -1199,7 +1340,35 @@ fun WebViewScreen(
         )
     }
 
-    // 翻译需要可用的 AI 服务配置:未配置时引导去设置页
+    // AI 网页总结底部弹层
+    val activeSummaryState = summaryState
+    if (showSummarySheet && activeSummaryState != null) {
+        AiSummarySheet(
+            title = pageTitle,
+            host = pageHost,
+            state = activeSummaryState,
+            onDismiss = { showSummarySheet = false },
+            onRegenerate = { openSummary(forceRefresh = true) },
+            onCopy = { summary ->
+                val text = formatSummaryForCopy(
+                    title = pageTitle,
+                    url = currentUrl,
+                    summary = summary,
+                    isEnglish = summaryLang == "en"
+                )
+                if (text.isNotEmpty()) {
+                    copyText(text)
+                }
+            },
+            onCancelLoading = {
+                summaryJobRef.job?.cancel()
+                summaryState = null
+                showSummarySheet = false
+            }
+        )
+    }
+
+    // 翻译/总结需要可用的 AI 服务配置:未配置时引导去设置页
     if (showAiConfigDialog) {
         AlertDialog(
             onDismissRequest = { showAiConfigDialog = false },
@@ -1241,6 +1410,22 @@ private sealed interface LongPressTarget {
     data class Image(override val url: String) : LongPressTarget
     data class Link(override val url: String) : LongPressTarget
 }
+
+/** 兜底从当前 WebView DOM 读取纯文本(用于阅读模式或 Readability 提取失败的非文章页)。 */
+private suspend fun extractPagePlainText(web: WebView): String? =
+    suspendCancellableCoroutine { cont ->
+        val js = "(function(){var a=document.querySelector('article');" +
+            "return (a&&a.innerText&&a.innerText.trim().length>=150)?a.innerText:(document.body?document.body.innerText:'');})();"
+        web.evaluateJavascript(js) { raw ->
+            if (!cont.isActive) return@evaluateJavascript
+            val decoded = if (raw.isNullOrBlank() || raw == "null") {
+                null
+            } else {
+                runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
+            }
+            cont.resume(decoded?.trim()?.takeIf { it.isNotEmpty() })
+        }
+    }
 
 // ===== 阅读进度(「继续上次阅读」)常量 =====
 // 提示区间:太浅不值得恢复(<8),读完了不提示(>92)

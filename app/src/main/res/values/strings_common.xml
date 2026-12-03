@@ -118,8 +118,6 @@
 
     <!-- ===== 枚举展示名 ===== -->
     <string name="provider_deepseek">DeepSeek</string>
-    <string name="provider_zhipu_glm">智谱 GLM</string>
-    <string name="provider_custom">自定义</string>
     <string name="category_model">模型</string>
     <string name="category_product">产品</string>
     <string name="category_industry">行业</string>

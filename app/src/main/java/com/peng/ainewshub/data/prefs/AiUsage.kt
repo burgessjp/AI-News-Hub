@@ -24,13 +24,15 @@ class AiUsageStore(context: Context) {
 
     private val dataStore = context.applicationContext.aiDataStore
 
-    /** 一条聚合记录:某模型某月的输入/输出 token 与调用次数。 */
+    /** 一条聚合记录:某模型某月的输入/输出 token(含低谷时段明细)与调用次数。 */
     data class Entry(
         val model: String,
         val month: String,
         val promptTokens: Long,
         val completionTokens: Long,
-        val calls: Long
+        val calls: Long,
+        val offPeakPromptTokens: Long = 0L,
+        val offPeakCompletionTokens: Long = 0L
     ) {
         val totalTokens: Long get() = promptTokens + completionTokens
     }
@@ -48,15 +50,24 @@ class AiUsageStore(context: Context) {
                 month = key.substring(split + 1),
                 promptTokens = e.optLong("p"),
                 completionTokens = e.optLong("c"),
-                calls = e.optLong("n")
+                calls = e.optLong("n"),
+                offPeakPromptTokens = e.optLong("op"),
+                offPeakCompletionTokens = e.optLong("oc")
             )
         }.sortedWith(compareBy({ it.model }, { it.month })).toList()
     }
 
-    /** 记录一次调用的 token 消耗(响应无 usage 时两侧都为 0,直接跳过)。 */
-    suspend fun record(model: String, promptTokens: Int, completionTokens: Int) {
+    /** 记录一次调用的 token 消耗(响应无 usage 时两侧都为 0,直接跳过;支持峰谷定价的模型自动记入低谷明细)。 */
+    suspend fun record(
+        model: String,
+        promptTokens: Int,
+        completionTokens: Int,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
         if (promptTokens <= 0 && completionTokens <= 0) return
-        val key = "$model@${monthNow()}"
+        val recordOffPeak = AiConfig.builtinModelOf(model)?.hasPeakOffPeakPricing == true &&
+            isDeepSeekOffPeak(nowMs)
+        val key = "$model@${monthNow(nowMs)}"
         dataStore.edit { prefs ->
             val root = runCatching { JSONObject(prefs[KEY_USAGE_JSON].orEmpty()) }
                 .getOrDefault(JSONObject())
@@ -64,6 +75,10 @@ class AiUsageStore(context: Context) {
             e.put("p", e.optLong("p") + promptTokens)
             e.put("c", e.optLong("c") + completionTokens)
             e.put("n", e.optLong("n") + 1)
+            if (recordOffPeak) {
+                e.put("op", e.optLong("op") + promptTokens)
+                e.put("oc", e.optLong("oc") + completionTokens)
+            }
             root.put(key, e)
             prefs[KEY_USAGE_JSON] = root.toString()
         }
@@ -78,7 +93,7 @@ class AiUsageStore(context: Context) {
         private val KEY_USAGE_JSON = stringPreferencesKey("usage_json")
 
         /** 当前月份(yyyy-MM),与聚合 key 同格式,供 UI 筛「本月」。 */
-        fun monthNow(): String =
-            SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+        fun monthNow(nowMs: Long = System.currentTimeMillis()): String =
+            SimpleDateFormat("yyyy-MM", Locale.US).format(Date(nowMs))
     }
 }

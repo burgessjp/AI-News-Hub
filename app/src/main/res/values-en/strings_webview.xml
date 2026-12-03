@@ -52,7 +52,26 @@
 
     <!-- ===== AI service setup dialog ===== -->
     <string name="webview_ai_config_title">AI service not set up</string>
-    <string name="webview_ai_config_message">Page translation uses the service configured in More → AI Service. Please set up the service and model first.</string>
+    <string name="webview_ai_config_message">Page translation and summary use the service configured in More → AI Service. Please set up the service and model first.</string>
+
+    <!-- ===== AI page summary ===== -->
+    <string name="webview_action_summary">Summary</string>
+    <string name="webview_summary_sheet_title">AI Summary</string>
+    <string name="webview_summary_loading">Extracting key takeaways…</string>
+    <string name="webview_summary_loading_thinking">Thinking deeply and summarizing…</string>
+    <string name="webview_summary_section_tldr">Bottom Line</string>
+    <string name="webview_summary_section_points">Key Points</string>
+    <string name="webview_summary_section_context">Context &amp; Caveats</string>
+    <string name="webview_summary_thinking_show">Show reasoning</string>
+    <string name="webview_summary_thinking_hide">Hide reasoning</string>
+    <string name="webview_summary_action_regenerate">Regenerate</string>
+    <string name="webview_summary_action_copy">Copy</string>
+    <string name="webview_summary_meta_thinking">Thinking</string>
+    <string name="webview_summary_meta_thinking_effort">Thinking (%1$s)</string>
+    <string name="webview_summary_meta_cached">Cached</string>
+    <string name="webview_summary_truncated_note">Long article: summarized from the core opening and closing sections</string>
+    <string name="webview_summary_too_short">Page text is too short to summarize</string>
+    <string name="webview_summary_extract_failed">Couldn\'t extract page text, please try again</string>
 
     <!-- ===== Download/save file names ===== -->
     <string name="webview_download_image_name">Downloaded image</string>

@@ -3,28 +3,29 @@
 <resources>
     <!-- ===== Page title / sections ===== -->
     <string name="aiservice_title">AI Service</string>
+    <string name="aiservice_section_translate">Translation</string>
+    <string name="aiservice_section_summary">Page Summary</string>
     <string name="aiservice_usage_section">Usage &amp; Cost</string>
 
     <!-- ===== Config rows ===== -->
     <string name="aiservice_translate_enabled">Enable translation</string>
-    <string name="aiservice_translate_subtitle">Translate HackerNews titles/comments, GitHub Trending, HuggingFace papers, and more</string>
+    <string name="aiservice_translate_subtitle">Translate HackerNews, GitHub Trending, HuggingFace papers, and web articles</string>
+    <string name="aiservice_summary_enabled">Enable page summary</string>
+    <string name="aiservice_summary_subtitle">Show a Summarize button in the browser bar to extract key takeaways</string>
+    <string name="aiservice_summary_thinking">Thinking mode</string>
+    <string name="aiservice_summary_thinking_subtitle">Use deeper reasoning for complex articles; slower and uses more tokens</string>
+    <string name="aiservice_summary_effort">Reasoning effort</string>
+    <string name="aiservice_effort_default">Default (server default)</string>
+    <string name="aiservice_effort_low">Low (low)</string>
+    <string name="aiservice_effort_high">High (high)</string>
+    <string name="aiservice_effort_max">Max (max)</string>
     <string name="aiservice_provider">Provider</string>
-    <string name="aiservice_api_url">API URL</string>
     <string name="aiservice_api_key">API Key</string>
     <string name="aiservice_not_set">Not set</string>
     <string name="aiservice_set">Set</string>
-    <string name="aiservice_model">Model</string>
-    <string name="aiservice_input_price">Input price</string>
-    <string name="aiservice_output_price">Output price</string>
-    <string name="aiservice_price_not_set">Not set (no cost estimate)</string>
-
-    <!-- ===== Edit dialog placeholders ===== -->
-    <string name="aiservice_api_url_placeholder">Include the version path, e.g. https://api.example.com/v1</string>
-    <string name="aiservice_model_placeholder">Model ID, e.g. deepseek-v4-flash</string>
-    <string name="aiservice_price_placeholder">CNY per 1M tokens; leave blank to skip cost estimate</string>
 
     <!-- ===== Usage & cost ===== -->
-    <string name="aiservice_usage_empty">No usage yet. Successful AI calls (e.g. translation) are tracked automatically</string>
+    <string name="aiservice_usage_empty">No usage yet. Successful AI calls (translation, summary, etc.) are tracked automatically</string>
     <string name="aiservice_this_month">This month</string>
     <string name="aiservice_total">Total</string>
     <string name="aiservice_no_records">No records</string>
@@ -43,28 +44,25 @@
     <string name="aiservice_clear_confirm">All token usage and cost records will be deleted and cannot be recovered.</string>
     <string name="aiservice_clear">Clear</string>
 
-    <!-- ===== Provider / model dialogs ===== -->
-    <string name="aiservice_provider_custom_subtitle">OpenAI-compatible service; set your own URL and model</string>
+    <!-- ===== Model pricing ===== -->
     <string name="aiservice_close">Close</string>
     <!-- %1$s = input price, %2$s = output price (per 1M tokens) -->
     <string name="aiservice_model_pricing">Input ¥%1$s / Output ¥%2$s per 1M tokens</string>
-    <string name="aiservice_custom_model_name">Custom model name…</string>
+    <!-- Peak/off-peak pricing: %1$s/%2$s = off-peak in/out, %3$s/%4$s = peak in/out -->
+    <string name="aiservice_model_pricing_tiered">Off-peak ¥%1$s/¥%2$s · Peak ¥%3$s/¥%4$s per 1M tokens (Peak: Mon–Fri 9–12 / 14–18 CST)</string>
 
-    <!-- ===== Common buttons ===== -->
+    <!-- ===== Common buttons & feedback ===== -->
     <string name="aiservice_hide">Hide</string>
     <string name="aiservice_show">Show</string>
     <string name="aiservice_save">Save</string>
-
-    <!-- ===== Edit dialog validation & save feedback ===== -->
     <string name="aiservice_error_empty">This field can\'t be empty</string>
-    <string name="aiservice_error_price">Invalid format, enter a number</string>
     <string name="aiservice_saved">Saved</string>
     <string name="aiservice_cleared">Cleared</string>
 
     <!-- ===== Test connection ===== -->
     <string name="aiservice_test_connection">Test connection</string>
-    <string name="aiservice_test_subtitle">Send a minimal request to verify the URL, key and model (usage not counted)</string>
-    <string name="aiservice_test_require_config">Set the API URL, key and model first</string>
+    <string name="aiservice_test_subtitle">Send a minimal request to verify the API key (usage not counted)</string>
+    <string name="aiservice_test_require_config">Set your API key first</string>
     <string name="aiservice_test_success">Connected — model is available</string>
     <!-- %1$s=failure reason (reuses error_ai_auth / error_ai_service wording) -->
     <string name="aiservice_test_failed">Connection failed: %1$s</string>

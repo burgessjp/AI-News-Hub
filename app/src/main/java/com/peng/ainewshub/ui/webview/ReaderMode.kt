@@ -135,7 +135,7 @@ fun buildReaderHtml(article: ReaderArticle): String {
   :root { --fg:#E8E4DA; --bg:#1B1917; --muted:#A8A294;
           --line:#2E2B26; --accent:#E07A56; --code-bg:#2A2721; }
 }
-body { margin:0; padding:84px 22px 112px; background:var(--bg); color:var(--fg);
+body { margin:0; padding:24px 22px 112px; background:var(--bg); color:var(--fg);
        font:16px/1.85 "Noto Serif CJK SC","Songti SC",Georgia,serif;
        word-break:break-word; }
 #ainewshub-reader { max-width:680px; margin:0 auto; }

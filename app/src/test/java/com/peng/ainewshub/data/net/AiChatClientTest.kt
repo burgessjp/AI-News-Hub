@@ -3,11 +3,14 @@ package com.peng.ainewshub.data.net
 import com.peng.ainewshub.data.AppException
 import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiProvider
+import com.peng.ainewshub.data.prefs.AiReasoningEffort
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -38,10 +41,10 @@ class AiChatClientTest {
     }
 
     private fun config() = AiConfig(
-        provider = AiProvider.CUSTOM,
+        provider = AiProvider.DEEPSEEK,
         baseUrl = server.url("/v1").toString(),
         apiKey = "sk-test",
-        model = "test-model"
+        model = "deepseek-flash"
     )
 
     @Test
@@ -88,5 +91,50 @@ class AiChatClientTest {
 
         val second = AiChatClient().chat(config(), "s", "u")
         assertTrue(second.exceptionOrNull() is AppException.AiService)
+    }
+
+    @Test
+    fun `开启思考模式携带 thinking 与 reasoning_effort 且解析 reasoning_content`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"choices":[{"message":{"content":"结论","reasoning_content":"先分析再总结"}}],
+                    "usage":{"prompt_tokens":100,"completion_tokens":50}}"""
+            )
+        )
+
+        val result = AiChatClient().chat(
+            config = config(),
+            system = "sys",
+            user = "usr",
+            longOutput = true,
+            thinking = AiChatClient.ThinkingOption.Enabled(AiReasoningEffort.HIGH)
+        )
+
+        assertTrue(result.isSuccess)
+        val chat = result.getOrThrow()
+        assertEquals("结论", chat.content)
+        assertEquals("先分析再总结", chat.reasoningContent)
+
+        val reqBody = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("enabled", reqBody.getJSONObject("thinking").getString("type"))
+        assertEquals("high", reqBody.getString("reasoning_effort"))
+        assertFalse(reqBody.has("temperature"))
+    }
+
+    @Test
+    fun `思考模式 effort 为 DEFAULT 时不传 reasoning_effort`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody("""{"choices":[{"message":{"content":"ok"}}]}""")
+        )
+
+        AiChatClient().chat(
+            config = config(),
+            system = "s",
+            user = "u",
+            thinking = AiChatClient.ThinkingOption.Enabled(AiReasoningEffort.DEFAULT)
+        )
+        val firstBody = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("enabled", firstBody.getJSONObject("thinking").getString("type"))
+        assertFalse(firstBody.has("reasoning_effort"))
     }
 }
