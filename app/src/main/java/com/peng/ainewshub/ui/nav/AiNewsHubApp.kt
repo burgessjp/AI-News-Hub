@@ -43,7 +43,6 @@ import com.peng.ainewshub.data.prefs.AiUsageStore
 import com.peng.ainewshub.data.db.AppDatabase
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
-import com.peng.ainewshub.data.PipelineSchedule
 import com.peng.ainewshub.data.source.ArchiveHttpClient
 import com.peng.ainewshub.ui.anim.pageTransition
 import com.peng.ainewshub.ui.anim.predictivePopTransition
@@ -314,16 +313,12 @@ internal fun AiNewsHubApp(
             val now = SystemClock.elapsedRealtime()
             if (now - lastShownAt >= 2_000L) {
                 lastShownAt = now
-                // 下一批时刻随事件现算(批次唯一真相源 PipelineSchedule;
-                // 北京定义、设备本地显示,与总览 Hero 的时效 caption 同口径)
-                val nextBatch = SimpleDateFormat("HH:mm", Locale.getDefault())
-                    .format(Date(PipelineSchedule.nextBatchEpoch()))
                 val message = if (dataAtMs > 0) {
                     val time = SimpleDateFormat(noNewBatchTimeFmt, Locale.getDefault()).format(Date(dataAtMs))
-                    String.format(noNewBatchText, time, nextBatch)
+                    String.format(noNewBatchText, time)
                 } else {
                     // 时间戳缺失:退化为不带时间的短文案
-                    String.format(noNewBatchPlain, nextBatch)
+                    noNewBatchPlain
                 }
                 noticeState.show(message, BATCH_NOTICE_DURATION_MS)
             }
