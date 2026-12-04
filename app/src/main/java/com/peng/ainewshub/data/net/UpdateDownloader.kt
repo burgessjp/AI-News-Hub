@@ -1,5 +1,6 @@
 package com.peng.ainewshub.data.net
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -13,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -47,8 +49,7 @@ object UpdateDownloader {
     }
 
     /** 当前进行中的下载(同一时刻只会有一个,弹窗按钮独占触发)。 */
-    @Volatile
-    private var activeCall: Call? = null
+    private val activeCall = AtomicReference<Call?>(null)
 
     /**
      * 取消进行中的下载:立即 abort 底层请求,解除阻塞中的 socket read。
@@ -57,7 +58,7 @@ object UpdateDownloader {
      * 悬到 read 超时 20s 后自然结束,无泄漏、对用户不可见 —— 故不做更花哨的联动。
      */
     fun cancel() {
-        activeCall?.cancel()
+        activeCall.get()?.cancel()
     }
 
     /** 安装发起结果。 */
@@ -67,6 +68,12 @@ object UpdateDownloader {
 
         /** Android 8+ 未获「安装未知应用」授权,需先跳系统设置(见 [requestInstallPermission])。 */
         data object NeedPermission : InstallState
+
+        /** 目标 APK 不存在(如 cacheDir 被系统低存储回收),需复位状态重下。 */
+        data object FileMissing : InstallState
+
+        /** 设备无可用系统安装器(极少数受限/定制环境)。 */
+        data object Unavailable : InstallState
     }
 
     /**
@@ -137,27 +144,49 @@ object UpdateDownloader {
         dir.listFiles()?.forEach { if (!it.name.startsWith(baseName)) it.delete() }
         val target = File(dir, "$baseName.apk")
         val part = File(dir, "$baseName.apk.part")
+        val meta = File(dir, "$baseName.apk.part.meta")
         val offset = if (part.isFile) part.length() else 0L
+        val savedValidator = if (offset > 0L && meta.isFile) {
+            runCatching { meta.readText().trim() }.getOrNull()?.ifBlank { null }
+        } else null
 
         val call = downloadClient.newCall(
             Request.Builder()
                 .url(url)
                 .header("User-Agent", HttpClients.DEFAULT_BROWSER_UA)
-                .apply { if (offset > 0L) header("Range", "bytes=$offset-") }
+                .apply {
+                    if (offset > 0L) {
+                        header("Range", "bytes=$offset-")
+                        // 携带上次响应的 ETag/Last-Modified:资产被替换时服务端回 200 整包重写,避免拼出坏包
+                        if (savedValidator != null) header("If-Range", savedValidator)
+                    }
+                }
                 .build()
         )
-        activeCall = call
+        activeCall.set(call)
         return try {
             call.execute().use { resp ->
                 if (resp.code == 416 && offset > 0L && allowRangeRetry) {
                     part.delete()
+                    meta.delete()
                     // 抛出经 use/finally 正常收尾(关响应、清挂)后由 download 重下
                     throw RangeStaleException()
                 }
                 check(resp.isSuccessful) { "HTTP ${resp.code}" }
                 val append = resp.code == 206 && offset > 0L
-                // 200 = 服务器忽略 Range:半截作废,整包覆盖重写
-                if (!append && part.exists()) part.delete()
+                val validator = resp.header("ETag")?.trim()?.ifBlank { null }
+                    ?: resp.header("Last-Modified")?.trim()?.ifBlank { null }
+                // 200 = 服务器忽略 Range(或 If-Range 失配):半截作废,整包覆盖重写
+                if (!append) {
+                    if (part.exists()) part.delete()
+                    if (validator != null) {
+                        runCatching { meta.writeText(validator) }
+                    } else if (meta.exists()) {
+                        meta.delete()
+                    }
+                } else if (validator != null && !meta.exists()) {
+                    runCatching { meta.writeText(validator) }
+                }
                 val bodyLen = resp.body?.contentLength() ?: -1L
                 // 206 的 contentLength 只是剩余字节:总量优先取 Content-Range 尾段,
                 // 取不到退 offset+剩余(仍未知则 -1,UI 走不确定进度)
@@ -184,10 +213,12 @@ object UpdateDownloader {
                 if (total > 0L && read != total) error("incomplete body: $read/$total")
                 if (target.exists()) target.delete()
                 check(part.renameTo(target)) { "rename to ${target.name} failed" }
+                meta.delete()
                 target
             }
         } finally {
-            activeCall = null
+            // 仅清理属于本次请求的句柄,避免旧请求收尾时误清已被替换的新 activeCall
+            activeCall.compareAndSet(call, null)
         }
     }
 
@@ -205,6 +236,7 @@ object UpdateDownloader {
      * [requestInstallPermission] 跳设置页;授权返回后再点安装即可。
      */
     fun install(context: Context, apk: File): InstallState {
+        if (!apk.isFile) return InstallState.FileMissing
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
@@ -216,17 +248,26 @@ object UpdateDownloader {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
-        return InstallState.Started
+        return try {
+            context.startActivity(intent)
+            InstallState.Started
+        } catch (_: ActivityNotFoundException) {
+            InstallState.Unavailable
+        }
     }
 
     /** 跳系统「安装未知应用」设置页,让用户为本 App 开启安装权限。 */
-    fun requestInstallPermission(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    fun requestInstallPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         val intent = Intent(
             android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
             Uri.parse("package:${context.packageName}")
         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-        context.startActivity(intent)
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
     }
 }

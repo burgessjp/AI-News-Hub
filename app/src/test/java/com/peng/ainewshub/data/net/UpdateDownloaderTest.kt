@@ -167,4 +167,99 @@ class UpdateDownloaderTest {
         // 2s 内未结束即失败:证明 cancel 即时 abort 而非悬到自然完成/读超时
         withTimeout(2_000) { job.join() }
     }
+
+    @Test
+    fun `续传携带已保存的 ETag 作为 If-Range 头且完成后清理 meta`() = runBlocking {
+        val full = "z".repeat(200 * 1024)
+        val headLen = 64L * 1024
+        val etag = "\"apk-v6-etag\""
+        val dir = java.io.File(context.cacheDir, "updates").apply { mkdirs() }
+        val part = java.io.File(dir, "ainewshub-v6.0.0.apk.part")
+        val meta = java.io.File(dir, "ainewshub-v6.0.0.apk.part.meta")
+        part.writeText(full.substring(0, headLen.toInt()))
+        meta.writeText(etag)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .setHeader("ETag", etag)
+                .setHeader("Content-Range", "bytes $headLen-${full.length - 1}/${full.length}")
+                .setBody(full.substring(headLen.toInt()))
+        )
+
+        val file = UpdateDownloader.download(context, server.url("/app.apk").toString(), "6.0.0") { _, _ -> }
+
+        val req = server.takeRequest()
+        assertEquals("bytes=$headLen-", req.getHeader("Range"))
+        assertEquals(etag, req.getHeader("If-Range"))
+        assertEquals(full, file.readText())
+        assertTrue(!meta.exists())
+    }
+
+    @Test
+    fun `416 越界删 part 与 meta 整包重试一次且二次 416 不死循环`() = runBlocking {
+        val full = "r".repeat(128 * 1024)
+        val dir = java.io.File(context.cacheDir, "updates").apply { mkdirs() }
+        val part = java.io.File(dir, "ainewshub-v5.0.0.apk.part")
+        val meta = java.io.File(dir, "ainewshub-v5.0.0.apk.part.meta")
+        part.writeText("oversized-stale-part")
+        meta.writeText("\"old-etag\"")
+
+        // 首次 416 → 删 part/meta → 第二次无 Range 200 成功
+        server.enqueue(MockResponse().setResponseCode(416))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(full))
+
+        val file = UpdateDownloader.download(context, server.url("/app.apk").toString(), "5.0.0") { _, _ -> }
+        assertEquals(full, file.readText())
+        assertEquals(2, server.requestCount)
+        assertEquals("bytes=${"oversized-stale-part".length}-", server.takeRequest().getHeader("Range"))
+        assertEquals(null, server.takeRequest().getHeader("Range"))
+        assertTrue(!meta.exists())
+
+        // 连续两次 416(边界保护):只重试一次即抛错,不无限循环
+        part.writeText("stale-again")
+        server.enqueue(MockResponse().setResponseCode(416))
+        server.enqueue(MockResponse().setResponseCode(416))
+        var failed = false
+        try {
+            UpdateDownloader.download(context, server.url("/app.apk").toString(), "5.0.0") { _, _ -> }
+        } catch (_: IllegalStateException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test
+    fun `响应体未读满声明长度时抛错且不落正式 APK`() = runBlocking {
+        val dir = java.io.File(context.cacheDir, "updates").apply { mkdirs() }
+        val target = java.io.File(dir, "ainewshub-v4.0.0.apk")
+        if (target.exists()) target.delete()
+
+        // 声明 Content-Length 10000 但实际只发 100 字节并干净关流
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Length", "10000")
+                .setBody("a".repeat(100))
+                .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        )
+
+        var failed = false
+        try {
+            UpdateDownloader.download(context, server.url("/trunc.apk").toString(), "4.0.0") { _, _ -> }
+        } catch (_: Exception) {
+            failed = true
+        }
+        assertTrue(failed)
+        assertTrue(!target.exists())
+    }
+
+    @Test
+    fun `APK 文件不存在时 install 返回 FileMissing`() {
+        val missing = java.io.File(context.cacheDir, "updates/non-existent.apk")
+        if (missing.exists()) missing.delete()
+
+        val state = UpdateDownloader.install(context, missing)
+
+        assertEquals(UpdateDownloader.InstallState.FileMissing, state)
+    }
 }

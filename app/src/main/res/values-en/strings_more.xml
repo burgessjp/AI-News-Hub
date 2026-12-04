@@ -86,10 +86,12 @@
     <string name="about_update_downloading">Downloading…</string>
     <string name="about_update_downloading_percent">Downloading… %1$d%%</string>
     <string name="about_update_download_done">Download complete. Ready to install</string>
+    <string name="about_update_ready_to_install">Ready to install</string>
     <string name="about_update_download_failed">Download failed. Try again, or open the release page to download manually</string>
     <string name="about_update_download_invalidated">The downloaded APK is gone. Please download it again</string>
     <string name="about_update_install">Install</string>
     <string name="about_update_install_hint">Allow this app to install unknown apps in system settings first, then return and tap Install</string>
+    <string name="about_update_install_unavailable">No package installer found on this device</string>
     <string name="about_update_web_fallback">Open release page</string>
     <!-- Background download notifications (data/net/UpdateDownloadService.kt): progress + tap-to-install on completion -->
     <string name="update_notification_channel_name">App update</string>

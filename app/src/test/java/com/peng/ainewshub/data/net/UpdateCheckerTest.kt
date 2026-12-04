@@ -135,4 +135,22 @@ class UpdateCheckerTest {
         assertNull(UpdateChecker.parseReleases(JSONObject().put("message", "rate limited").toString(), "1.2"))
         assertNull(UpdateChecker.parseReleases(JSONArray().toString(), "1.2"))
     }
+
+    @Test
+    fun `草稿剔除且兼容大写 V 前缀与不同段数版本比较`() {
+        val draft = release("2.0.0", body = "草稿不该出现").put("draft", true)
+        val upperV = JSONObject()
+            .put("tag_name", "V1.2.1")
+            .put("prerelease", false)
+            .put("draft", false)
+            .put("html_url", "https://github.com/r/V1.2.1")
+            .put("body", "### 修复\n- **热修** — 说明")
+            .put("assets", JSONArray().put(JSONObject().put("name", "app.apk").put("browser_download_url", "https://example.com/121.apk")))
+
+        val json = JSONArray().put(draft).put(upperV).toString()
+        val info = UpdateChecker.parseReleases(json, currentVersion = "1.2")!!
+
+        assertEquals("1.2.1", info.version)
+        assertEquals("https://example.com/121.apk", info.downloadUrl)
+    }
 }

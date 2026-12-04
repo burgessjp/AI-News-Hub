@@ -69,7 +69,18 @@ class UpdateDownloadService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var downloadJob: Job? = null
 
-    /** 进度通知节流基准(elapsedRealtime);~4Hz 平滑刷新不刷爆通知管线。 */
+    /**
+     * 串行化「活跃任务代数校验 + 通知发送/撤销」的锁:
+     * IO 线程的 onProgress 与主线程的 cancel / 完成 / 销毁共用同一把锁,
+     * 杜绝取消后晚到的 IO 回调把 setOngoing(true) 进度通知重新贴回通知栏。
+     */
+    private val notifyLock = Any()
+
+    /** 当前活跃下载任务代数:每次启动/取消/销毁递增,旧任务的进度与收尾全部失效。 */
+    @Volatile
+    private var activeToken = 0L
+
+    /** 进度通知节流基准(elapsedRealtime);~4Hz 平滑刷新不刷爆通知管线,仅在 notifyLock 内读写。 */
     private var lastProgressNotifyAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -98,12 +109,15 @@ class UpdateDownloadService : Service() {
     }
 
     override fun onDestroy() {
+        synchronized(notifyLock) {
+            activeToken++
+            // 兜底:服务被系统杀时 UI 不残留「下载中」(正常收尾路径此刻已是终态)
+            val s = _state.value
+            if (s is UpdateDownloadState.Downloading) _state.value = UpdateDownloadState.Failed(s.version)
+        }
         // 主动 abort 底层请求,避免阻塞中的 socket read 悬到 20s 超时才结束
         UpdateDownloader.cancel()
         serviceScope.cancel()
-        // 兜底:服务被系统杀时 UI 不残留「下载中」(正常收尾路径此刻已是终态)
-        val s = _state.value
-        if (s is UpdateDownloadState.Downloading) _state.value = UpdateDownloadState.Failed(s.version)
         super.onDestroy()
     }
 
@@ -111,37 +125,59 @@ class UpdateDownloadService : Service() {
         // 同版本去重:下载中重复 START(重进关于页再点等)忽略
         val s = _state.value
         if (s is UpdateDownloadState.Downloading && s.version == version) return
+        val token = synchronized(notifyLock) {
+            lastProgressNotifyAt = 0L
+            _state.value = UpdateDownloadState.Downloading(version, null)
+            ++activeToken
+        }
         downloadJob?.cancel()
         UpdateDownloader.cancel()
-        _state.value = UpdateDownloadState.Downloading(version, null)
         downloadJob = serviceScope.launch {
             try {
                 val apk = UpdateDownloader.download(this@UpdateDownloadService, url, version) { read, total ->
                     val progress = if (total > 0) read.toFloat() / total else null
-                    _state.value = UpdateDownloadState.Downloading(version, progress)
-                    notifyProgressThrottled(version, progress)
+                    synchronized(notifyLock) {
+                        if (token != activeToken) return@download
+                        _state.value = UpdateDownloadState.Downloading(version, progress)
+                        notifyProgressThrottledLocked(version, progress)
+                    }
                 }
-                _state.value = UpdateDownloadState.Done(version, apk)
-                showDoneNotification()
+                synchronized(notifyLock) {
+                    if (token != activeToken) return@launch
+                    _state.value = UpdateDownloadState.Done(version, apk)
+                    showDoneNotification()
+                }
             } catch (e: CancellationException) {
-                // 用户取消:状态与通知已由 [cancelDownload] 处置(置 Idle + 停服务),只收尾
+                // 用户取消或被新任务取代:状态与通知已由对应路径处置,只收尾
                 throw e
             } catch (_: Exception) {
-                // 仅在仍处「下载中」时置失败:取消路径 socket abort 抛出的 IOException
-                // 是取消副产品,不得把 Idle 回写成 Failed
-                if (_state.value is UpdateDownloadState.Downloading) {
-                    _state.value = UpdateDownloadState.Failed(version)
+                // 仅当本任务仍为当前活跃下载时置失败:取消路径 socket abort 抛出的
+                // IOException 不得把 Idle 或新任务状态覆盖为 Failed
+                synchronized(notifyLock) {
+                    if (token == activeToken && _state.value is UpdateDownloadState.Downloading) {
+                        _state.value = UpdateDownloadState.Failed(version)
+                    }
                 }
             } finally {
-                stopSelf()
+                // 仅当前活跃任务才停服务,防止旧任务收尾误杀刚启动的新下载
+                if (token == activeToken) {
+                    downloadJob = null
+                    stopSelf()
+                }
             }
         }
     }
 
     private fun cancelDownload() {
-        // 先置 Idle 再取消:下载协程被 abort 后抛的异常才不会覆盖终态(见 startDownload)
-        _state.value = UpdateDownloadState.Idle
+        // 锁内先递增代数、置 Idle 并撤通知,确保在途 IO 进度回调不再重贴 ongoing 通知
+        synchronized(notifyLock) {
+            activeToken++
+            _state.value = UpdateDownloadState.Idle
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            NotificationManagerCompat.from(this).cancel(NOTIFY_ID)
+        }
         downloadJob?.cancel()
+        downloadJob = null
         UpdateDownloader.cancel()
         stopSelf()
     }
@@ -159,7 +195,7 @@ class UpdateDownloadService : Service() {
         }
     }
 
-    private fun notifyProgressThrottled(version: String, progress: Float?) {
+    private fun notifyProgressThrottledLocked(version: String, progress: Float?) {
         val now = SystemClock.elapsedRealtime()
         // 完成态(>=1f)与不确定进度立即刷新,其余 250ms 节流
         if (progress != null && progress < 1f && now - lastProgressNotifyAt < 250L) return
@@ -188,7 +224,7 @@ class UpdateDownloadService : Service() {
                     0,
                     localized.getString(R.string.common_cancel),
                     PendingIntent.getService(
-                        this@UpdateDownloadService, 1,
+                        this@UpdateDownloadService, REQ_CANCEL,
                         Intent(this@UpdateDownloadService, UpdateDownloadService::class.java)
                             .setAction(ACTION_CANCEL),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -206,7 +242,7 @@ class UpdateDownloadService : Service() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         val localized = AppLocale.wrap(this)
         val contentIntent = PendingIntent.getActivity(
-            this, 0,
+            this, REQ_INSTALL,
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra(MainActivity.EXTRA_INSTALL_UPDATE, true),
@@ -226,7 +262,7 @@ class UpdateDownloadService : Service() {
         ensureChannel()
         // 下载中点击回 App(singleTask 带回前台,不指定页面)
         val backToApp = PendingIntent.getActivity(
-            this, 0,
+            this, REQ_OPEN_APP,
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -249,6 +285,11 @@ class UpdateDownloadService : Service() {
 
         /** 固定通知 id:进度与完成通知同 id,后者覆盖前者。 */
         private const val NOTIFY_ID = 1003
+
+        /** 互斥 PendingIntent requestCode:避免 FLAG_UPDATE_CURRENT 互相覆写 extra。 */
+        private const val REQ_OPEN_APP = 0
+        private const val REQ_CANCEL = 1
+        private const val REQ_INSTALL = 2
 
         private const val ACTION_START = "com.peng.ainewshub.update.DOWNLOAD"
         private const val ACTION_CANCEL = "com.peng.ainewshub.update.CANCEL"
@@ -283,6 +324,11 @@ class UpdateDownloadService : Service() {
         /** 已下载 APK 失效(被系统清缓存等)时复位回 Idle,供通知安装入口调用。 */
         fun invalidateDone() {
             if (_state.value is UpdateDownloadState.Done) _state.value = UpdateDownloadState.Idle
+        }
+
+        /** 仅单测复位进程级状态使用,生产代码禁止调用。 */
+        internal fun resetForTest() {
+            _state.value = UpdateDownloadState.Idle
         }
     }
 }

@@ -40,11 +40,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
@@ -147,7 +152,38 @@ fun AboutScreen(
                 UiToasts.show(context.getString(R.string.about_update_install_hint))
                 UpdateDownloader.requestInstallPermission(context)
             }
+            // APK 缓存被系统回收或清理:复位 Done 回 Idle,弹窗不关,用户可直接重下
+            UpdateDownloader.InstallState.FileMissing -> {
+                UpdateDownloadService.invalidateDone()
+                UiToasts.show(context.getString(R.string.about_update_download_invalidated))
+            }
+            UpdateDownloader.InstallState.Unavailable -> {
+                UiToasts.show(context.getString(R.string.about_update_install_unavailable))
+            }
             UpdateDownloader.InstallState.Started -> updateInfo = null
+        }
+    }
+
+    fun onUpdateRowClick() {
+        val cached = UpdateChecker.lastAvailable
+        when (val state = downloadState) {
+            is UpdateDownloadState.Done -> {
+                // 已下载完成:有同版本缓存直接恢复弹窗,无缓存(或断网场景)直拉安装器
+                if (cached != null && cached.version == state.version) {
+                    updateInfo = cached
+                } else {
+                    install(state.apk)
+                }
+            }
+            is UpdateDownloadState.Downloading -> {
+                // 后台下载中退出关于页再返回:优先用缓存恢复进度弹窗,免重查网络
+                if (cached != null && cached.version == state.version) {
+                    updateInfo = cached
+                } else {
+                    checkUpdate()
+                }
+            }
+            is UpdateDownloadState.Failed, UpdateDownloadState.Idle -> checkUpdate()
         }
     }
 
@@ -212,22 +248,36 @@ fun AboutScreen(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     containerColor = cardColor
                 ) {
+                    val updateTrailingText: String? = when (val state = downloadState) {
+                        is UpdateDownloadState.Downloading -> {
+                            val p = state.progress
+                            if (p != null) stringResource(R.string.about_update_downloading_percent, (p * 100).toInt())
+                            else stringResource(R.string.about_update_downloading)
+                        }
+                        is UpdateDownloadState.Done -> stringResource(R.string.about_update_ready_to_install)
+                        else -> when {
+                            updateChecking -> stringResource(R.string.about_update_checking)
+                            updateUpToDate -> stringResource(R.string.about_update_up_to_date)
+                            else -> null
+                        }
+                    }
                     SettingsRow(
                         title = stringResource(R.string.about_update_check),
-                        // 检查中/已是最新在行尾给状态字;空闲时显示默认 chevron
-                        trailing = if (updateChecking || updateUpToDate) {
+                        // 下载中/待安装/检查中/已是最新在行尾给状态字;空闲时显示默认 chevron
+                        trailing = updateTrailingText?.let { label ->
                             {
                                 Text(
-                                    text = stringResource(
-                                        if (updateChecking) R.string.about_update_checking
-                                        else R.string.about_update_up_to_date
-                                    ),
+                                    text = label,
                                     style = AppText.caption,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (downloadState is UpdateDownloadState.Done) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                             }
-                        } else null,
-                        onClick = { checkUpdate() }
+                        },
+                        onClick = { onUpdateRowClick() }
                     )
                     HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
                     SettingsRow(
@@ -464,11 +514,27 @@ private fun UpdateNotesBlock(notes: List<UpdateChecker.UpdateNote>, modifier: Mo
             note to parseChangelog("## [${note.version}]\n${note.markdown}").firstOrNull()
         }
     }
+    val scrollState = rememberScrollState()
+    // 内容可滚动时拦截纵向剩余滑动与 fling,不冒泡给外层 ModalBottomSheet,避免滑日志时误关弹窗;
+    // 内容很短无需滚动时放行,仍可随手下滑关闭
+    val blockSheetDrag = remember(scrollState) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset = if (scrollState.maxValue > 0) Offset(0f, available.y) else Offset.Zero
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                if (scrollState.maxValue > 0) Velocity(0f, available.y) else Velocity.Zero
+        }
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(max = 260.dp)
-            .verticalScroll(rememberScrollState())
+            .heightIn(max = 320.dp)
+            .nestedScroll(blockSheetDrag)
+            .verticalScroll(scrollState)
     ) {
         parsed.forEachIndexed { index, (note, version) ->
             if (index > 0) Spacer(Modifier.height(12.dp))

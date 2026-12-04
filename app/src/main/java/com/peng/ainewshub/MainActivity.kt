@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
     private fun installPendingUpdate(intent: Intent) {
         if (!intent.getBooleanExtra(EXTRA_INSTALL_UPDATE, false)) return
         val apk = (UpdateDownloadService.state.value as? UpdateDownloadState.Done)?.apk
-        if (apk == null || !apk.exists()) {
+        if (apk == null) {
             UpdateDownloadService.invalidateDone()
             UiToasts.show(getString(R.string.about_update_download_invalidated))
             return
@@ -93,6 +93,13 @@ class MainActivity : ComponentActivity() {
             UpdateDownloader.InstallState.NeedPermission -> {
                 UiToasts.show(getString(R.string.about_update_install_hint))
                 UpdateDownloader.requestInstallPermission(this)
+            }
+            UpdateDownloader.InstallState.FileMissing -> {
+                UpdateDownloadService.invalidateDone()
+                UiToasts.show(getString(R.string.about_update_download_invalidated))
+            }
+            UpdateDownloader.InstallState.Unavailable -> {
+                UiToasts.show(getString(R.string.about_update_install_unavailable))
             }
             UpdateDownloader.InstallState.Started -> Unit
         }

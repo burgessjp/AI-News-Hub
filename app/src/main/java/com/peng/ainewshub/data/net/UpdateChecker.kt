@@ -51,6 +51,11 @@ object UpdateChecker {
         val notes: List<UpdateNote> // 更新说明,新 → 旧(覆盖当前之后的所有已发布版本)
     )
 
+    /** 进程内缓存最近一次检出的新版本信息,供关于页退回重进时免重查网络恢复下载弹窗。 */
+    @Volatile
+    var lastAvailable: UpdateInfo? = null
+        private set
+
     /**
      * 检查更新。
      * @param currentVersion 本地 versionName(如 "1.2")
@@ -68,7 +73,9 @@ object UpdateChecker {
                 val body = resp.body?.string() ?: return@use null
                 parseReleases(body, currentVersion)
             }
-        }.getOrNull()
+        }.getOrNull().also { info ->
+            if (info != null) lastAvailable = info
+        }
     }
 
     /**
@@ -90,9 +97,12 @@ object UpdateChecker {
 
         val newer = (0 until releases.length())
             .mapNotNull { releases.optJSONObject(it) }
-            .filterNot { it.optBoolean("prerelease") }
+            .filterNot { it.optBoolean("draft") || it.optBoolean("prerelease") }
             .mapNotNull { obj ->
-                val tag = obj.optString("tag_name").removePrefix("v").trim()
+                val tag = obj.optString("tag_name").trim()
+                    .removePrefix("v")
+                    .removePrefix("V")
+                    .trim()
                 if (tag.isBlank() || compareVersions(tag, currentVersion) <= 0) return@mapNotNull null
                 // 发版流水线(release.yml)固定挂单个 app-release.apk 资产;
                 // 仍按「取第一个 .apk 资产」解析,资产改名不脆断
