@@ -2,7 +2,6 @@ package com.peng.ainewshub.ui.nav
 
 import android.os.Bundle
 import com.peng.ainewshub.data.model.HackerNewsStory
-import com.peng.ainewshub.data.model.NewsItem
 import com.peng.ainewshub.ui.anim.PageNavStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,14 +23,8 @@ class PageBundleTest {
 
     /** 全部页面类型的代表性样例(Web/LocalSearch 各带默认值变体)。 */
     private val samplePages: List<Page> = listOf(
-        Page.Detail(NewsItem(id = "cuid-1", title = "标题", url = "https://e.com/a")),
         Page.Web("https://e.com/b", "页面标题", "GitHub Trending"),
         Page.Web("https://e.com/c", "页面标题", null),
-        Page.DailyArchive,
-        Page.DailyDate("2026-08-01"),
-        Page.All,
-        Page.Daily,
-        Page.Search,
         Page.LocalSearch("初始词"),
         Page.LocalSearch(""),
         Page.Settings,
@@ -116,6 +109,6 @@ class PageBundleTest {
         // Web 页曾因 WebView 位移撕裂单独 override FADE,实测无此问题后统一 PUSH
         assertEquals(PageNavStyle.PUSH, Page.Web("https://e.com", "t").navStyle)
         assertEquals(PageNavStyle.PUSH, Page.Settings.navStyle)
-        assertEquals(PageNavStyle.PUSH, Page.Detail(NewsItem(id = "1")).navStyle)
+        assertEquals(PageNavStyle.PUSH, Page.FeaturedHub.navStyle)
     }
 }

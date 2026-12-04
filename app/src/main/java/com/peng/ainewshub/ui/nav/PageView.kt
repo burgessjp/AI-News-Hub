@@ -10,13 +10,9 @@ import com.peng.ainewshub.data.prefs.AiConfigStore
 import com.peng.ainewshub.data.prefs.AiUsageStore
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
-import com.peng.ainewshub.data.model.NewsItem
 import com.peng.ainewshub.data.source.SourceKeys
-import com.peng.ainewshub.ui.NewsDetailScreen
-import com.peng.ainewshub.ui.daily.DailyArchiveScreen
-import com.peng.ainewshub.ui.daily.DailyDateScreen
-import com.peng.ainewshub.ui.daily.DailyScreen
 import com.peng.ainewshub.data.prefs.AppLanguage
+import com.peng.ainewshub.ui.items.AiHotFeaturedScreen
 import com.peng.ainewshub.ui.items.BrowseHistoryScreen
 import com.peng.ainewshub.ui.items.FavoritesScreen
 import com.peng.ainewshub.ui.items.GitHubTrendingScreen
@@ -27,7 +23,6 @@ import com.peng.ainewshub.ui.items.LocalSearchScreen
 import com.peng.ainewshub.ui.items.OpenAiAnthropicNewsScreen
 import com.peng.ainewshub.ui.items.ProductHuntScreen
 import com.peng.ainewshub.ui.items.RundownAiScreen
-import com.peng.ainewshub.ui.items.SearchScreen
 import com.peng.ainewshub.ui.items.StormzhangAiNewsScreen
 import com.peng.ainewshub.ui.more.AboutOssScreen
 import com.peng.ainewshub.ui.more.AboutScreen
@@ -42,8 +37,6 @@ import com.peng.ainewshub.ui.trends.HotwordsScreen
 import com.peng.ainewshub.ui.trends.TrendsCloudScreen
 import com.peng.ainewshub.ui.weekly.WeeklyScreen
 import com.peng.ainewshub.ui.trends.TrendsDateScreen
-import com.peng.ainewshub.ui.tabs.AllTab
-import com.peng.ainewshub.ui.tabs.FeaturedTab
 import com.peng.ainewshub.ui.webview.WebViewScreen
 import kotlinx.coroutines.launch
 import com.peng.ainewshub.data.prefs.FontScale
@@ -96,7 +89,6 @@ internal fun PageView(
     val onOpenSettings = { nav.push(Page.Settings) }
     val onOpenAiService = { nav.push(Page.AiService) }
     // 浏览历史来源标签:下方非 Composable 回调(onOpenUrl lambda)里捕获,提前取词
-    val dailyLabel = stringResource(R.string.history_source_daily)
     val aboutLabel = stringResource(R.string.history_source_about)
     // 各源标签:统一走 source_title_* 取词,避免浏览历史里硬编码散落
     val aihotLabel = stringResource(R.string.source_title_aihot_featured)
@@ -107,22 +99,7 @@ internal fun PageView(
     val productHuntLabel = stringResource(R.string.source_title_producthunt)
     val rundownLabel = stringResource(R.string.source_title_rundown)
     val openAiAnthropicLabel = stringResource(R.string.source_title_openai_anthropic)
-    // 点进详情即视为已读:记录 permalink 优先的 URL(详情「阅读页」打开的即它;
-    // 记录同时进浏览历史,语义 = 我点开过的文章,列表弱化即时生效)
-    val onItemClick: (NewsItem) -> Unit = { item ->
-        val readUrl = item.permalink.ifBlank { item.url }
-        if (readUrl.isNotBlank()) {
-            readScope.launch { env.browseHistoryRepo.record(readUrl, item.title, aihotLabel) }
-        }
-        nav.push(Page.Detail(item))
-    }
     when (page) {
-        is Page.Detail -> NewsDetailScreen(
-            item = page.item,
-            onBack = onBack,
-            // 适配:Detail 页打开的链接来自 AI HOT 详情,标注 "AIHot 精选"
-            onOpenUrl = { url, title -> onOpenUrl(url, title, aihotLabel) }
-        )
         is Page.Web -> WebViewScreen(
             url = page.url,
             title = page.title,
@@ -137,36 +114,6 @@ internal fun PageView(
             onBack = onBack,
             onOpenSettings = onOpenAiService,
             onTitleResolved = onTitleResolved
-        )
-        Page.All -> AllTab(
-            onItemClick = onItemClick,
-            onBack = onBack,
-            onOpenDaily = { nav.push(Page.Daily) },
-            onOpenSearch = { nav.push(Page.Search) },
-            listState = listStates.forPage(page)
-        )
-        Page.Daily -> DailyScreen(
-            onItemClick = onItemClick,
-            onOpenArchive = { nav.push(Page.DailyArchive) },
-            onBack = onBack,
-            onOpenUrl = { url, title -> onOpenUrl(url, title, dailyLabel) },
-            listState = listStates.forPage(page)
-        )
-        Page.DailyArchive -> DailyArchiveScreen(
-            onSelectDate = { nav.push(Page.DailyDate(it)) },
-            onBack = onBack,
-            listState = listStates.forPage(page)
-        )
-        is Page.DailyDate -> DailyDateScreen(
-            date = page.date,
-            onBack = onBack,
-            onOpenUrl = { url, title -> onOpenUrl(url, title, dailyLabel) },
-            listState = listStates.forPage(page)
-        )
-        Page.Search -> SearchScreen(
-            onBack = onBack,
-            onItemClick = onItemClick,
-            listState = listStates.forPage(page)
         )
         is Page.LocalSearch -> LocalSearchScreen(
             // 带词进入(热词/词云入口):首帧自动查询;今天页浮动块入口为空串
@@ -271,15 +218,10 @@ internal fun PageView(
             onOpenSettings = onOpenAiService,
             listState = listStates.forPage(page)
         )
-        // AIHot 精选(原根 tab,现二级页):复用 FeaturedTab,UI 含今日热点 +
-        // 最新精选列表 + 「全部 ›」。顶栏带返回箭头(onBack),列表底部不额外预留
-        // 空间。reselectSignal 传 0(非根 tab,无重击语义)。
-        Page.FeaturedHub -> FeaturedTab(
-            onItemClick = onItemClick,
-            onOpenAll = { nav.push(Page.All) },
-            onOpenUrl = { url, title -> onOpenUrl(url, title, aihotLabel) },
+        // AIHot 精选:与其他 7 源一致走 gitcode 归档快照通用列表
+        Page.FeaturedHub -> AiHotFeaturedScreen(
             onBack = onBack,
-            reselectSignal = 0,
+            onOpenUrl = { url, title -> onOpenUrl(url, title, aihotLabel) },
             listState = listStates.forPage(page)
         )
         // 更多:原根 tab,现从今天页报头右耳进入的二级页(列表状态照约定上提)

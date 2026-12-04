@@ -2,11 +2,7 @@ package com.peng.ainewshub.ui.nav
 
 import android.os.Bundle
 import com.peng.ainewshub.data.model.HackerNewsStory
-import com.peng.ainewshub.data.model.NewsItem
 import com.peng.ainewshub.ui.anim.PageNavStyle
-import com.peng.ainewshub.data.model.OpenAiAnthropicNews
-import com.peng.ainewshub.data.model.ProductHunt
-import com.peng.ainewshub.data.model.StormzhangAiNews
 
 /**
  * 二级页 —— 根页与二级页共用的 push 页面类型。
@@ -30,17 +26,9 @@ internal sealed interface Page {
      */
     val navStyle: PageNavStyle get() = PageNavStyle.PUSH
 
-    data class Detail(val item: NewsItem) : Page
     // title 无默认值:占位文案随语言取词,两处构造点(openUrl / pageFromBundle)均显式传入
     // source:来源标签(如 "GitHub Trending"),随 Page 传递供收藏落库;可空
     data class Web(val url: String, val title: String, val source: String? = null) : Page
-    data object DailyArchive : Page
-    data class DailyDate(val date: String) : Page
-    /** 全部动态 —— 原为独立 tab,现改为从精选页 push 进入的二级页。 */
-    data object All : Page
-    /** AI 日报 —— 原为独立 tab,现改为从「全部」页 push 进入的二级页。 */
-    data object Daily : Page
-    data object Search : Page
     /**
      * 本地搜索 —— 独立页:查设备内 Room 索引(浏览过的 8 源批次),今天页右下角
      * 浮动块进入(空初始词);热词词条「查看全部」/词云词条点击带词进入
@@ -66,7 +54,7 @@ internal sealed interface Page {
     data object ProductHunt : Page
     data object RundownAi : Page
     data object OpenAiAnthropicNews : Page
-    /** AIHot 精选 —— 原为独立根 tab,现改为从「更多」页进入的二级页(复用 FeaturedTab)。 */
+    /** AIHot 精选 —— 通用归档列表二级页(数据走 gitcode 快照)。 */
     data object FeaturedHub : Page
     /** 信息源(Sources) —— Hub 浏览区独立页,聚合 8 个源全集入口。从「更多」页进入。 */
     data object Sources : Page
@@ -106,14 +94,8 @@ internal sealed interface Page {
  */
 internal fun Page.toBundle(): Bundle = Bundle().apply {
     when (this@toBundle) {
-        is Page.Detail -> { putString("t", "Detail"); putParcelable("item", item) }
         is Page.Web -> { putString("t", "Web"); putString("url", url); putString("title", title); putString("source", source) }
-        is Page.DailyDate -> { putString("t", "DailyDate"); putString("date", date) }
         is Page.HackerNewsComments -> { putString("t", "HNComments"); putParcelable("story", story) }
-        is Page.DailyArchive -> putString("t", "DailyArchive")
-        is Page.All -> putString("t", "All")
-        is Page.Daily -> putString("t", "Daily")
-        is Page.Search -> putString("t", "Search")
         is Page.LocalSearch -> { putString("t", "LocalSearch"); putString("q", initialQuery) }
         is Page.Settings -> putString("t", "Settings")
         is Page.AiService -> putString("t", "AiService")
@@ -144,14 +126,8 @@ internal fun Page.toBundle(): Bundle = Bundle().apply {
 @Suppress("DEPRECATION")
 internal fun pageFromBundle(b: Bundle, webFallbackTitle: String): Page? {
     return when (b.getString("t")) {
-        "Detail" -> b.getParcelable<NewsItem>("item")?.let { Page.Detail(it) }
         "Web" -> Page.Web(b.getString("url") ?: "", b.getString("title") ?: webFallbackTitle, b.getString("source"))
-        "DailyDate" -> b.getString("date")?.let { Page.DailyDate(it) }
         "HNComments" -> b.getParcelable<HackerNewsStory>("story")?.let { Page.HackerNewsComments(it) }
-        "DailyArchive" -> Page.DailyArchive
-        "All" -> Page.All
-        "Daily" -> Page.Daily
-        "Search" -> Page.Search
         "LocalSearch" -> Page.LocalSearch(b.getString("q").orEmpty())
         "Settings" -> Page.Settings
         "AiService" -> Page.AiService
