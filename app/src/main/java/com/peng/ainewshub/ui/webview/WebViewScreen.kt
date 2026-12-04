@@ -19,6 +19,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.data.prefs.AiConfig
+import com.peng.ainewshub.data.repo.ArticleSummary
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
@@ -104,6 +106,7 @@ import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.copyToClipboard
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.components.shareText
+import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -192,6 +195,7 @@ fun WebViewScreen(
     var showShareSheet by remember { mutableStateOf(false) }
     var shareExcerpt by remember { mutableStateOf<String?>(null) }
     var shareQuote by remember { mutableStateOf<String?>(null) }
+    var shareSummary by remember { mutableStateOf<ArticleSummary?>(null) }
     // AI 网页总结弹层状态与缓存命中标记(顶栏「总结」入口在 summaryEnabled 开启时显示)
     var showSummarySheet by remember { mutableStateOf(false) }
     var summaryState by remember { mutableStateOf<AiSummaryUiState?>(null) }
@@ -674,19 +678,32 @@ fun WebViewScreen(
                     },
                     actions = {
                         if (aiConfig.summaryEnabled) {
+                            val cs = MaterialTheme.colorScheme
+                            val pillBg = if (hasSummaryCache) {
+                                cs.primary
+                            } else {
+                                cs.primary.copy(alpha = AppAlpha.badgeOverlay)
+                            }
+                            val pillFg = if (hasSummaryCache) cs.onPrimary else cs.primary
                             Text(
                                 text = stringResource(R.string.webview_action_summary),
-                                style = AppText.bodySmall,
-                                fontWeight = if (hasSummaryCache) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (hasSummaryCache) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                                style = AppText.caption,
+                                fontWeight = FontWeight.SemiBold,
+                                color = pillFg,
                                 modifier = Modifier
-                                    .clip(MaterialTheme.shapes.small)
+                                    .padding(end = 4.dp)
+                                    .clip(CircleShape)
+                                    .background(pillBg)
+                                    .then(
+                                        if (hasSummaryCache) Modifier
+                                        else Modifier.border(
+                                            width = 0.8.dp,
+                                            color = cs.primary.copy(alpha = AppAlpha.badgeOutline),
+                                            shape = CircleShape
+                                        )
+                                    )
                                     .clickable { openSummary(forceRefresh = false) }
-                                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                         Box {
@@ -1323,7 +1340,7 @@ fun WebViewScreen(
         }
     }
 
-    // 分享底部弹层:文章卡片 / 划词金句卡片预览 + 多格式快捷分享
+    // 分享底部弹层:文章卡片 / 划词金句卡片 / AI 总结卡片预览 + 多格式快捷分享
     if (showShareSheet) {
         ShareSheet(
             title = pageTitle,
@@ -1335,8 +1352,10 @@ fun WebViewScreen(
             onDismiss = {
                 showShareSheet = false
                 shareQuote = null
+                shareSummary = null
             },
-            quote = shareQuote
+            quote = shareQuote,
+            summary = shareSummary
         )
     }
 
@@ -1359,6 +1378,13 @@ fun WebViewScreen(
                 if (text.isNotEmpty()) {
                     copyText(text)
                 }
+            },
+            onShareCard = { summary ->
+                showSummarySheet = false
+                shareQuote = null
+                shareExcerpt = null
+                shareSummary = summary
+                showShareSheet = true
             },
             onCancelLoading = {
                 summaryJobRef.job?.cancel()

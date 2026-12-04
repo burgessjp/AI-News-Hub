@@ -15,15 +15,20 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
+import android.text.style.StyleSpan
 import android.util.Log
 import android.webkit.WebView
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import com.peng.ainewshub.R
+import com.peng.ainewshub.data.repo.ArticleSummary
 import com.peng.ainewshub.ui.UiToasts
+import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.DarkColors
 import com.peng.ainewshub.ui.theme.LightColors
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +59,13 @@ internal data class ShareCardData(
     val brandLabel: String,
     val scanHint: String,
     /** 非空时切换为「划词金句卡片」版式:大号引语作主角,原标题退为底部出处落款。 */
-    val quote: String? = null
+    val quote: String? = null,
+    /** 非空时切换为「AI 总结卡片」版式:标题 + 核心结论 + 要点列表 + 可选首条 AI 洞察。 */
+    val summary: ArticleSummary? = null,
+    val summaryBadgeLabel: String = "",
+    val summaryTldrLabel: String = "",
+    val summaryPointsLabel: String = "",
+    val summaryInsightLabel: String = ""
 )
 
 private const val CARD_WIDTH = 1080
@@ -114,22 +125,111 @@ internal suspend fun extractPageExcerpt(webView: WebView): String? {
 internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     val scheme = if (darkStyle) DarkColors else LightColors
     val bgColor = scheme.surface.toArgb()
+    val cardSubBgColor = scheme.surfaceContainerLow.toArgb()
     val fgColor = scheme.onSurface.toArgb()
     val mutedColor = scheme.onSurfaceVariant.toArgb()
     val lineColor = scheme.outlineVariant.toArgb()
     val accentColor = scheme.primary.toArgb()
+    val accentSoftBgColor = scheme.primary.copy(alpha = AppAlpha.badgeOverlay).toArgb()
 
     val cleanUrl = cleanShareUrl(data.url)
     val displayHost = extractDisplayHost(cleanUrl)
-    val sourceTag = data.source?.takeIf { it.isNotBlank() } ?: displayHost
+    val summary = data.summary
+    val sourceTag = when {
+        summary != null -> data.summaryBadgeLabel.ifBlank { data.source?.takeIf { it.isNotBlank() } ?: displayHost }
+        else -> data.source?.takeIf { it.isNotBlank() } ?: displayHost
+    }
     val qrMatrix = QrCodeEncoder.encode(cleanUrl)
 
     val contentWidth = (CARD_WIDTH - CONTENT_PADDING_X * 2).toInt()
     val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
     val serifNormal = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
 
-    val normalizedQuote = data.quote?.let { normalizeSelectionQuote(it) }
+    val normalizedQuote = if (summary == null) data.quote?.let { normalizeSelectionQuote(it) } else null
     val articleTitleText = data.title.trim().ifBlank { displayHost.ifBlank { cleanUrl } }
+
+    // AI 总结卡片版式预排布局
+    val summaryTitleLayout = if (summary != null) {
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fgColor
+            textSize = 46f
+            typeface = serifBold
+        }
+        buildStaticLayout(
+            text = articleTitleText,
+            paint = titlePaint,
+            width = contentWidth,
+            maxLines = 3,
+            lineSpacingMult = 1.32f
+        )
+    } else null
+
+    val summaryTldrPaddingH = 28f
+    val summaryTldrPaddingV = 22f
+    val summaryTldrLayout = if (summary != null && summary.isStructured && summary.tldr.isNotBlank()) {
+        val tldrPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fgColor
+            textSize = 33f
+            typeface = serifNormal
+        }
+        buildStaticLayout(
+            text = summary.tldr.trim(),
+            paint = tldrPaint,
+            width = (contentWidth - summaryTldrPaddingH * 2 - 8f).toInt(),
+            maxLines = 4,
+            lineSpacingMult = 1.48f
+        )
+    } else null
+
+    val summaryBulletIndent = 30f
+    val summaryPointLayouts = if (summary != null && summary.isStructured) {
+        val pointPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fgColor
+            textSize = 31f
+            typeface = serifNormal
+        }
+        summary.keyPoints.take(5).map { point ->
+            buildStaticLayout(
+                text = buildInlineBoldSpannable(point),
+                paint = pointPaint,
+                width = (contentWidth - summaryBulletIndent).toInt(),
+                maxLines = 3,
+                lineSpacingMult = 1.46f
+            )
+        }
+    } else emptyList()
+
+    val summaryInsightPaddingH = 26f
+    val summaryInsightPaddingV = 20f
+    val summaryInsightLayout = if (summary != null && summary.isStructured && summary.contextNotes.isNotEmpty()) {
+        val insightPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fgColor
+            textSize = 29f
+            typeface = serifNormal
+        }
+        buildStaticLayout(
+            text = buildInlineBoldSpannable(summary.contextNotes.first()),
+            paint = insightPaint,
+            width = (contentWidth - summaryInsightPaddingH * 2).toInt(),
+            maxLines = 3,
+            lineSpacingMult = 1.46f
+        )
+    } else null
+
+    val summaryFallbackLayout = if (summary != null && !summary.isStructured && summary.fallbackText.isNotBlank()) {
+        val fallbackPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fgColor
+            textSize = 31f
+            typeface = serifNormal
+        }
+        buildStaticLayout(
+            text = summary.fallbackText.trim(),
+            paint = fallbackPaint,
+            width = contentWidth,
+            maxLines = 10,
+            lineSpacingMult = 1.48f
+        )
+    } else null
 
     // 金句版式布局(大号引语作主角 + 文章标题作底部出处)
     val quoteLayout = normalizedQuote?.let {
@@ -164,7 +264,7 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     }
 
     // 文章版式布局(标题 + 可选摘要导语)
-    val titleLayout = if (quoteLayout == null) {
+    val titleLayout = if (summary == null && quoteLayout == null) {
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = fgColor
             textSize = 54f
@@ -181,7 +281,7 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
         null
     }
 
-    val excerptText = if (quoteLayout == null) data.excerpt?.trim()?.takeIf { it.isNotEmpty() } else null
+    val excerptText = if (summary == null && quoteLayout == null) data.excerpt?.trim()?.takeIf { it.isNotEmpty() } else null
     val excerptIndent = 26f
     val excerptLayout = excerptText?.let {
         val excerptPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -213,7 +313,48 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     val excerptTopY = if (excerptLayout != null) titleBottomY + 40f else titleBottomY
     val excerptBottomY = if (excerptLayout != null) excerptTopY + excerptLayout.height else titleBottomY
 
+    // AI 总结版式纵坐标
+    val summarySectionLabelH = 34f
+    val summaryPointGap = 20f
+    var summaryCursorY = bodyTopY
+    val summaryTitleY = summaryCursorY
+    if (summaryTitleLayout != null) {
+        summaryCursorY += summaryTitleLayout.height + 34f
+    }
+    val summaryTldrTopY = summaryCursorY
+    val summaryTldrBoxH = if (summaryTldrLayout != null) {
+        val labelBlock = if (data.summaryTldrLabel.isNotBlank()) summarySectionLabelH + 10f else 0f
+        labelBlock + summaryTldrLayout.height + summaryTldrPaddingV * 2
+    } else 0f
+    if (summaryTldrLayout != null) {
+        summaryCursorY += summaryTldrBoxH + 34f
+    }
+    val summaryPointsHeaderY = summaryCursorY
+    if (summaryPointLayouts.isNotEmpty()) {
+        if (data.summaryPointsLabel.isNotBlank()) {
+            summaryCursorY += summarySectionLabelH + 14f
+        }
+        summaryPointLayouts.forEachIndexed { idx, layout ->
+            summaryCursorY += layout.height
+            if (idx < summaryPointLayouts.lastIndex) summaryCursorY += summaryPointGap
+        }
+        summaryCursorY += 32f
+    }
+    val summaryInsightTopY = summaryCursorY
+    val summaryInsightBoxH = if (summaryInsightLayout != null) {
+        val labelBlock = if (data.summaryInsightLabel.isNotBlank()) summarySectionLabelH + 10f else 0f
+        labelBlock + summaryInsightLayout.height + summaryInsightPaddingV * 2
+    } else 0f
+    if (summaryInsightLayout != null) {
+        summaryCursorY += summaryInsightBoxH
+    }
+    val summaryFallbackTopY = summaryCursorY
+    if (summaryFallbackLayout != null) {
+        summaryCursorY += summaryFallbackLayout.height
+    }
+
     val bodyBottomY = when {
+        summary != null -> summaryCursorY
         quoteLayout != null -> if (attributionLayout != null) {
             attributionTopY + attributionLayout.height
         } else {
@@ -296,8 +437,131 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     }
     canvas.drawLine(CONTENT_PADDING_X, mastheadDividerY, CARD_WIDTH - CONTENT_PADDING_X, mastheadDividerY, hairlinePaint)
 
-    // 4 & 5. 正文区:金句版式 vs 文章版式
-    if (quoteLayout != null) {
+    // 4 & 5. 正文区:AI 总结版式 vs 金句版式 vs 文章版式
+    if (summary != null) {
+        val sectionLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            textSize = 24f
+            typeface = serifBold
+            letterSpacing = 0.06f
+        }
+        val mutedSectionLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = mutedColor
+            textSize = 24f
+            typeface = serifBold
+            letterSpacing = 0.06f
+        }
+
+        if (summaryTitleLayout != null) {
+            canvas.save()
+            canvas.translate(CONTENT_PADDING_X, summaryTitleY)
+            summaryTitleLayout.draw(canvas)
+            canvas.restore()
+        }
+
+        if (summaryTldrLayout != null) {
+            val boxRect = RectF(
+                CONTENT_PADDING_X,
+                summaryTldrTopY,
+                CARD_WIDTH - CONTENT_PADDING_X,
+                summaryTldrTopY + summaryTldrBoxH
+            )
+            val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = cardSubBgColor
+                style = Paint.Style.FILL
+            }
+            canvas.drawRoundRect(boxRect, 14f, 14f, boxPaint)
+
+            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentColor
+                style = Paint.Style.FILL
+            }
+            canvas.drawRoundRect(
+                RectF(boxRect.left, boxRect.top, boxRect.left + 8f, boxRect.bottom),
+                4f,
+                4f,
+                barPaint
+            )
+
+            var innerY = summaryTldrTopY + summaryTldrPaddingV
+            if (data.summaryTldrLabel.isNotBlank()) {
+                canvas.drawText(
+                    data.summaryTldrLabel,
+                    CONTENT_PADDING_X + summaryTldrPaddingH + 6f,
+                    innerY + 24f,
+                    sectionLabelPaint
+                )
+                innerY += summarySectionLabelH + 10f
+            }
+            canvas.save()
+            canvas.translate(CONTENT_PADDING_X + summaryTldrPaddingH + 6f, innerY)
+            summaryTldrLayout.draw(canvas)
+            canvas.restore()
+        }
+
+        if (summaryPointLayouts.isNotEmpty()) {
+            var y = summaryPointsHeaderY
+            if (data.summaryPointsLabel.isNotBlank()) {
+                canvas.drawText(
+                    data.summaryPointsLabel,
+                    CONTENT_PADDING_X,
+                    y + 24f,
+                    mutedSectionLabelPaint
+                )
+                y += summarySectionLabelH + 14f
+            }
+            val bulletPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentColor
+                textSize = 34f
+                typeface = serifBold
+            }
+            summaryPointLayouts.forEachIndexed { idx, layout ->
+                canvas.drawText("•", CONTENT_PADDING_X + 2f, y + 32f, bulletPaint)
+                canvas.save()
+                canvas.translate(CONTENT_PADDING_X + summaryBulletIndent, y)
+                layout.draw(canvas)
+                canvas.restore()
+                y += layout.height
+                if (idx < summaryPointLayouts.lastIndex) y += summaryPointGap
+            }
+        }
+
+        if (summaryInsightLayout != null) {
+            val insightRect = RectF(
+                CONTENT_PADDING_X,
+                summaryInsightTopY,
+                CARD_WIDTH - CONTENT_PADDING_X,
+                summaryInsightTopY + summaryInsightBoxH
+            )
+            val insightBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentSoftBgColor
+                style = Paint.Style.FILL
+            }
+            canvas.drawRoundRect(insightRect, 14f, 14f, insightBgPaint)
+
+            var innerY = summaryInsightTopY + summaryInsightPaddingV
+            if (data.summaryInsightLabel.isNotBlank()) {
+                canvas.drawText(
+                    data.summaryInsightLabel,
+                    CONTENT_PADDING_X + summaryInsightPaddingH,
+                    innerY + 24f,
+                    sectionLabelPaint
+                )
+                innerY += summarySectionLabelH + 10f
+            }
+            canvas.save()
+            canvas.translate(CONTENT_PADDING_X + summaryInsightPaddingH, innerY)
+            summaryInsightLayout.draw(canvas)
+            canvas.restore()
+        }
+
+        if (summaryFallbackLayout != null) {
+            canvas.save()
+            canvas.translate(CONTENT_PADDING_X, summaryFallbackTopY)
+            summaryFallbackLayout.draw(canvas)
+            canvas.restore()
+        }
+    } else if (quoteLayout != null) {
         val quoteMarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentColor
             textSize = 112f
@@ -450,7 +714,7 @@ private fun drawQrBox(
 }
 
 private fun buildStaticLayout(
-    text: String,
+    text: CharSequence,
     paint: TextPaint,
     width: Int,
     maxLines: Int,
@@ -463,6 +727,35 @@ private fun buildStaticLayout(
     .setMaxLines(maxLines)
     .setEllipsize(TextUtils.TruncateAt.END)
     .build()
+
+/** 将 `**小标题**` 转为 Android Spannable 粗体,供 Canvas StaticLayout 渲染。 */
+private fun buildInlineBoldSpannable(text: String): CharSequence {
+    val sb = SpannableStringBuilder()
+    var cursor = 0
+    while (cursor < text.length) {
+        val start = text.indexOf("**", cursor)
+        if (start < 0) {
+            sb.append(text.substring(cursor))
+            break
+        }
+        val end = text.indexOf("**", start + 2)
+        if (end < 0) {
+            sb.append(text.substring(cursor))
+            break
+        }
+        if (start > cursor) {
+            sb.append(text.substring(cursor, start))
+        }
+        val boldSegment = text.substring(start + 2, end)
+        if (boldSegment.isNotEmpty()) {
+            val spanStart = sb.length
+            sb.append(boldSegment)
+            sb.setSpan(StyleSpan(Typeface.BOLD), spanStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        cursor = end + 2
+    }
+    return sb
+}
 
 /**
  * 将分享卡片 PNG 写入 cacheDir/share_cards/ 并经 FileProvider 发起系统图片分享。

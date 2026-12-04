@@ -69,4 +69,36 @@ class ShareCardRendererTest {
         assertEquals(lightQuote.height, darkQuote.height)
         assertTrue(lightQuote.height >= 700)
     }
+
+    @Test
+    fun `AI 总结卡片支持纸白与墨底双版式渲染`() {
+        val summaryData = ShareCardData(
+            title = "DeepSeek 新架构发布：推理延迟下降 50%",
+            url = "https://example.com/deepseek?utm_source=hn",
+            source = "HackerNews",
+            excerpt = null,
+            dateLabel = "2026.12.04",
+            brandLabel = "AI News Hub",
+            scanHint = "扫码阅读原文",
+            summary = com.peng.ainewshub.data.repo.ArticleSummary(
+                tldr = "文章介绍了新一代推理架构，在保持精度的同时将长上下文延迟减半。",
+                keyPoints = listOf(
+                    "**稀疏注意力**：通过动态块选择降低 KV Cache 占用",
+                    "**分时计费**：低谷时段成本降低一半"
+                ),
+                contextNotes = listOf("对端侧与高频总结场景的成本下降尤为明显。")
+            ),
+            summaryBadgeLabel = "✦ AI 总结",
+            summaryTldrLabel = "核心结论",
+            summaryPointsLabel = "核心要点",
+            summaryInsightLabel = "✦ AI 洞察"
+        )
+        val light = renderShareCard(summaryData, darkStyle = false)
+        val dark = renderShareCard(summaryData, darkStyle = true)
+
+        assertEquals(1080, light.width)
+        assertEquals(1080, dark.width)
+        assertEquals(light.height, dark.height)
+        assertTrue(light.height >= 900)
+    }
 }

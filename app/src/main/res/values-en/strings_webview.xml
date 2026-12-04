@@ -55,19 +55,20 @@
     <string name="webview_ai_config_message">Page translation and summary use the service configured in More → AI Service. Please set up the service and model first.</string>
 
     <!-- ===== AI page summary ===== -->
-    <string name="webview_action_summary">Summary</string>
+    <string name="webview_action_summary">✦ AI</string>
     <string name="webview_summary_sheet_title">AI Summary</string>
-    <string name="webview_summary_loading">Extracting key takeaways…</string>
-    <string name="webview_summary_loading_thinking">Thinking deeply and summarizing…</string>
+    <string name="webview_summary_loading">AI is extracting key takeaways…</string>
+    <string name="webview_summary_loading_thinking">AI is thinking deeply and analyzing…</string>
     <string name="webview_summary_section_tldr">Bottom Line</string>
     <string name="webview_summary_section_points">Key Points</string>
-    <string name="webview_summary_section_context">Context &amp; Caveats</string>
+    <string name="webview_summary_section_context">✦ AI Insights</string>
     <string name="webview_summary_thinking_show">Show reasoning</string>
     <string name="webview_summary_thinking_hide">Hide reasoning</string>
     <string name="webview_summary_action_regenerate">Regenerate</string>
     <string name="webview_summary_action_copy">Copy</string>
-    <string name="webview_summary_meta_thinking">Thinking</string>
-    <string name="webview_summary_meta_thinking_effort">Thinking (%1$s)</string>
+    <string name="webview_summary_action_share">Share</string>
+    <string name="webview_summary_meta_thinking">Deep Thinking</string>
+    <string name="webview_summary_meta_thinking_effort">Thinking · %1$s</string>
     <string name="webview_summary_meta_cached">Cached</string>
     <string name="webview_summary_truncated_note">Long article: summarized from the core opening and closing sections</string>
     <string name="webview_summary_too_short">Page text is too short to summarize</string>
@@ -93,6 +94,8 @@
     <!-- ===== Share sheet & editorial card ===== -->
     <string name="webview_share_sheet_title">Share</string>
     <string name="webview_share_quote_sheet_title">Quote card</string>
+    <string name="webview_share_summary_sheet_title">AI Summary Card</string>
+    <string name="webview_share_action_copy_summary">Copy summary text</string>
     <string name="webview_selection_quote_card">Quote card</string>
     <string name="webview_selection_copy_quote">Copy quote</string>
     <string name="webview_share_card_brand">AI News Hub</string>

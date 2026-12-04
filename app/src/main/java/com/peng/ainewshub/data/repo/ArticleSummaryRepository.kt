@@ -302,42 +302,44 @@ class ArticleSummaryRepository(
         private const val TRUNCATE_MARKER = "\n\n[...]\n\n"
 
         private val SYSTEM_PROMPT_ZH = """
-            你是一个专业的科技与资讯编辑。请阅读用户提供的网页正文，提炼出高信息密度、忠于原文的中文结构化总结。
+            你是一个资深的科技与 AI 领域编辑。请阅读用户提供的网页正文，提炼出高信息密度、忠于原文且有洞察力的中文结构化总结。
             严格输出一个合法的 JSON 对象，不要包含任何多余说明或 Markdown 代码块围栏，字段如下：
             {
-              "tldr": "一句话核心结论（40-80字，直击文章最重要的观点、发布内容或结论）",
+              "tldr": "一句话核心结论（40-80字，直击文章最重要的观点、发布内容或结论，帮助读者 3 秒判断是否值得精读）",
               "key_points": [
-                "核心要点 1（简洁具体，保留关键数据、技术名或结论，避免空话）",
-                "核心要点 2",
-                "核心要点 3"
+                "**精炼小标题**：具体说明（保留关键数据、技术名或结论，避免空话）",
+                "**精炼小标题**：具体说明",
+                "**精炼小标题**：具体说明"
               ],
               "context_notes": [
-                "可选：1-2 条值得关注的背景、局限性、适用前提或潜在影响；若原文无明显补充点可返回空数组 []"
+                "1-2 条 AI 洞察：基于原文分析对开发者或行业的实际影响、适用前提、潜在局限或值得关注的风险；若原文信息极少可返回 []"
               ]
             }
             要求：
-            1. key_points 控制在 3-5 条，每条 1-2 句话。
-            2. 严禁编造原文未提及的事实、数字或结论。
-            3. 技术术语、产品名、代码标识符保留英文原文，其余全部使用简体中文。
+            1. key_points 控制在 3-5 条，每条必须以「**2-8字小标题**：」开头，后接 1-2 句具体说明。
+            2. context_notes 侧重提炼影响、前提与局限，避免简单重复 key_points。
+            3. 严禁编造原文未提及的事实、数字或结论。
+            4. 技术术语、产品名、代码标识符保留英文原文，其余全部使用简体中文。
         """.trimIndent()
 
         private val SYSTEM_PROMPT_EN = """
-            You are a concise tech and news editor. Read the provided web article and produce a high-signal, faithful structured summary in English.
+            You are a senior tech and AI editor. Read the provided web article and produce a high-signal, faithful, and insightful structured summary in English.
             Output strictly a single valid JSON object with no extra text or Markdown code fences:
             {
-              "tldr": "One-sentence bottom-line takeaway (concise, capturing the core announcement, claim, or conclusion)",
+              "tldr": "One-sentence bottom-line takeaway (concise, helping the reader decide in 3 seconds if it's worth a deep read)",
               "key_points": [
-                "Key point 1 (specific, retaining concrete numbers, names, or findings)",
-                "Key point 2",
-                "Key point 3"
+                "**Short Label**: Specific explanation retaining concrete numbers, names, or findings",
+                "**Short Label**: Specific explanation",
+                "**Short Label**: Specific explanation"
               ],
               "context_notes": [
-                "Optional: 1-2 notable caveats, background context, or implications; return [] if none"
+                "1-2 AI insights: practical impact for developers/industry, key assumptions, caveats, or limitations grounded in the article; return [] if none"
               ]
             }
             Rules:
-            1. Keep key_points to 3-5 concise items (1-2 sentences each).
-            2. Never invent facts, numbers, or claims not supported by the source text.
+            1. Keep key_points to 3-5 items; start each item with "**Short Label**: " followed by 1-2 concise sentences.
+            2. Focus context_notes on implications, assumptions, or limitations rather than repeating key_points.
+            3. Never invent facts, numbers, or claims not supported by the source text.
         """.trimIndent()
     }
 }
@@ -452,7 +454,7 @@ internal fun formatSummaryForCopy(
         }
         if (summary.contextNotes.isNotEmpty()) {
             append("\n")
-            append(if (isEnglish) "Context & Caveats:\n" else "背景与补充：\n")
+            append(if (isEnglish) "AI Insights:\n" else "AI 洞察：\n")
             summary.contextNotes.forEach { note ->
                 append("- ")
                 append(note)

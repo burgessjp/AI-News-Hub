@@ -1,5 +1,7 @@
 package com.peng.ainewshub.data.repo
 
+import androidx.compose.ui.text.font.FontWeight
+import com.peng.ainewshub.ui.webview.renderInlineBold
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -93,8 +95,23 @@ class ArticleSummaryRepositoryTest {
         assertTrue(text.contains("测试文章"))
         assertTrue(text.contains("核心结论：一句话结论"))
         assertTrue(text.contains("- 要点一"))
+        assertTrue(text.contains("AI 洞察："))
         assertTrue(text.contains("- 背景补充"))
         assertTrue(text.endsWith("https://example.com/post?id=1"))
+    }
+
+    @Test
+    fun `行内加粗解析正确提取小标题样式且未闭合时原样兜底`() {
+        val formatted = renderInlineBold("**推理提速**：延迟下降 50%，同时保持精度。")
+        assertEquals("推理提速：延迟下降 50%，同时保持精度。", formatted.text)
+        assertEquals(1, formatted.spanStyles.size)
+        assertEquals(0, formatted.spanStyles[0].start)
+        assertEquals(4, formatted.spanStyles[0].end)
+        assertEquals(FontWeight.SemiBold, formatted.spanStyles[0].item.fontWeight)
+
+        val unclosed = renderInlineBold("**未闭合标题")
+        assertEquals("**未闭合标题", unclosed.text)
+        assertTrue(unclosed.spanStyles.isEmpty())
     }
 
     @Test

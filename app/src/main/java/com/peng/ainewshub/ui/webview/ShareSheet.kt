@@ -51,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.peng.ainewshub.R
+import com.peng.ainewshub.data.repo.ArticleSummary
+import com.peng.ainewshub.data.repo.formatSummaryForCopy
 import com.peng.ainewshub.ui.LoadingState
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.components.copyToClipboard
@@ -77,7 +79,8 @@ internal fun ShareSheet(
     initialDarkCard: Boolean,
     onOpenInBrowser: (String) -> Unit,
     onDismiss: () -> Unit,
-    quote: String? = null
+    quote: String? = null,
+    summary: ArticleSummary? = null
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -87,14 +90,24 @@ internal fun ShareSheet(
     val normalizedQuote = remember(quote) { quote?.let { normalizeSelectionQuote(it) } }
     val brandLabel = stringResource(R.string.webview_share_card_brand)
     val scanHint = stringResource(R.string.webview_share_card_scan_hint)
+    val summaryBadgeLabel = stringResource(R.string.webview_action_summary)
+    val summaryTldrLabel = stringResource(R.string.webview_summary_section_tldr)
+    val summaryPointsLabel = stringResource(R.string.webview_summary_section_points)
+    val summaryInsightLabel = stringResource(R.string.webview_summary_section_context)
+    val isEnglishLocale = remember(context.resources.configuration) {
+        context.resources.configuration.locales[0]?.language.equals("en", ignoreCase = true)
+    }
     val dateLabel = remember { formatCardDate() }
 
     var darkCard by remember { mutableStateOf(initialDarkCard) }
     var cardBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    // 异步渲染卡片:切换纸白/墨底或摘要/金句到达时重新绘制,不阻塞主线程
-    LaunchedEffect(title, cleanUrl, source, excerpt, normalizedQuote, darkCard, brandLabel, scanHint) {
+    // 异步渲染卡片:切换纸白/墨底或摘要/金句/总结到达时重新绘制,不阻塞主线程
+    LaunchedEffect(
+        title, cleanUrl, source, excerpt, normalizedQuote, summary, darkCard,
+        brandLabel, scanHint, summaryBadgeLabel, summaryTldrLabel, summaryPointsLabel, summaryInsightLabel
+    ) {
         val data = ShareCardData(
             title = title,
             url = cleanUrl,
@@ -103,7 +116,12 @@ internal fun ShareSheet(
             dateLabel = dateLabel,
             brandLabel = brandLabel,
             scanHint = scanHint,
-            quote = normalizedQuote
+            quote = normalizedQuote,
+            summary = summary,
+            summaryBadgeLabel = summaryBadgeLabel,
+            summaryTldrLabel = summaryTldrLabel,
+            summaryPointsLabel = summaryPointsLabel,
+            summaryInsightLabel = summaryInsightLabel
         )
         cardBitmap = withContext(Dispatchers.Default) {
             renderShareCard(data, darkStyle = darkCard)
@@ -170,8 +188,11 @@ internal fun ShareSheet(
             ) {
                 Text(
                     text = stringResource(
-                        if (normalizedQuote != null) R.string.webview_share_quote_sheet_title
-                        else R.string.webview_share_sheet_title
+                        when {
+                            summary != null -> R.string.webview_share_summary_sheet_title
+                            normalizedQuote != null -> R.string.webview_share_quote_sheet_title
+                            else -> R.string.webview_share_sheet_title
+                        }
                     ),
                     style = AppText.titleSection,
                     color = cs.onSurface
@@ -190,7 +211,7 @@ internal fun ShareSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 180.dp, max = 300.dp)
+                    .heightIn(min = 180.dp, max = if (summary != null) 360.dp else 300.dp)
                     .clip(MaterialTheme.shapes.medium)
                     .background(cs.surfaceContainerLow)
                     .border(1.dp, cs.outlineVariant, MaterialTheme.shapes.medium)
@@ -260,7 +281,15 @@ internal fun ShareSheet(
             Spacer(modifier = Modifier.height(6.dp))
 
             // 快捷文本/链接操作
-            if (normalizedQuote != null) {
+            if (summary != null) {
+                ShareActionRow(stringResource(R.string.webview_share_action_copy_summary)) {
+                    onDismiss()
+                    copyToClipboard(
+                        context,
+                        formatSummaryForCopy(title, cleanUrl, summary, isEnglish = isEnglishLocale)
+                    )
+                }
+            } else if (normalizedQuote != null) {
                 ShareActionRow(stringResource(R.string.webview_selection_copy_quote)) {
                     onDismiss()
                     copyToClipboard(context, formatQuoteText(normalizedQuote, title, cleanUrl))
