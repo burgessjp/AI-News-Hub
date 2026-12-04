@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -91,12 +90,11 @@ fun GitHubTrendingScreen(
     val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
     val descStates by vm.descStates.collectAsStateWithLifecycle()
     val config by vm.configFlow.collectAsStateWithLifecycle(initialValue = AiConfig())
-    val snackbarHostState = remember { SnackbarHostState() }
     // 已读判定:打开过的仓库(repo.url 命中浏览历史)标题弱化
     val readUrls = rememberReadUrls()
 
     // 配置未就绪提示:点「译」后若 state 变成 CONFIG_MISSING,弹一次引导
-    TranslateConfigMissingEffect(descStates, snackbarHostState, onOpenSettings)
+    TranslateConfigMissingEffect(descStates, onOpenSettings)
 
     SourceListScaffold(
         title = stringResource(R.string.source_title_github_trending),
@@ -104,8 +102,7 @@ fun GitHubTrendingScreen(
         state = state,
         isRefreshing = isRefreshing,
         onForceRefresh = { vm.forceRefresh() },
-        listState = listState,
-        snackbarHostState = snackbarHostState
+        listState = listState
     ) {
         val repos = (state as UiState.Success).data
         updateTimeHeader(lastRefreshAt)

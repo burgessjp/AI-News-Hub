@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -91,13 +90,12 @@ fun ProductHuntScreen(
     val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
     val translationStates by vm.translationStates.collectAsStateWithLifecycle()
     val config by vm.configFlow.collectAsStateWithLifecycle(initialValue = AiConfig())
-    val snackbarHostState = remember { SnackbarHostState() }
 
     // 已读判定(打开 URL 命中浏览历史):驱动行内标题弱化
     val readUrls = rememberReadUrls()
 
     // 配置未就绪提示:点「译」后若 state 变成 CONFIG_MISSING,弹一次引导
-    TranslateConfigMissingEffect(translationStates, snackbarHostState, onOpenSettings)
+    TranslateConfigMissingEffect(translationStates, onOpenSettings)
 
     SourceListScaffold(
         title = stringResource(R.string.source_title_producthunt),
@@ -105,8 +103,7 @@ fun ProductHuntScreen(
         state = state,
         isRefreshing = isRefreshing,
         onForceRefresh = { vm.forceRefresh() },
-        listState = listState,
-        snackbarHostState = snackbarHostState
+        listState = listState
     ) {
         val products = (state as UiState.Success).data
         updateTimeHeader(lastRefreshAt)

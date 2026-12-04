@@ -33,7 +33,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.peng.ainewshub.ui.components.AppBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,6 +68,9 @@ import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.TopBarActionPill
+import com.peng.ainewshub.ui.components.TopBarActionStyle
+import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
@@ -163,27 +166,15 @@ fun WeeklyScreen(
                     )
                 },
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack,
-                             contentDescription = stringResource(R.string.common_back))
-                    }
-                },
+                navigationIcon = { TopBarBackButton(onClick = onBack) },
                 actions = {
-                    // 往期入口柔底胶囊按钮:索引就绪且有多期才显示
+                    // 往期入口统一顶栏胶囊按钮:索引就绪且有多期才显示
                     if (dates.size > 1) {
-                        val cs = MaterialTheme.colorScheme
-                        Text(
+                        TopBarActionPill(
                             text = stringResource(R.string.weekly_history_action),
-                            style = AppText.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.primary,
-                            modifier = Modifier
-                                .padding(end = 14.dp)
-                                .clip(CircleShape)
-                                .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
-                                .clickable { showHistory = true }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                            onClick = { showHistory = true },
+                            style = TopBarActionStyle.Primary,
+                            modifier = Modifier.padding(end = 12.dp)
                         )
                     }
                 }
@@ -259,7 +250,7 @@ fun WeeklyScreen(
     // 往期选择弹层:行 = 周一日期(倒序,最新在前,首行即「回到最新」),
     // 选中 ✓ 高亮(同过刊页「更多日期」弹层行式样)
     if (showHistory) {
-        ModalBottomSheet(onDismissRequest = { showHistory = false }) {
+        AppBottomSheet(onDismissRequest = { showHistory = false }) {
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 modifier = Modifier.fillMaxWidth()

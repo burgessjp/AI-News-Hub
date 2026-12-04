@@ -1,29 +1,44 @@
 package com.peng.ainewshub.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 
 /**
@@ -187,37 +202,79 @@ fun SectionNotice(
 }
 
 /**
- * 状态图标徽章 —— primary 半透明圆形背景,72dp。
+ * 状态图标徽章 —— 双层同心柔底圆环 + 线性图标(空态 Inbox / 错误态 CloudOff)。
  */
 @Composable
 private fun StateIconBadge(isError: Boolean = false) {
     val cs = MaterialTheme.colorScheme
+    val outerBg = if (isError) cs.error.copy(alpha = AppAlpha.badgeOverlay) else cs.surfaceContainerLow
+    val innerBg = if (isError) cs.errorContainer else cs.surfaceContainerHigh
+    val iconTint = if (isError) cs.onErrorContainer else cs.onSurfaceVariant
+    val ringColor = if (isError) cs.error.copy(alpha = AppAlpha.badgeOutline) else cs.outlineVariant
     Box(
         modifier = Modifier
-            .size(72.dp)
+            .size(76.dp)
             .clip(CircleShape)
-            .background(if (isError) cs.errorContainer else cs.surfaceVariant),
+            .background(outerBg)
+            .border(0.8.dp, ringColor, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        // 「※」大字:报刊附注记号,空/错态的排版语言;走 AppText.titleHero 随字号缩放
-        Text(
-            text = "※",
-            style = AppText.titleHero,
-            color = if (isError) cs.onErrorContainer else cs.onSurfaceVariant
-        )
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(innerBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isError) Icons.Outlined.CloudOff else Icons.Outlined.Inbox,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(24.dp)
+            )
+        }
     }
 }
 
-/** 状态页动作按钮 —— primary 色填充(品牌一致),空态动作与错误态重试共用。 */
+/** 状态页动作按钮 —— 胶囊圆润实底 + 弹性按压,与 AppDialog 确认键同源。 */
 @Composable
 private fun StateActionButton(label: String, onClick: () -> Unit) {
-    Button(
+    val cs = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(
+            dampingRatio = Motion.SPRING_POP_DAMPING,
+            stiffness = Motion.SPRING_STIFFNESS
+        ),
+        label = "state_btn_scale"
+    )
+    Surface(
         onClick = onClick,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-        )
+        interactionSource = interactionSource,
+        shape = CircleShape,
+        color = cs.primary,
+        contentColor = cs.onPrimary,
+        border = BorderStroke(0.5.dp, cs.primary),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = Modifier
+            .height(40.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
     ) {
-        Text(label, fontWeight = FontWeight.SemiBold)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 22.dp)
+        ) {
+            Text(
+                text = label,
+                style = AppText.bodySmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }

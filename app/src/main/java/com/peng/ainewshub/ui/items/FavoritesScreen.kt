@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,9 +26,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
+import com.peng.ainewshub.ui.components.AppDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -72,6 +74,10 @@ import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.TopBarIconButton
+import com.peng.ainewshub.ui.components.functionalCardColor
+import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
@@ -125,44 +131,40 @@ fun FavoritesScreen(
     val context = LocalContext.current
 
     if (showClearDialog) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showClearDialog = false },
-            title = { Text(stringResource(R.string.favorites_clear_dialog_title)) },
-            text = { Text(pluralStringResource(R.plurals.favorites_clear_dialog_message, count, count)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.clearAll()
-                    showClearDialog = false
-                }) { Text(stringResource(R.string.items_clear), color = MaterialTheme.colorScheme.error) }
+            title = stringResource(R.string.favorites_clear_dialog_title),
+            confirmText = stringResource(R.string.items_clear),
+            onConfirm = {
+                vm.clearAll()
+                showClearDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) { Text(stringResource(R.string.common_cancel)) }
-            }
-        )
+            dismissText = stringResource(R.string.common_cancel),
+            onDismiss = { showClearDialog = false },
+            destructive = true
+        ) {
+            Text(
+                text = pluralStringResource(R.plurals.favorites_clear_dialog_message, count, count),
+                style = AppText.body,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = functionalPageColor(),
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.favorites_title),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
-                    }
-                },
+                navigationIcon = { TopBarBackButton(onClick = onBack) },
                 actions = {
-                    // 清空(有数据时才有意义)
+                    // 清空(有数据时才显示):中性圆形垃圾桶图标,与左侧返回键镜像对称
                     if (favorites.isNotEmpty()) {
-                        // 「清空」文字按钮(去图标),确认弹窗流程不变
-                        Text(
-                            text = stringResource(R.string.items_clear),
-                            style = AppText.caption,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .clickable { showClearDialog = true }
-                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                        TopBarIconButton(
+                            onClick = { showClearDialog = true },
+                            icon = Icons.Outlined.DeleteOutline,
+                            contentDescription = stringResource(R.string.items_clear)
                         )
                     }
                 }
@@ -209,7 +211,7 @@ fun FavoritesScreen(
     }
 }
 
-/** 收藏页内轻量关键词筛选条。 */
+/** 收藏页内轻量关键词筛选条 —— 与本地搜索页胶囊输入框对齐。 */
 @Composable
 private fun FavoritesFilterBar(
     query: String,
@@ -219,10 +221,12 @@ private fun FavoritesFilterBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
+            .height(40.dp)
             .clip(CircleShape)
-            .background(cs.surfaceContainerHigh)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .background(functionalCardColor())
+            .border(0.8.dp, cs.outlineVariant, CircleShape)
+            .padding(start = 14.dp, end = if (query.isNotEmpty()) 2.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -257,16 +261,24 @@ private fun FavoritesFilterBar(
             modifier = Modifier.weight(1f)
         )
         if (query.isNotEmpty()) {
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "×",
-                style = AppText.body,
-                color = cs.onSurfaceVariant,
+            Box(
                 modifier = Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(1f)
                     .clip(CircleShape)
-                    .clickable { onQueryChange("") }
-                    .padding(horizontal = 4.dp)
-            )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = androidx.compose.material3.ripple(),
+                        onClick = { onQueryChange("") }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "×",
+                    style = AppText.body,
+                    color = cs.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -404,7 +416,7 @@ private fun FavoriteRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(cs.surfaceContainerLow)
+                .background(functionalCardColor())
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = androidx.compose.material3.ripple(),

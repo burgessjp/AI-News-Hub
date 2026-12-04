@@ -1,8 +1,11 @@
 package com.peng.ainewshub.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -10,39 +13,49 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.peng.ainewshub.ui.anim.Motion
+
+private const val FLOATING_PRESSED_SCALE = 0.92f
 
 /**
- * 浮动操作块 —— 纸面直角块 + 发丝描边的轻量悬浮件(替代 MD3 彩色 FAB 的刊物语言)。
- *
- * 原是 ItemsScreen 的私有「↑ 回顶」块;今天页去底栏后,右下角的「搜索 / 回顶」
- * 与它同款,故收口为共享件:容器只负责底色、描边、直角与裁切,内容由调用方的
- * [FloatingBlockCell] 横向排布。
+ * 浮动操作胶囊 —— 圆形/胶囊微浮块 + 轻描边 + 克制阴影,与顶栏操作胶囊首尾呼应。
  */
 @Composable
 fun FloatingBlock(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
-    Row(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.extraSmall)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.extraSmall)
-            .heightIn(min = 50.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content
-    )
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = functionalCardColor(),
+        contentColor = cs.onSurface,
+        border = BorderStroke(0.8.dp, cs.outlineVariant),
+        tonalElevation = 0.dp,
+        shadowElevation = 4.dp
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 46.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
+    }
 }
 
 /**
- * 浮动块里的一格:固定 50dp 高,左右 13dp 留白。触控区约 42dp 宽 × 50dp 高（沿用
- * 原回顶块几何，宽低于 48dp 触控指南）。
+ * 浮动胶囊里的一格:46dp 圆形/胶囊触控区,带弹性按压缩放反馈。
  */
 @Composable
 fun FloatingBlockCell(
@@ -50,14 +63,32 @@ fun FloatingBlockCell(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) FLOATING_PRESSED_SCALE else 1f,
+        animationSpec = spring(
+            dampingRatio = Motion.SPRING_POP_DAMPING,
+            stiffness = Motion.SPRING_STIFFNESS
+        ),
+        label = "floating_cell_scale"
+    )
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .widthIn(min = 48.dp)
-            .height(50.dp)
-            .clip(MaterialTheme.shapes.extraSmall)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp)
+            .widthIn(min = 46.dp)
+            .height(46.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp)
     ) {
         content()
     }

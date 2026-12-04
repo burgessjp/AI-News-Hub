@@ -27,6 +27,8 @@ import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.theme.AppText
 
@@ -61,16 +63,12 @@ fun ChangelogScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = functionalPageColor(),
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.changelog_title),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
-                    }
-                }
+                navigationIcon = { TopBarBackButton(onClick = onBack) }
             )
         }
     ) { padding ->

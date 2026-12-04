@@ -1,25 +1,49 @@
 package com.peng.ainewshub.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 
@@ -153,5 +177,165 @@ fun AppTopBar(
             // 发丝线 50% 透明,比实色更柔和,符合设计系统"低对比分层"
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = AppAlpha.hairlineOverlay)
         )
+    }
+}
+
+private const val TOPBAR_BTN_PRESSED_SCALE = 0.92f
+
+/**
+ * 统一顶栏微图标按钮 —— 34dp 圆润柔底容器 + 0.8dp 发丝描边 + 18dp 图标 + 弹性按压,
+ * 外层保留 48dp 触控区,与首页合体胶囊、WebView 溢出钮保持同一视觉语言。
+ */
+@Composable
+fun TopBarIconButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurface
+) {
+    val cs = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) TOPBAR_BTN_PRESSED_SCALE else 1f,
+        animationSpec = spring(
+            dampingRatio = Motion.SPRING_POP_DAMPING,
+            stiffness = Motion.SPRING_STIFFNESS
+        ),
+        label = "topbar_btn_scale"
+    )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(48.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(34.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(CircleShape)
+                .background(cs.surfaceContainerLow)
+                .border(0.8.dp, cs.outlineVariant, CircleShape)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+/** 二级页统一返回按钮 —— [TopBarIconButton] 的返回快捷封装。 */
+@Composable
+fun TopBarBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    TopBarIconButton(
+        onClick = onClick,
+        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+        contentDescription = stringResource(R.string.common_back),
+        modifier = modifier
+    )
+}
+
+/** 顶栏文字胶囊语义样式 —— 统一全 App 顶栏右侧操作钮的配色与描边。 */
+enum class TopBarActionStyle {
+    Neutral,
+    Primary,
+    PrimaryFilled,
+    Destructive
+}
+
+/**
+ * 统一顶栏右侧胶囊文字按钮 —— 34dp 视觉高度（与 [TopBarBackButton] 齐平）、
+ * 0.8dp 发丝描边 + 弹性按压微缩放，外层保留 48dp 垂直触控区。
+ */
+@Composable
+fun TopBarActionPill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    style: TopBarActionStyle = TopBarActionStyle.Neutral
+) {
+    val cs = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) TOPBAR_BTN_PRESSED_SCALE else 1f,
+        animationSpec = spring(
+            dampingRatio = Motion.SPRING_POP_DAMPING,
+            stiffness = Motion.SPRING_STIFFNESS
+        ),
+        label = "topbar_pill_scale"
+    )
+    val bgColor = when (style) {
+        TopBarActionStyle.Neutral -> cs.surfaceContainerLow
+        TopBarActionStyle.Primary -> cs.primary.copy(alpha = AppAlpha.badgeOverlay)
+        TopBarActionStyle.PrimaryFilled -> cs.primary
+        TopBarActionStyle.Destructive -> cs.error.copy(alpha = AppAlpha.badgeOverlay)
+    }
+    val fgColor = when (style) {
+        TopBarActionStyle.Neutral -> cs.onSurfaceVariant
+        TopBarActionStyle.Primary -> cs.primary
+        TopBarActionStyle.PrimaryFilled -> cs.onPrimary
+        TopBarActionStyle.Destructive -> cs.error
+    }
+    val borderColor = when (style) {
+        TopBarActionStyle.Neutral -> cs.outlineVariant
+        TopBarActionStyle.Primary -> cs.primary.copy(alpha = AppAlpha.badgeOutline)
+        TopBarActionStyle.PrimaryFilled -> Color.Transparent
+        TopBarActionStyle.Destructive -> cs.error.copy(alpha = AppAlpha.badgeOutline)
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .height(34.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(CircleShape)
+                .background(bgColor)
+                .then(
+                    if (borderColor != Color.Transparent) {
+                        Modifier.border(0.8.dp, borderColor, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 12.dp)
+        ) {
+            Text(
+                text = text,
+                style = AppText.caption,
+                fontWeight = FontWeight.SemiBold,
+                color = fgColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

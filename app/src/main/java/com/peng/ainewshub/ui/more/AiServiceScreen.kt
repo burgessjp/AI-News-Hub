@@ -2,28 +2,25 @@ package com.peng.ainewshub.ui.more
 
 import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
+import com.peng.ainewshub.ui.UiToasts
+import com.peng.ainewshub.ui.components.AppDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,9 +36,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
@@ -58,6 +57,10 @@ import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.SettingsRow
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.functionalCardColor
+import com.peng.ainewshub.ui.components.functionalPageColor
+import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.ui.toUiError
 import kotlinx.coroutines.launch
 
@@ -79,37 +82,27 @@ fun AiServiceScreen(
     onBack: () -> Unit
 ) {
     val config by configStore.configFlow.collectAsStateWithLifecycle(initialValue = AiConfig())
-    val snackbarHostState = remember { SnackbarHostState() }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = functionalPageColor(),
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.aiservice_title),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.common_back)
-                        )
-                    }
-                }
+                navigationIcon = { TopBarBackButton(onClick = onBack) }
             )
         }
     ) { padding ->
         LazyColumn(
             modifier = Modifier.padding(padding),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp)
         ) {
             // 服务商与连接(翻译与网页总结共用 DeepSeek + API Key)
             item { SectionHeader(stringResource(R.string.aiservice_provider)) }
             item {
                 AiServiceSection(
                     config = config,
-                    configStore = configStore,
-                    snackbarHostState = snackbarHostState
+                    configStore = configStore
                 )
             }
 
@@ -140,8 +133,7 @@ fun AiServiceScreen(
 @Composable
 private fun AiServiceSection(
     config: AiConfig,
-    configStore: AiConfigStore,
-    snackbarHostState: SnackbarHostState
+    configStore: AiConfigStore
 ) {
     val scope = rememberCoroutineScope()
     var editingKey by rememberSaveable { mutableStateOf(false) }
@@ -169,7 +161,8 @@ private fun AiServiceSection(
     AppCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        containerColor = functionalCardColor()
     ) {
         SettingsRow(
             title = stringResource(AiProvider.DEEPSEEK.labelRes),
@@ -205,15 +198,15 @@ private fun AiServiceSection(
             onClick = {
                 when {
                     testing -> Unit
-                    !config.isReady -> scope.launch { snackbarHostState.showSnackbar(requireConfigMsg) }
+                    !config.isReady -> UiToasts.show(requireConfigMsg)
                     else -> scope.launch {
                         testing = true
                         val result = chatClient.chat(config, TEST_PROBE_SYSTEM, TEST_PROBE_USER, temperature = 0.0)
                         testing = false
                         result
-                            .onSuccess { snackbarHostState.showSnackbar(testSuccessMsg) }
+                            .onSuccess { UiToasts.show(testSuccessMsg) }
                             .onFailure { e ->
-                                snackbarHostState.showSnackbar(
+                                UiToasts.show(
                                     testFailedFmt.format(e.toUiError(context).message)
                                 )
                             }
@@ -232,7 +225,7 @@ private fun AiServiceSection(
                 editingKey = false
                 scope.launch {
                     configStore.update(config.copy(apiKey = v))
-                    snackbarHostState.showSnackbar(if (v.isBlank()) clearedMsg else savedMsg)
+                    UiToasts.show(if (v.isBlank()) clearedMsg else savedMsg)
                 }
             }
         )
@@ -249,7 +242,8 @@ private fun AiTranslateSection(
     AppCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        containerColor = functionalCardColor()
     ) {
         SettingsRow(
             title = stringResource(R.string.aiservice_translate_enabled),
@@ -282,7 +276,8 @@ private fun AiSummaryConfigSection(
     AppCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        containerColor = functionalCardColor()
     ) {
         SettingsRow(
             title = stringResource(R.string.aiservice_summary_enabled),
@@ -351,25 +346,23 @@ private fun EffortDialog(
     onSelect: (AiReasoningEffort) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.aiservice_summary_effort)) },
-        text = {
-            Column {
-                AiReasoningEffort.entries.forEach { effort ->
-                    DialogRadioRow(
-                        selected = effort == selected,
-                        title = stringResource(effort.labelRes),
-                        subtitle = null,
-                        onClick = { onSelect(effort) }
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.aiservice_close)) }
+        title = stringResource(R.string.aiservice_summary_effort),
+        confirmText = stringResource(R.string.aiservice_close),
+        onConfirm = onDismiss,
+        dismissText = null,
+        onDismiss = null
+    ) {
+        AiReasoningEffort.entries.forEach { effort ->
+            DialogRadioRow(
+                selected = effort == selected,
+                title = stringResource(effort.labelRes),
+                subtitle = null,
+                onClick = { onSelect(effort) }
+            )
         }
-    )
+    }
 }
 
 /**
@@ -388,7 +381,8 @@ private fun AiUsageSection(usageStore: AiUsageStore) {
         AppCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            containerColor = functionalCardColor()
         ) {
             Text(
                 text = stringResource(R.string.aiservice_usage_empty),
@@ -403,17 +397,32 @@ private fun AiUsageSection(usageStore: AiUsageStore) {
     val monthEntries = entries.filter { it.month == AiUsageStore.monthNow() }
     val sortedByModel = entries.groupBy { it.model }.entries
         .sortedByDescending { (_, list) -> list.sumOf { it.promptTokens + it.completionTokens } }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        UsageMetricCard(
+            title = stringResource(R.string.aiservice_this_month),
+            entries = monthEntries,
+            modifier = Modifier.weight(1f)
+        )
+        UsageMetricCard(
+            title = stringResource(R.string.aiservice_total),
+            entries = entries,
+            modifier = Modifier.weight(1f)
+        )
+    }
+    Spacer(Modifier.height(6.dp))
     AppCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        containerColor = functionalCardColor()
     ) {
-        UsageSummaryRow(title = stringResource(R.string.aiservice_this_month), entries = monthEntries)
-        HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
-        UsageSummaryRow(title = stringResource(R.string.aiservice_total), entries = entries)
-
-        sortedByModel.forEach { (model, list) ->
-            HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+        sortedByModel.forEachIndexed { idx, (model, list) ->
+            if (idx > 0) HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
             val prompt = list.sumOf { it.promptTokens }
             val completion = list.sumOf { it.completionTokens }
             val offPeakPrompt = list.sumOf { it.offPeakPromptTokens }
@@ -458,59 +467,108 @@ private fun AiUsageSection(usageStore: AiUsageStore) {
     }
 
     if (confirmClear) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text(stringResource(R.string.aiservice_clear_stats)) },
-            text = { Text(stringResource(R.string.aiservice_clear_confirm)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch { usageStore.clear() }
-                    confirmClear = false
-                }) { Text(stringResource(R.string.aiservice_clear), color = MaterialTheme.colorScheme.error) }
+            title = stringResource(R.string.aiservice_clear_stats),
+            confirmText = stringResource(R.string.aiservice_clear),
+            onConfirm = {
+                scope.launch { usageStore.clear() }
+                confirmClear = false
             },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.common_cancel)) }
-            }
-        )
+            dismissText = stringResource(R.string.common_cancel),
+            onDismiss = { confirmClear = false },
+            destructive = true
+        ) {
+            Text(
+                text = stringResource(R.string.aiservice_clear_confirm),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
-/** 本月/累计合计行:输入/输出 token、调用次数与估算费用(含未定价条目时加「≥」)。 */
+/** 本月/累计并排指标小卡:费用主数字 + token 与调用次数摘要。 */
 @Composable
-private fun UsageSummaryRow(
+private fun UsageMetricCard(
     title: String,
-    entries: List<AiUsageStore.Entry>
+    entries: List<AiUsageStore.Entry>,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    if (entries.isEmpty()) {
-        SettingsRow(title = title, subtitle = stringResource(R.string.aiservice_no_records), showChevron = false)
-        return
+    val cs = MaterialTheme.colorScheme
+    AppCard(
+        modifier = modifier,
+        containerColor = functionalCardColor()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+        ) {
+            Text(
+                text = title,
+                style = AppText.caption,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(6.dp))
+            if (entries.isEmpty()) {
+                Text(
+                    text = "—",
+                    style = AppText.titleSection,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.aiservice_no_records),
+                    style = AppText.caption,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                val prompt = entries.sumOf { it.promptTokens }
+                val completion = entries.sumOf { it.completionTokens }
+                val calls = entries.sumOf { it.calls }
+                var cost = 0.0
+                var hasUnpriced = false
+                entries.forEach { e ->
+                    val entryCost = estimateModelCost(
+                        model = e.model,
+                        promptTokens = e.promptTokens,
+                        completionTokens = e.completionTokens,
+                        offPeakPromptTokens = e.offPeakPromptTokens,
+                        offPeakCompletionTokens = e.offPeakCompletionTokens
+                    )
+                    if (entryCost == null) hasUnpriced = true
+                    else cost += entryCost
+                }
+                val costText = (if (hasUnpriced) "≥" else "") + formatCost(context, cost)
+                Text(
+                    text = costText,
+                    style = AppText.titleSection,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(
+                        R.string.aiservice_usage_stats,
+                        formatTokens(prompt), formatTokens(completion), calls, costText
+                    ),
+                    style = AppText.caption,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
-    val prompt = entries.sumOf { it.promptTokens }
-    val completion = entries.sumOf { it.completionTokens }
-    val calls = entries.sumOf { it.calls }
-    var cost = 0.0
-    var hasUnpriced = false
-    entries.forEach { e ->
-        val entryCost = estimateModelCost(
-            model = e.model,
-            promptTokens = e.promptTokens,
-            completionTokens = e.completionTokens,
-            offPeakPromptTokens = e.offPeakPromptTokens,
-            offPeakCompletionTokens = e.offPeakCompletionTokens
-        )
-        if (entryCost == null) hasUnpriced = true
-        else cost += entryCost
-    }
-    val costText = (if (hasUnpriced) "≥" else "") + formatCost(context, cost)
-    SettingsRow(
-        title = title,
-        subtitle = stringResource(
-            R.string.aiservice_usage_stats,
-            formatTokens(prompt), formatTokens(completion), calls, costText
-        ),
-        showChevron = false
-    )
 }
 
 /** 按内置模型或历史内置模型表估算费用(元);未定价返回 null。 */
@@ -621,40 +679,36 @@ private fun ApiKeyDialog(
     val willClear = trimmed.isEmpty() && initial.isNotBlank()
     val showEmptyError = dirty && blankNoop
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = {
-                    text = it
-                    dirty = true
-                },
-                singleLine = true,
-                isError = showEmptyError,
-                supportingText = if (showEmptyError) {
-                    { Text(errorEmpty, style = MaterialTheme.typography.bodySmall) }
-                } else null,
-                visualTransformation = if (!visible) PasswordVisualTransformation()
-                else VisualTransformation.None,
-                trailingIcon = {
-                    TextButton(onClick = { visible = !visible }) {
-                        Text(if (visible) hideLabel else showLabel)
-                    }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !blankNoop,
-                onClick = { onConfirm(trimmed) }
-            ) { Text(if (willClear) clearLabel else saveLabel) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
-        }
-    )
+        title = title,
+        confirmText = if (willClear) clearLabel else saveLabel,
+        onConfirm = { onConfirm(trimmed) },
+        dismissText = stringResource(R.string.common_cancel),
+        onDismiss = onDismiss,
+        confirmEnabled = !blankNoop,
+        destructive = willClear
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = {
+                text = it
+                dirty = true
+            },
+            singleLine = true,
+            isError = showEmptyError,
+            supportingText = if (showEmptyError) {
+                { Text(errorEmpty, style = MaterialTheme.typography.bodySmall) }
+            } else null,
+            visualTransformation = if (!visible) PasswordVisualTransformation()
+            else VisualTransformation.None,
+            trailingIcon = {
+                TextButton(onClick = { visible = !visible }) {
+                    Text(if (visible) hideLabel else showLabel)
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }

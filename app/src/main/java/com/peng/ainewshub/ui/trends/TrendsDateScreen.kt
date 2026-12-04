@@ -28,6 +28,7 @@ import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.archiveDateLabel
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 
 /**
@@ -63,11 +64,7 @@ fun TrendsDateScreen(
             AppTopBar(
                 title = stringResource(R.string.trends_date_title, archiveDateLabel(context, date)),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
-                    }
-                }
+                navigationIcon = { TopBarBackButton(onClick = onBack) }
             )
         }
     ) { padding ->

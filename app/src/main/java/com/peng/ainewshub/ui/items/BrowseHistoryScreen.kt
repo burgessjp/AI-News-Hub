@@ -1,5 +1,8 @@
 package com.peng.ainewshub.ui.items
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,20 +25,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.DeleteOutline
+import com.peng.ainewshub.ui.components.AppDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -67,6 +66,10 @@ import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.TopBarIconButton
+import com.peng.ainewshub.ui.components.functionalCardColor
+import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.archiveDateLabel
 import com.peng.ainewshub.ui.components.rememberHaptics
@@ -114,68 +117,60 @@ fun BrowseHistoryScreen(
     val context = LocalContext.current
 
     if (showClearDialog) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showClearDialog = false },
-            title = { Text(stringResource(R.string.history_clear_dialog_title)) },
-            text = { Text(pluralStringResource(R.plurals.history_clear_dialog_message, count, count)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.clearAll()
-                    showClearDialog = false
-                }) { Text(stringResource(R.string.items_clear), color = MaterialTheme.colorScheme.error) }
+            title = stringResource(R.string.history_clear_dialog_title),
+            confirmText = stringResource(R.string.items_clear),
+            onConfirm = {
+                vm.clearAll()
+                showClearDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) { Text(stringResource(R.string.common_cancel)) }
-            }
-        )
+            dismissText = stringResource(R.string.common_cancel),
+            onDismiss = { showClearDialog = false },
+            destructive = true
+        ) {
+            Text(
+                text = pluralStringResource(R.plurals.history_clear_dialog_message, count, count),
+                style = AppText.body,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = functionalPageColor(),
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.history_title),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
-                    }
-                },
+                navigationIcon = { TopBarBackButton(onClick = onBack) },
                 actions = {
-                    // 分组切换(胶囊样式) + 清空(有数据时才有意义)
+                    // 清空(有数据时才显示):中性圆形垃圾桶图标,与左侧返回键镜像对称
                     if (history.isNotEmpty()) {
-                        val cs = MaterialTheme.colorScheme
-                        Text(
-                            text = stringResource(if (groupByHost) R.string.history_group_by_time else R.string.history_group_by_host),
-                            style = AppText.caption,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.primary,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
-                                .clickable(onClick = vm::toggleGroupByHost)
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.items_clear),
-                            style = AppText.caption,
-                            color = cs.onSurfaceVariant,
-                            modifier = Modifier
-                                .clickable { showClearDialog = true }
-                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                        TopBarIconButton(
+                            onClick = { showClearDialog = true },
+                            icon = Icons.Outlined.DeleteOutline,
+                            contentDescription = stringResource(R.string.items_clear)
                         )
                     }
                 }
             )
         }
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (history.isEmpty()) {
                 EmptyState(
                     title = stringResource(R.string.history_empty_title),
                     subtitle = stringResource(R.string.history_empty_subtitle),
                 )
             } else {
+                // 分组切换器下沉到内容区顶部:轨道 + 浮动胶囊(与设置页分段控件同源)
+                HistoryGroupSegmentBar(
+                    groupByHost = groupByHost,
+                    onSelectGroupByHost = { target ->
+                        if (target != groupByHost) vm.toggleGroupByHost()
+                    }
+                )
                 HistoryList(
                     items = history,
                     groupByHost = groupByHost,
@@ -196,6 +191,81 @@ fun BrowseHistoryScreen(
                     onLoadMore = vm::loadMore
                 )
             }
+        }
+    }
+}
+
+/** 浏览历史顶部「时间 / 域名」分段胶囊切换条 —— 与收藏页筛选条同构、与设置页分段器同源。 */
+@Composable
+private fun HistoryGroupSegmentBar(
+    groupByHost: Boolean,
+    onSelectGroupByHost: (Boolean) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val cardColor = functionalCardColor()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp)
+            .clip(CircleShape)
+            .background(cs.surfaceContainerHigh)
+            .border(0.8.dp, cs.outlineVariant, CircleShape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        HistorySegmentOption(
+            label = stringResource(R.string.history_group_by_time),
+            selected = !groupByHost,
+            cardColor = cardColor,
+            onClick = { onSelectGroupByHost(false) },
+            modifier = Modifier.weight(1f)
+        )
+        HistorySegmentOption(
+            label = stringResource(R.string.history_group_by_host),
+            selected = groupByHost,
+            cardColor = cardColor,
+            onClick = { onSelectGroupByHost(true) },
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun HistorySegmentOption(
+    label: String,
+    selected: Boolean,
+    cardColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val bg by animateColorAsState(
+        targetValue = if (selected) cardColor else Color.Transparent,
+        animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+        label = "history_seg_bg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) cs.primary else cs.onSurfaceVariant,
+        animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+        label = "history_seg_fg"
+    )
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = bg,
+        contentColor = fg,
+        tonalElevation = 0.dp,
+        shadowElevation = if (selected) 1.dp else 0.dp,
+        modifier = modifier.height(34.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = AppText.caption,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -372,7 +442,7 @@ private fun HistoryRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(cs.surfaceContainerLow)
+                .background(functionalCardColor())
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = androidx.compose.material3.ripple(),

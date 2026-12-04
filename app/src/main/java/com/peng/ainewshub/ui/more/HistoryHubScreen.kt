@@ -29,7 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.peng.ainewshub.ui.components.AppBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,6 +63,7 @@ import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.archiveDateLabel
@@ -152,11 +153,7 @@ fun HistoryHubScreen(
                 title = stringResource(R.string.history_hub_title),
                 subtitle = date?.let { archiveDateLabel(context, it) },
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
-                    }
-                }
+                navigationIcon = { TopBarBackButton(onClick = onBack) }
             )
         }
     ) { padding ->
@@ -220,7 +217,7 @@ fun HistoryHubScreen(
 
     // 全量日期弹层:行 = 相对日期 + 周几(同刊期条词条),选中日高亮
     if (showAllDates) {
-        ModalBottomSheet(onDismissRequest = { showAllDates = false }) {
+        AppBottomSheet(onDismissRequest = { showAllDates = false }) {
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 modifier = Modifier.fillMaxWidth()

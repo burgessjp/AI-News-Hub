@@ -62,8 +62,10 @@ import com.peng.ainewshub.ui.HackerNewsCommentsViewModel
 import com.peng.ainewshub.ui.Node
 import com.peng.ainewshub.ui.TranslationState
 import com.peng.ainewshub.ui.UiState
+import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.InlineTranslateButton
 import com.peng.ainewshub.ui.components.TranslatedText
@@ -97,7 +99,6 @@ fun HackerNewsCommentsScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val config by vm.configFlow.collectAsStateWithLifecycle(initialValue = com.peng.ainewshub.data.prefs.AiConfig())
     val titleStates by vm.titleStates.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
     val context = LocalContext.current
 
     // 评论正文 HTML 里的链接(AnnotatedString.fromHtml 的 LinkAnnotation)默认走
@@ -130,29 +131,21 @@ fun HackerNewsCommentsScreen(
             ?: false
         if (titleMissing || commentMissing) {
             configMissingNotified = true
-            val r = snackbarHostState.showSnackbar(
-                message = context.getString(R.string.common_translate_config_missing),
-                actionLabel = context.getString(R.string.common_go_settings)
+            UiToasts.show(
+                text = context.getString(R.string.common_translate_config_missing),
+                actionLabel = context.getString(R.string.common_go_settings),
+                onAction = onOpenSettings
             )
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onOpenSettings()
         }
     }
 
     Scaffold(
-        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.hn_comments_title),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.common_back)
-                        )
-                    }
-                }
+                navigationIcon = { TopBarBackButton(onClick = onBack) }
             )
         }
     ) { padding ->

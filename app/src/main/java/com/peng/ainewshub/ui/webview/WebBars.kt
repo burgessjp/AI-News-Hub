@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,18 +20,32 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,17 +134,21 @@ internal fun WebBottomBar(
                 .background(cs.outlineVariant)
         )
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
             WebBarItem(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 label = stringResource(R.string.webview_bar_back),
                 enabled = canGoBack,
                 onClick = onBack,
                 modifier = Modifier.weight(1f)
             )
             WebBarItem(
+                icon = Icons.Outlined.AutoStories,
                 label = stringResource(
                     if (readerActive) R.string.webview_bar_exit_reader else R.string.webview_bar_reader
                 ),
@@ -138,6 +158,7 @@ internal fun WebBottomBar(
                 modifier = Modifier.weight(1f)
             )
             WebBarItem(
+                icon = Icons.Outlined.Translate,
                 label = translateLabel,
                 enabled = translateEnabled && !readerLoading,
                 highlight = translateHighlight,
@@ -145,6 +166,7 @@ internal fun WebBottomBar(
                 modifier = Modifier.weight(1f)
             )
             WebBarItem(
+                icon = if (isFavorited) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
                 label = stringResource(
                     if (isFavorited) R.string.webview_action_unfavorite
                     else R.string.webview_action_favorite
@@ -155,6 +177,7 @@ internal fun WebBottomBar(
                 modifier = Modifier.weight(1f)
             )
             WebBarItem(
+                icon = Icons.Outlined.Share,
                 label = stringResource(R.string.common_share),
                 enabled = true,
                 onClick = onShare,
@@ -271,11 +294,12 @@ private fun TranslateModePill(
 }
 
 /**
- * 底部工具栏单项:纯文字(去图标),高亮用 primary + SemiBold,禁用态用 outline 色压低,
- * 触摸区 ≥48dp。
+ * 底部工具栏单项:轻量线框图标 + 紧凑小字标签,激活态配主色柔和胶囊底 + 弹性按压微缩放,
+ * 禁用态用 outline 色压低,触摸区 ≥48dp。
  */
 @Composable
 private fun WebBarItem(
+    icon: ImageVector,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -283,6 +307,16 @@ private fun WebBarItem(
     highlight: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (enabled && pressed) 0.94f else 1f,
+        animationSpec = spring(
+            dampingRatio = Motion.SPRING_POP_DAMPING,
+            stiffness = Motion.SPRING_STIFFNESS
+        ),
+        label = "webBarItemScale"
+    )
     val targetColor = when {
         highlight -> cs.primary
         enabled -> cs.onSurfaceVariant
@@ -293,21 +327,51 @@ private fun WebBarItem(
         animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
         label = "webBarItemColor"
     )
+    val targetBg = if (highlight) cs.primary.copy(alpha = AppAlpha.badgeOverlay) else Color.Transparent
+    val bgColor by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+        label = "webBarItemBg"
+    )
     Box(
         modifier = modifier
-            .clickable(enabled = enabled, onClick = onClick)
-            .heightIn(min = 48.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 2.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(MaterialTheme.shapes.small)
+            .background(bgColor)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            style = AppText.bodySmall,
-            fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
-            color = color,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = color,
+                modifier = Modifier.size(19.dp)
+            )
+            Text(
+                text = label,
+                style = AppText.caption,
+                fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.peng.ainewshub.ui.more
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,7 +18,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,7 +25,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -54,7 +53,11 @@ import com.peng.ainewshub.data.prefs.AppLanguage
 import com.peng.ainewshub.data.prefs.FontScale
 import com.peng.ainewshub.data.prefs.ThemeMode
 import kotlinx.coroutines.launch
+import com.peng.ainewshub.ui.components.AppActionButton
+import com.peng.ainewshub.ui.components.AppActionButtonStyle
+import com.peng.ainewshub.ui.components.AppBottomSheet
 import com.peng.ainewshub.ui.components.AppCard
+import com.peng.ainewshub.ui.components.AppDialog
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.HairlineDivider
@@ -62,6 +65,9 @@ import com.peng.ainewshub.ui.components.copyToClipboard
 import com.peng.ainewshub.ui.components.SegmentedOptionRow
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.SettingsRow
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.functionalCardColor
+import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.shareText
 import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.data.prefs.SettingsStore
@@ -132,20 +138,16 @@ fun SettingsScreen(
         }
     }
 
-    val themeOptions = ThemeMode.entries.map { stringResource(it.labelRes) }
     val fontScaleOptions = FontScale.entries.map { stringResource(it.labelRes) }
+    val cardColor = functionalCardColor()
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = functionalPageColor(),
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.settings_title),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
-                    }
-                }
+                navigationIcon = { TopBarBackButton(onClick = onBack) }
             )
         }
     ) { padding ->
@@ -153,9 +155,17 @@ fun SettingsScreen(
             modifier = Modifier.padding(padding),
             contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
         ) {
-            // 外观与显示分组卡:主题 / 字号 / 语言
+            // 外观与显示分组卡:实时预览 / 主题 / 字号 / 语言
             item(key = "sec_appearance") {
                 SectionHeader(stringResource(R.string.settings_section_appearance))
+            }
+            item(key = "card_live_preview") {
+                AppearanceLivePreview(
+                    fontScale = fontScale,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                )
             }
             item(key = "card_display") {
                 val languageOptions = AppLanguage.entries.map {
@@ -168,7 +178,8 @@ fun SettingsScreen(
                 AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    containerColor = cardColor
                 ) {
                     Column(
                         modifier = Modifier
@@ -176,11 +187,10 @@ fun SettingsScreen(
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
                         GroupLabel(stringResource(R.string.settings_theme))
-                        Spacer(Modifier.height(6.dp))
-                        SegmentedOptionRow(
-                            options = themeOptions,
-                            selectedIndex = themeMode.ordinal,
-                            onSelect = { idx -> onSelectTheme(ThemeMode.entries[idx]) }
+                        Spacer(Modifier.height(8.dp))
+                        ThemeModePreviewRow(
+                            selected = themeMode,
+                            onSelect = onSelectTheme
                         )
                     }
                     HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
@@ -223,7 +233,8 @@ fun SettingsScreen(
                 AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    containerColor = cardColor
                 ) {
                     CacheSection(cacheSizeBytes = cacheSizeBytes, onClearCache = onClearCache)
                     HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
@@ -268,38 +279,38 @@ private fun CacheSection(cacheSizeBytes: Long, onClearCache: (Boolean, Boolean) 
         // 每次打开弹窗勾选态重置,防误触残留
         var includeTranslations by rememberSaveable { mutableStateOf(false) }
         var includeHistory by rememberSaveable { mutableStateOf(false) }
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text(stringResource(R.string.settings_clear_data_title)) },
-            text = {
-                Column {
-                    Text(stringResource(R.string.settings_clear_data_message))
-                    Spacer(Modifier.height(12.dp))
-                    ClearOptionRow(
-                        checked = includeTranslations,
-                        onCheckedChange = { includeTranslations = it },
-                        title = stringResource(R.string.settings_clear_data_include_translations),
-                        caption = stringResource(R.string.settings_clear_data_include_translations_caption)
-                    )
-                    ClearOptionRow(
-                        checked = includeHistory,
-                        onCheckedChange = { includeHistory = it },
-                        title = stringResource(R.string.settings_clear_data_include_history),
-                        caption = null
-                    )
-                }
+            title = stringResource(R.string.settings_clear_data_title),
+            confirmText = stringResource(R.string.settings_clear_action),
+            onConfirm = {
+                onClearCache(includeTranslations, includeHistory)
+                com.peng.ainewshub.ui.UiToasts.show(clearedDoneMsg)
+                confirmClear = false
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    onClearCache(includeTranslations, includeHistory)
-                    com.peng.ainewshub.ui.UiToasts.show(clearedDoneMsg)
-                    confirmClear = false
-                }) { Text(stringResource(R.string.settings_clear_action), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.common_cancel)) }
-            }
-        )
+            dismissText = stringResource(R.string.common_cancel),
+            onDismiss = { confirmClear = false },
+            destructive = true
+        ) {
+            Text(
+                text = stringResource(R.string.settings_clear_data_message),
+                style = AppText.body,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            ClearOptionRow(
+                checked = includeTranslations,
+                onCheckedChange = { includeTranslations = it },
+                title = stringResource(R.string.settings_clear_data_include_translations),
+                caption = stringResource(R.string.settings_clear_data_include_translations_caption)
+            )
+            ClearOptionRow(
+                checked = includeHistory,
+                onCheckedChange = { includeHistory = it },
+                title = stringResource(R.string.settings_clear_data_include_history),
+                caption = null
+            )
+        }
     }
 }
 
@@ -360,7 +371,7 @@ private fun DiagnosticsSheet(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var report by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { report = DiagnosticsLog.buildReport(context) }
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
@@ -402,14 +413,20 @@ private fun DiagnosticsSheet(onDismiss: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Button(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppActionButton(
+                    text = stringResource(R.string.common_copy),
                     enabled = report != null,
                     onClick = { copyToClipboard(context, report.orEmpty()) },
+                    style = AppActionButtonStyle.Primary,
                     modifier = Modifier.weight(1f)
-                ) { Text(stringResource(R.string.common_copy)) }
-                Spacer(Modifier.width(12.dp))
-                OutlinedButton(
+                )
+                AppActionButton(
+                    text = stringResource(R.string.common_share),
                     enabled = report != null,
                     onClick = {
                         shareText(
@@ -418,16 +435,19 @@ private fun DiagnosticsSheet(onDismiss: () -> Unit) {
                             report.orEmpty()
                         )
                     },
+                    style = AppActionButtonStyle.Secondary,
                     modifier = Modifier.weight(1f)
-                ) { Text(stringResource(R.string.common_share)) }
-                Spacer(Modifier.width(12.dp))
-                // 清除走 error 色文字按钮(不可逆动作,对齐「清理」确认钮范式)
-                TextButton(onClick = {
-                    scope.launch {
-                        DiagnosticsLog.clear()
-                        report = DiagnosticsLog.buildReport(context)
-                    }
-                }) { Text(stringResource(R.string.diagnostics_btn_clear), color = MaterialTheme.colorScheme.error) }
+                )
+                AppActionButton(
+                    text = stringResource(R.string.diagnostics_btn_clear),
+                    onClick = {
+                        scope.launch {
+                            DiagnosticsLog.clear()
+                            report = DiagnosticsLog.buildReport(context)
+                        }
+                    },
+                    style = AppActionButtonStyle.Destructive
+                )
             }
         }
     }

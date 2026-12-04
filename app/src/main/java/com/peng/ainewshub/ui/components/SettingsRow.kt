@@ -1,6 +1,14 @@
 package com.peng.ainewshub.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -8,23 +16,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import com.peng.ainewshub.ui.theme.LocalAppDarkTheme
 
 /**
  * 更多/设置/关于等「次级列表页」的统一基础组件。
@@ -103,19 +116,17 @@ fun SettingsRow(
 }
 
 /**
- * 横向多段选择器 —— 官方 MD3 [SegmentedButton](单选)。
+ * 现代胶囊分段选择器(Track + Floating Pill)。
  *
- * 遵循 MD3 规范,全部视觉由官方组件保证:
- *  - 外框 1dp outline + 全圆角(拐角 only,段间以描边分隔)
- *  - 选中段:secondaryContainer 填充 + onSecondaryContainer 文字 + 勾选图标
- *  - 未选中:透明底 + onSurface 文字
- *  - 外边距由调用方经 [modifier] 控制
+ * 替代原 MD3 粗框带对勾的 SegmentedButton:
+ *  - 外轨道:柔和圆角浅底 + 0.5dp 发丝描边
+ *  - 选中项:浮起的纸白/提亮卡片块 + 轻描边 + primary 加粗文字
+ *  - 切换态通过 spring 颜色过渡,视觉与新版主题预览卡片统一
  *
  * @param options 候选文字(通常 2-3 个)。
  * @param selectedIndex 当前选中索引。
  * @param onSelect 点击某项的回调,参数为该项索引。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SegmentedOptionRow(
     options: List<String>,
@@ -124,23 +135,70 @@ fun SegmentedOptionRow(
     modifier: Modifier = Modifier
 ) {
     require(options.isNotEmpty()) { "options 不能为空" }
-    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
+    val cs = MaterialTheme.colorScheme
+    val isDark = LocalAppDarkTheme.current
+    val trackColor = if (isDark) cs.surfaceContainerLowest else cs.surfaceContainerLow
+    val pillColor = if (isDark) cs.surfaceContainerHigh else cs.surfaceContainerLowest
+    val outerShape = MaterialTheme.shapes.small
+    val pillShape = MaterialTheme.shapes.extraSmall
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(outerShape)
+            .background(trackColor)
+            .border(0.5.dp, cs.outlineVariant, outerShape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         options.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            SegmentedButton(
-                selected = selected,
-                onClick = { onSelect(index) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                icon = { SegmentedButtonDefaults.Icon(active = selected) },
-                label = {
+            val isSelected = index == selectedIndex
+            val bg by animateColorAsState(
+                targetValue = if (isSelected) pillColor else Color.Transparent,
+                animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
+                label = "segment_bg_$index"
+            )
+            val borderColor by animateColorAsState(
+                targetValue = if (isSelected) cs.primary.copy(alpha = AppAlpha.badgeOutline) else Color.Transparent,
+                animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
+                label = "segment_border_$index"
+            )
+            val textColor by animateColorAsState(
+                targetValue = if (isSelected) cs.primary else cs.onSurfaceVariant,
+                animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
+                label = "segment_text_$index"
+            )
+            Surface(
+                color = bg,
+                shape = pillShape,
+                border = if (isSelected) BorderStroke(0.8.dp, borderColor) else null,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .semantics { selected = isSelected }
+                    .clip(pillShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = { onSelect(index) }
+                    )
+            ) {
+                Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = label,
                         style = AppText.bodySmall,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = textColor,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp)
                     )
                 }
-            )
+            }
         }
     }
 }

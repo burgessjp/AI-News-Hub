@@ -1,6 +1,7 @@
 package com.peng.ainewshub.ui.items
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material3.AlertDialog
+import com.peng.ainewshub.ui.components.AppDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -77,6 +78,9 @@ import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.SectionHeader
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.functionalCardColor
+import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.rememberReadUrls
 import com.peng.ainewshub.ui.more.sourceMeta
 import com.peng.ainewshub.ui.summary.sourceAccentOf
@@ -173,24 +177,29 @@ fun LocalSearchScreen(
 
     // 清空搜索历史二次确认(此前注释自认「不做二次确认」,是全 App 唯一无确认的清空操作)
     if (showClearHistoryDialog) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showClearHistoryDialog = false },
-            title = { Text(stringResource(R.string.search_clear_history_title)) },
-            text = { Text(stringResource(R.string.search_clear_history_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch { settingsStore.clearSearchHistory() }
-                    showClearHistoryDialog = false
-                }) { Text(stringResource(R.string.items_clear), color = MaterialTheme.colorScheme.error) }
+            title = stringResource(R.string.search_clear_history_title),
+            confirmText = stringResource(R.string.items_clear),
+            onConfirm = {
+                scope.launch { settingsStore.clearSearchHistory() }
+                showClearHistoryDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = { showClearHistoryDialog = false }) { Text(stringResource(R.string.common_cancel)) }
-            }
-        )
+            dismissText = stringResource(R.string.common_cancel),
+            onDismiss = { showClearHistoryDialog = false },
+            destructive = true
+        ) {
+            Text(
+                text = stringResource(R.string.search_clear_history_message),
+                style = AppText.body,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 
+    val cardColor = functionalCardColor()
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = functionalPageColor(),
         topBar = {
             LocalSearchTopBar(
                 text = text,
@@ -250,7 +259,8 @@ fun LocalSearchScreen(
                                 AppCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    containerColor = cardColor
                                 ) {
                                     FlowRow(
                                         modifier = Modifier
@@ -289,7 +299,8 @@ fun LocalSearchScreen(
                                 AppCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    containerColor = cardColor
                                 ) {
                                     FlowRow(
                                         modifier = Modifier
@@ -507,12 +518,16 @@ private fun WordChip(
     onClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val isHot = rank != null
+    val bg = if (isHot) cs.primary.copy(alpha = AppAlpha.badgeOverlay) else cs.surfaceContainerLow
+    val borderColor = if (isHot) cs.primary.copy(alpha = AppAlpha.badgeOutline) else cs.outlineVariant
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .widthIn(max = 320.dp)
             .clip(CircleShape)
-            .background(cs.surfaceContainerHigh)
+            .background(bg)
+            .border(0.8.dp, borderColor, CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
@@ -558,29 +573,19 @@ private fun LocalSearchTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)   // 与 TopAppBar 默认高度一致
-                .padding(horizontal = 18.dp),  // 与列表行同一 padding,保证左右对齐
+                .padding(start = 6.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = stringResource(R.string.common_back),
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .size(28.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = androidx.compose.material3.ripple(bounded = false),
-                        onClick = onBack
-                    )
-            )
+            TopBarBackButton(onClick = onBack)
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .height(40.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -640,7 +645,7 @@ private fun LocalSearchTopBar(
         }
         androidx.compose.material3.HorizontalDivider(
             thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = AppAlpha.hairlineOverlay)
         )
     }
 }

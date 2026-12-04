@@ -28,7 +28,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.peng.ainewshub.ui.components.AppActionButton
+import com.peng.ainewshub.ui.components.AppActionButtonStyle
+import com.peng.ainewshub.ui.components.AppBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -169,7 +171,7 @@ internal fun ShareSheet(
         }
     }
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
@@ -239,10 +241,11 @@ internal fun ShareSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Button(
+                AppActionButton(
+                    text = stringResource(R.string.webview_share_action_card),
                     onClick = {
-                        val currentBmp = cardBitmap ?: return@Button
-                        if (busy) return@Button
+                        val currentBmp = cardBitmap ?: return@AppActionButton
+                        if (busy) return@AppActionButton
                         scope.launch {
                             busy = true
                             try {
@@ -254,26 +257,16 @@ internal fun ShareSheet(
                         }
                     },
                     enabled = bmp != null && !busy,
+                    style = AppActionButtonStyle.Primary,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = stringResource(R.string.webview_share_action_card),
-                        style = AppText.bodySmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                OutlinedButton(
+                )
+                AppActionButton(
+                    text = stringResource(R.string.webview_share_action_save_card),
                     onClick = { triggerSaveCard() },
                     enabled = bmp != null && !busy,
-                    border = BorderStroke(1.dp, cs.outlineVariant),
+                    style = AppActionButtonStyle.Secondary,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = stringResource(R.string.webview_share_action_save_card),
-                        style = AppText.bodySmall,
-                        color = cs.onSurface
-                    )
-                }
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))

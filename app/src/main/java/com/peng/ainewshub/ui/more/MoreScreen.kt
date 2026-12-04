@@ -48,6 +48,9 @@ import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.SectionHeader
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.functionalCardColor
+import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 
@@ -74,20 +77,14 @@ fun MoreScreen(
     listState: LazyListState
 ) {
     val cs = MaterialTheme.colorScheme
+    val cardColor = functionalCardColor()
     Scaffold(
-        containerColor = cs.surface,
+        containerColor = functionalPageColor(),
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.tab_more),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.common_back)
-                        )
-                    }
-                }
+                navigationIcon = { TopBarBackButton(onClick = onBack) }
             )
         }
     ) { padding ->
@@ -103,7 +100,8 @@ fun MoreScreen(
                 AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    containerColor = cardColor
                 ) {
                     MenuRow(
                         title = stringResource(R.string.sources_title),
@@ -144,7 +142,8 @@ fun MoreScreen(
                 AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    containerColor = cardColor
                 ) {
                     MenuRow(
                         title = stringResource(R.string.history_hub_title),
@@ -181,7 +180,8 @@ fun MoreScreen(
                 AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    containerColor = cardColor
                 ) {
                     MenuRow(
                         title = stringResource(R.string.more_ai_service_title),

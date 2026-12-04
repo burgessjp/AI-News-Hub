@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.peng.ainewshub.ui.components.AppBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -48,7 +48,6 @@ import com.peng.ainewshub.data.source.SourceFreshness
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.HairlineDivider
-import com.peng.ainewshub.ui.components.RowOverflowMenu
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.components.ShimmerBox
 import com.peng.ainewshub.ui.components.ShimmerHost
@@ -185,7 +184,7 @@ internal fun SourceListSheet(
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
@@ -279,9 +278,8 @@ internal fun SourceSectionSkeleton() {
 
 /**
  * v2 结构化条目行(分源区块内):序号(源强调色,24dp 槽与 Top10 成列)+ 富文本行,
- * 已读弱化,可点直达原文;长按弹动作菜单(分享/复制链接/浏览器打开,有链接时)。
+ * 已读弱化,可点直达原文。
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SourceSummaryItemRow(
     index: Int,
@@ -292,8 +290,6 @@ internal fun SourceSummaryItemRow(
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
-    var menuOpen by remember { mutableStateOf(false) }
-    val haptics = rememberHaptics()
     // desc 降档样式(onSurfaceVariant 灰 + bodySmall 小一号)须在组合上下文取值:
     // AppText 随字号档(fontScale)缩放,纯函数内不可硬编码;remember key 含
     // isRead/bodySmall/色值,已读弱化、字号档与深浅色切换都触发重算
@@ -308,43 +304,29 @@ internal fun SourceSummaryItemRow(
         )
         renderItemLine(item.title, item.desc, descStyle)
     }
-    Box(modifier = modifier) {
-        Row(
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (item.url.isNotBlank()) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 18.dp, vertical = 5.dp)
+    ) {
+        // 序号列:24dp 固定槽 + 12dp 间距,与 Top10 正文起点成列(54dp);
+        // 字形/源强调色保留分源身份,单行条目顶对齐微调贴首行视觉基线
+        Text(
+            text = "%02d".format(index + 1),
+            style = AppText.bodySmall,
+            fontWeight = FontWeight.Bold,
+            color = accent,
             modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (item.url.isNotBlank()) Modifier.combinedClickable(
-                        onClick = onClick,
-                        onLongClick = { haptics.tick(); menuOpen = true }
-                    ) else Modifier
-                )
-                .padding(horizontal = 18.dp, vertical = 5.dp)
-        ) {
-            // 序号列:24dp 固定槽 + 12dp 间距,与 Top10 正文起点成列(54dp);
-            // 字形/源强调色保留分源身份,单行条目顶对齐微调贴首行视觉基线
-            Text(
-                text = "%02d".format(index + 1),
-                style = AppText.bodySmall,
-                fontWeight = FontWeight.Bold,
-                color = accent,
-                modifier = Modifier
-                    .width(24.dp)
-                    .padding(top = 2.dp)
-            )
-            Spacer(Modifier.size(12.dp))
-            Text(
-                // 不限行数:摘要条目在本区块即全文,完整可读(长尾靠「查看全部」承接)
-                text = line,
-                style = AppText.body,
-                color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface
-            )
-        }
-        // 长按动作菜单(分享/复制链接/浏览器打开)
-        RowOverflowMenu(
-            expanded = menuOpen,
-            onDismiss = { menuOpen = false },
-            title = item.title,
-            url = item.url
+                .width(24.dp)
+                .padding(top = 2.dp)
+        )
+        Spacer(Modifier.size(12.dp))
+        Text(
+            // 不限行数:摘要条目在本区块即全文,完整可读(长尾靠「查看全部」承接)
+            text = line,
+            style = AppText.body,
+            color = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface
         )
     }
 }
@@ -540,68 +522,55 @@ internal fun SourcePreviewCard(
                         val items = content.items.take(SOURCE_SECTION_MAX_ITEMS)
                         items.forEachIndexed { index, item ->
                             val isRead = item.url.isNotBlank() && item.url in readUrls
-                            var menuOpen by remember(item.url, index) { mutableStateOf(false) }
-                            val haptics = rememberHaptics()
                             val titleColor = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface
                             val descColor = if (isRead) {
                                 cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim)
                             } else cs.onSurfaceVariant
-                            Box {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .then(
-                                            if (item.url.isNotBlank()) Modifier.combinedClickable(
-                                                onClick = {
-                                                    onOpenUrl(
-                                                        item.url,
-                                                        item.title,
-                                                        SummaryRepository.titleOf(context, source)
-                                                    )
-                                                },
-                                                onLongClick = { haptics.tick(); menuOpen = true }
-                                            ) else Modifier
-                                        )
-                                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                                ) {
-                                    Text(
-                                        text = "%02d".format(index + 1),
-                                        style = AppText.caption,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accent,
-                                        modifier = Modifier
-                                            .width(20.dp)
-                                            .padding(top = 2.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (item.url.isNotBlank()) Modifier.clickable {
+                                            onOpenUrl(
+                                                item.url,
+                                                item.title,
+                                                SummaryRepository.titleOf(context, source)
+                                            )
+                                        } else Modifier
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    // 分行排版:1 行加粗标题 + 1 行灰色导语,避免长英文标题把中文导语截没
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "%02d".format(index + 1),
+                                    style = AppText.caption,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    modifier = Modifier
+                                        .width(20.dp)
+                                        .padding(top = 2.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                // 分行排版:1 行加粗标题 + 1 行灰色导语,避免长英文标题把中文导语截没
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = AppText.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = titleColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (item.desc.isNotBlank()) {
+                                        Spacer(Modifier.height(2.dp))
                                         Text(
-                                            text = item.title,
-                                            style = AppText.bodySmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = titleColor,
+                                            text = item.desc,
+                                            style = AppText.caption,
+                                            color = descColor,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        if (item.desc.isNotBlank()) {
-                                            Spacer(Modifier.height(2.dp))
-                                            Text(
-                                                text = item.desc,
-                                                style = AppText.caption,
-                                                color = descColor,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
                                     }
                                 }
-                                RowOverflowMenu(
-                                    expanded = menuOpen,
-                                    onDismiss = { menuOpen = false },
-                                    title = item.title,
-                                    url = item.url
-                                )
                             }
                         }
                     }

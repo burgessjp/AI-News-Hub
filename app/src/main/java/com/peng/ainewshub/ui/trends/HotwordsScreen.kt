@@ -46,10 +46,11 @@ import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppClickableCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.RankRowSkeletonList
 import com.peng.ainewshub.ui.theme.AppText
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.ModalBottomSheet
+import com.peng.ainewshub.ui.components.AppBottomSheet
 
 /**
  * 「热词」二级页 —— 近 N 天热词榜 + 词云入口(原「热词」根 tab 下段拆出)。
@@ -90,11 +91,7 @@ fun HotwordsScreen(
             AppTopBar(
                 title = stringResource(R.string.tab_hotwords),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
-                    }
-                }
+                navigationIcon = { TopBarBackButton(onClick = onBack) }
             )
         }
     ) { padding ->
@@ -155,7 +152,7 @@ fun HotwordsScreen(
     // 历史热词日期弹层:复用趋势归档日期列表(TrendsArchiveContent,自持滚动状态);
     // 选日期进 Page.TrendsDate 历史榜单页(复用趋势内容渲染)
     if (showHistory) {
-        ModalBottomSheet(onDismissRequest = { showHistory = false }) {
+        AppBottomSheet(onDismissRequest = { showHistory = false }) {
             TrendsArchiveContent(
                 state = historyDates,
                 listState = rememberLazyListState(),

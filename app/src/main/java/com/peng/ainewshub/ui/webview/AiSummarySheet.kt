@@ -26,7 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.peng.ainewshub.ui.components.AppBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -80,10 +80,9 @@ internal fun AiSummarySheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val cs = MaterialTheme.colorScheme
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = cs.surface
+        sheetState = sheetState
     ) {
         Column(
             modifier = Modifier

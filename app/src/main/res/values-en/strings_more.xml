@@ -35,6 +35,9 @@
     <string name="settings_theme_system">Follow system</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
+    <string name="settings_preview_meta">Live typography preview</string>
+    <string name="settings_preview_title">Today\'s Pick · Daily Edition</string>
+    <string name="settings_preview_body">Lower inference costs and on-device agents are reshaping daily engineering workflows.</string>
     <string name="settings_section_font">Font</string>
     <string name="settings_font_scale">Font size</string>
     <string name="settings_font_scale_compact">Compact</string>

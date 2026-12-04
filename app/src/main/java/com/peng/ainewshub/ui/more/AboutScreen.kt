@@ -24,7 +24,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.peng.ainewshub.ui.components.AppActionButton
+import com.peng.ainewshub.ui.components.AppActionButtonStyle
+import com.peng.ainewshub.ui.components.AppBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +59,9 @@ import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.SettingsRow
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.functionalCardColor
+import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.theme.AppText
 import kotlinx.coroutines.launch
 import java.io.File
@@ -146,17 +151,14 @@ fun AboutScreen(
         }
     }
 
+    val cardColor = functionalCardColor()
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = functionalPageColor(),
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.about_title),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
-                    }
-                }
+                navigationIcon = { TopBarBackButton(onClick = onBack) }
             )
         }
     ) { padding ->
@@ -173,7 +175,8 @@ fun AboutScreen(
                 AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    containerColor = cardColor
                 ) {
                     SettingsRow(
                         title = stringResource(R.string.about_section_data_sources),
@@ -206,7 +209,8 @@ fun AboutScreen(
                 AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    containerColor = cardColor
                 ) {
                     SettingsRow(
                         title = stringResource(R.string.about_update_check),
@@ -248,7 +252,7 @@ fun AboutScreen(
     updateInfo?.let { info ->
         // 本弹窗版本的下载状态:服务里残留的是其它版本(重查出的新版本)时按空闲处理
         val dState = downloadState.forVersion(info.version)
-        ModalBottomSheet(
+        AppBottomSheet(
             onDismissRequest = { updateInfo = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
@@ -311,7 +315,15 @@ fun AboutScreen(
                 }
                 Spacer(Modifier.height(24.dp))
                 // 主操作(按状态切换):下载中取消 / 失败重试 / 已下载安装 / 默认下载
-                Button(
+                AppActionButton(
+                    text = stringResource(
+                        when (dState) {
+                            is UpdateDownloadState.Downloading -> R.string.common_cancel
+                            is UpdateDownloadState.Failed -> R.string.common_retry
+                            is UpdateDownloadState.Done -> R.string.about_update_install
+                            UpdateDownloadState.Idle -> R.string.about_update_download
+                        }
+                    ),
                     onClick = {
                         when (dState) {
                             is UpdateDownloadState.Downloading -> UpdateDownloadService.cancel(context)
@@ -320,21 +332,13 @@ fun AboutScreen(
                             UpdateDownloadState.Idle -> startDownload(info)
                         }
                     },
+                    style = if (dState is UpdateDownloadState.Downloading) {
+                        AppActionButtonStyle.Secondary
+                    } else {
+                        AppActionButtonStyle.Primary
+                    },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = stringResource(
-                            when (dState) {
-                                is UpdateDownloadState.Downloading -> R.string.common_cancel
-                                is UpdateDownloadState.Failed -> R.string.common_retry
-                                is UpdateDownloadState.Done -> R.string.about_update_install
-                                UpdateDownloadState.Idle -> R.string.about_update_download
-                            }
-                        ),
-                        style = AppText.body,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                )
                 // 次操作:失败时网页兜底 / 更新日志 / 忽略。FlowRow 居中排布,
                 // 英文文案较长时自动换行不溢出
                 FlowRow(

@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
@@ -34,8 +35,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -205,12 +207,11 @@ fun TodayScreen(
             ) {
                 FloatingBlock {
                     FloatingBlockCell(onClick = { scope.launch { listState.animateScrollToItem(0) } }) {
-                        val backToTopLabel = stringResource(R.string.common_back_to_top)
-                        Text(
-                            text = "↑",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = cs.onSurfaceVariant,
-                            modifier = Modifier.semantics { contentDescription = backToTopLabel }
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = stringResource(R.string.common_back_to_top),
+                            tint = cs.onSurface,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -253,7 +254,7 @@ private fun TodayMasthead(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(start = 18.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -269,19 +270,49 @@ private fun TodayMasthead(
                     )
                 }
             }
-            IconButton(onClick = onOpenSearch) {
-                Icon(
-                    imageVector = Icons.Outlined.Search,
-                    contentDescription = stringResource(R.string.common_search),
-                    tint = cs.onSurfaceVariant
+            Spacer(Modifier.width(12.dp))
+            Row(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(CircleShape)
+                    .background(cs.surfaceContainerLow)
+                    .border(0.8.dp, cs.outlineVariant, CircleShape),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(36.dp)
+                        .clickable(onClick = onOpenSearch)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = stringResource(R.string.common_search),
+                        tint = cs.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(0.8.dp)
+                        .height(16.dp)
+                        .background(cs.outlineVariant)
                 )
-            }
-            IconButton(onClick = onOpenMore) {
-                Icon(
-                    imageVector = Icons.Outlined.Menu,
-                    contentDescription = stringResource(R.string.tab_more),
-                    tint = cs.onSurfaceVariant
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(36.dp)
+                        .clickable(onClick = onOpenMore)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.GridView,
+                        contentDescription = stringResource(R.string.tab_more),
+                        tint = cs.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
         HairlineDivider(startIndent = 0.dp, endIndent = 0.dp)

@@ -37,8 +37,8 @@
     <!-- 趋势 Tab caption 行的入口链接文字 -->
     <string name="trends_cloud_entry">词云</string>
     <!-- 布局切换文字按钮:显示「将切换到的布局」名 -->
-    <string name="trends_cloud_mode_spiral">螺旋</string>
-    <string name="trends_cloud_mode_bubble">气泡</string>
+    <string name="trends_cloud_word_count">共 %1$d 个热词</string>
+    <string name="trends_cloud_tap_hint">点击任意热词检索相关资讯</string>
     <!-- 空态:归档 trends_cloud.json 缺失 -->
     <string name="trends_cloud_no_data_title">趋势词云尚未生成</string>
     <string name="trends_cloud_no_data_subtitle">词云由每日流水线统计生成,请稍后再来</string>

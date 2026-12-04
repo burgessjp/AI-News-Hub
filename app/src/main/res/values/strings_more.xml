@@ -39,6 +39,9 @@
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_light">亮色</string>
     <string name="settings_theme_dark">暗色</string>
+    <string name="settings_preview_meta">实时排版预览</string>
+    <string name="settings_preview_title">今日焦点 · 纸墨日报</string>
+    <string name="settings_preview_body">大模型推理成本持续下探，端侧智能体正在重塑日常研发工作流。</string>
     <string name="settings_section_font">字体</string>
     <string name="settings_font_scale">字号</string>
     <string name="settings_font_scale_compact">紧凑</string>

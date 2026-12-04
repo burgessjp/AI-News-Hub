@@ -50,7 +50,7 @@ import com.peng.ainewshub.data.repo.OverviewEntry
 import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppCard
-import com.peng.ainewshub.ui.components.RowOverflowMenu
+import com.peng.ainewshub.ui.components.AppClickableCard
 import com.peng.ainewshub.ui.components.RankBadge
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.summary.sourceAccentOf
@@ -232,7 +232,6 @@ internal fun digestHeadline(context: Context, digest: OverviewDigest): String {
  * 顶部 3dp 报纸红领口线 + 柔红「头条」徽章 + 来源色点/指标 + 大号标题(titleItem) + 推荐理由。
  * 支持已读弱化、新上榜淡红闪现与长按动作菜单。
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BreakingHeroCard(
     entry: OverviewEntry,
@@ -246,8 +245,6 @@ internal fun BreakingHeroCard(
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
-    var menuOpen by remember { mutableStateOf(false) }
-    val haptics = rememberHaptics()
     val freshAlpha = remember { Animatable(0f) }
     LaunchedEffect(isFresh) {
         if (isFresh) {
@@ -261,7 +258,10 @@ internal fun BreakingHeroCard(
     val isCarousel = positionLabel != null
 
     Box(modifier = modifier.padding(cardPadding)) {
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        AppClickableCard(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             // 顶部报纸红领口线:建立头版焦点识别
             Box(
                 modifier = Modifier
@@ -276,12 +276,6 @@ internal fun BreakingHeroCard(
                         if (freshAlpha.value > 0.01f) {
                             Modifier.background(cs.primary.copy(alpha = AppAlpha.badgeOverlay * freshAlpha.value))
                         } else Modifier
-                    )
-                    .combinedClickable(
-                        onClick = onClick,
-                        onLongClick = if (entry.url.isNotBlank()) {
-                            { haptics.tick(); menuOpen = true }
-                        } else null
                     )
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
@@ -366,12 +360,6 @@ internal fun BreakingHeroCard(
                 }
             }
         }
-        RowOverflowMenu(
-            expanded = menuOpen,
-            onDismiss = { menuOpen = false },
-            title = entry.title,
-            url = entry.url
-        )
     }
 }
 
@@ -379,7 +367,6 @@ internal fun BreakingHeroCard(
  * 热点行(今日重点 / 过刊共用):[RankBadge] + 标题 + 精简短评 + 来源色点/指标。
  * [isFresh](今天页传入):本批次新上榜的行,闪一次报纸红淡底后褪去。
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TopEntryRow(
     rank: Int,
@@ -394,9 +381,6 @@ internal fun TopEntryRow(
     horizontalPadding: Dp = 18.dp
 ) {
     val cs = MaterialTheme.colorScheme
-    // 长按动作菜单(分享/复制链接/浏览器打开);无链接行不启用
-    var menuOpen by remember { mutableStateOf(false) }
-    val haptics = rememberHaptics()
     // 新上榜闪现:1 → 0 单程衰减(1.2s),只在 isFresh 置位的那次组合触发
     val freshAlpha = remember { Animatable(0f) }
     LaunchedEffect(isFresh) {
@@ -430,12 +414,7 @@ internal fun TopEntryRow(
                         Modifier.background(cs.primary.copy(alpha = AppAlpha.badgeOverlay * freshAlpha.value))
                     } else Modifier
                 )
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = if (entry.url.isNotBlank()) {
-                        { haptics.tick(); menuOpen = true }
-                    } else null
-                )
+                .clickable(onClick = onClick)
                 .padding(horizontal = horizontalPadding, vertical = 12.dp)
         ) {
             RankBadge(rank = rank, modifier = Modifier.padding(top = 1.dp))
@@ -507,13 +486,6 @@ internal fun TopEntryRow(
                 }
             }
         }
-        // 长按动作菜单(分享/复制链接/浏览器打开)
-        RowOverflowMenu(
-            expanded = menuOpen,
-            onDismiss = { menuOpen = false },
-            title = entry.title,
-            url = entry.url
-        )
     }
 }
 

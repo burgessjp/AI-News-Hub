@@ -13,7 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.peng.ainewshub.ui.components.AppActionButton
+import com.peng.ainewshub.ui.components.AppActionButtonStyle
+import com.peng.ainewshub.ui.components.AppBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.getValue
@@ -78,7 +80,7 @@ internal fun OnboardingHost(settingsStore: SettingsStore) {
 @Composable
 private fun OnboardingSheet(onDismiss: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
@@ -123,13 +125,12 @@ private fun OnboardingSheet(onDismiss: () -> Unit) {
                 descRes = R.string.onboarding_item_tips_desc
             )
             Spacer(Modifier.height(24.dp))
-            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(R.string.onboarding_start),
-                    style = AppText.body,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            AppActionButton(
+                text = stringResource(R.string.onboarding_start),
+                onClick = onDismiss,
+                style = AppActionButtonStyle.Primary,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

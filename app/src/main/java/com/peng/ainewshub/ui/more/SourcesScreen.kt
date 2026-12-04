@@ -40,6 +40,9 @@ import com.peng.ainewshub.R
 import com.peng.ainewshub.data.source.SourceFreshness
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.functionalCardColor
+import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppText
 import kotlinx.coroutines.launch
@@ -109,17 +112,13 @@ fun SourcesScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = functionalPageColor(),
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.sources_title),
                 subtitle = stringResource(R.string.sources_drag_hint),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
-                    }
-                }
+                navigationIcon = { TopBarBackButton(onClick = onBack) }
             )
         }
     ) { padding ->
@@ -140,7 +139,7 @@ fun SourcesScreen(
                     LaunchedEffect(isDragging) { if (isDragging) haptics.grab() }
                     val stale = staleDays[key]
                     Surface(
-                        color = if (isDragging) cs.surfaceContainerHigh else cs.surfaceContainerLow,
+                        color = if (isDragging) cs.surfaceContainerHigh else functionalCardColor(),
                         shape = MaterialTheme.shapes.medium,
                         border = BorderStroke(
                             1.dp,

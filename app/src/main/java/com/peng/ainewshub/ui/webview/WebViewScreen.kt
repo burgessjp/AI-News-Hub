@@ -31,21 +31,32 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.peng.ainewshub.ui.components.AppBottomSheet
+import com.peng.ainewshub.ui.components.AppDialog
+import com.peng.ainewshub.ui.components.AppDropdownMenu
+import com.peng.ainewshub.ui.components.AppDropdownMenuItem
+import com.peng.ainewshub.ui.components.HairlineDivider
+import com.peng.ainewshub.ui.components.TopBarActionPill
+import com.peng.ainewshub.ui.components.TopBarActionStyle
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.TopBarIconButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -668,62 +679,34 @@ fun WebViewScreen(
                     subtitle = pageHost.ifBlank { null },
                     titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
                     applyTopInset = true,
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.common_back)
-                            )
-                        }
-                    },
+                    navigationIcon = { TopBarBackButton(onClick = onBack) },
                     actions = {
                         if (aiConfig.summaryEnabled) {
-                            val cs = MaterialTheme.colorScheme
-                            val pillBg = if (hasSummaryCache) {
-                                cs.primary
-                            } else {
-                                cs.primary.copy(alpha = AppAlpha.badgeOverlay)
-                            }
-                            val pillFg = if (hasSummaryCache) cs.onPrimary else cs.primary
-                            Text(
+                            TopBarActionPill(
                                 text = stringResource(R.string.webview_action_summary),
-                                style = AppText.caption,
-                                fontWeight = FontWeight.SemiBold,
-                                color = pillFg,
-                                modifier = Modifier
-                                    .padding(end = 4.dp)
-                                    .clip(CircleShape)
-                                    .background(pillBg)
-                                    .then(
-                                        if (hasSummaryCache) Modifier
-                                        else Modifier.border(
-                                            width = 0.8.dp,
-                                            color = cs.primary.copy(alpha = AppAlpha.badgeOutline),
-                                            shape = CircleShape
-                                        )
-                                    )
-                                    .clickable { openSummary(forceRefresh = false) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                onClick = { openSummary(forceRefresh = false) },
+                                style = if (hasSummaryCache) {
+                                    TopBarActionStyle.PrimaryFilled
+                                } else {
+                                    TopBarActionStyle.Primary
+                                },
+                                modifier = Modifier.padding(end = 2.dp)
                             )
                         }
                         Box {
-                            Text(
-                                text = stringResource(R.string.tab_more),
-                                style = AppText.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .padding(end = 6.dp)
-                                    .clip(MaterialTheme.shapes.small)
-                                    .clickable { menuExpanded = true }
-                                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                            TopBarIconButton(
+                                onClick = { menuExpanded = true },
+                                icon = Icons.Outlined.MoreHoriz,
+                                contentDescription = stringResource(R.string.tab_more)
                             )
-                            DropdownMenu(
+                            AppDropdownMenu(
                                 expanded = menuExpanded,
                                 onDismissRequest = { menuExpanded = false }
                             ) {
                                 if (webCanGoForward) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.webview_bar_forward)) },
+                                    AppDropdownMenuItem(
+                                        text = stringResource(R.string.webview_bar_forward),
+                                        icon = Icons.AutoMirrored.Outlined.ArrowForward,
                                         onClick = {
                                             menuExpanded = false
                                             webViewRef.web?.goForward()
@@ -731,8 +714,9 @@ fun WebViewScreen(
                                     )
                                 }
                                 if (!readerActive) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.common_refresh)) },
+                                    AppDropdownMenuItem(
+                                        text = stringResource(R.string.common_refresh),
+                                        icon = Icons.Outlined.Refresh,
                                         onClick = {
                                             menuExpanded = false
                                             scope.launch { readerCache.remove(currentUrl) }
@@ -741,20 +725,28 @@ fun WebViewScreen(
                                     )
                                 }
                                 if (webCanGoForward || !readerActive) {
-                                    HorizontalDivider()
+                                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
                                 }
                                 val autoReaderHost = normalizeReaderHost(currentUrl)
                                 if (settingsStore != null && autoReaderHost != null) {
                                     val autoEnabled = autoReaderHost in autoReaderHosts
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                stringResource(
-                                                    if (autoEnabled) R.string.webview_menu_auto_reader_on
-                                                    else R.string.webview_menu_auto_reader_off
+                                    AppDropdownMenuItem(
+                                        text = stringResource(
+                                            if (autoEnabled) R.string.webview_menu_auto_reader_on
+                                            else R.string.webview_menu_auto_reader_off
+                                        ),
+                                        icon = Icons.Outlined.AutoStories,
+                                        highlighted = autoEnabled,
+                                        trailing = if (autoEnabled) {
+                                            {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary)
                                                 )
-                                            )
-                                        },
+                                            }
+                                        } else null,
                                         onClick = {
                                             menuExpanded = false
                                             scope.launch {
@@ -772,17 +764,19 @@ fun WebViewScreen(
                                             }
                                         }
                                     )
-                                    HorizontalDivider()
+                                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
                                 }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.webview_menu_copy_link)) },
+                                AppDropdownMenuItem(
+                                    text = stringResource(R.string.webview_menu_copy_link),
+                                    icon = Icons.Outlined.ContentCopy,
                                     onClick = {
                                         menuExpanded = false
                                         copyText(cleanShareUrl(currentUrl))
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.webview_menu_open_browser)) },
+                                AppDropdownMenuItem(
+                                    text = stringResource(R.string.webview_menu_open_browser),
+                                    icon = Icons.Outlined.OpenInBrowser,
                                     onClick = {
                                         menuExpanded = false
                                         openInBrowser(cleanShareUrl(currentUrl))
@@ -1286,7 +1280,7 @@ fun WebViewScreen(
     // 替代原居中 AlertDialog —— 拇指可达,且与全 App 弹层语言一致;
     // 动作在分享/复制/浏览器打开之外,图片另有保存与复制图片地址
     longPressTarget?.let { target ->
-        ModalBottomSheet(
+        AppBottomSheet(
             onDismissRequest = { longPressTarget = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
@@ -1396,20 +1390,23 @@ fun WebViewScreen(
 
     // 翻译/总结需要可用的 AI 服务配置:未配置时引导去设置页
     if (showAiConfigDialog) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showAiConfigDialog = false },
-            title = { Text(stringResource(R.string.webview_ai_config_title)) },
-            text = { Text(stringResource(R.string.webview_ai_config_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showAiConfigDialog = false
-                    onOpenSettings()
-                }) { Text(stringResource(R.string.common_go_settings)) }
+            title = stringResource(R.string.webview_ai_config_title),
+            confirmText = stringResource(R.string.common_go_settings),
+            onConfirm = {
+                showAiConfigDialog = false
+                onOpenSettings()
             },
-            dismissButton = {
-                TextButton(onClick = { showAiConfigDialog = false }) { Text(stringResource(R.string.common_cancel)) }
-            }
-        )
+            dismissText = stringResource(R.string.common_cancel),
+            onDismiss = { showAiConfigDialog = false }
+        ) {
+            Text(
+                text = stringResource(R.string.webview_ai_config_message),
+                style = AppText.body,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
