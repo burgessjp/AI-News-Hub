@@ -1,6 +1,6 @@
 package com.peng.ainewshub.ui.nav
 
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
@@ -78,16 +78,16 @@ internal fun PageView(
     nav: AppNavState,
     onOpenUrl: (String, String, String?) -> Unit,
     onTitleResolved: (String, String) -> Unit,
-    listStates: MutableMap<Page, LazyListState>,
     env: PageEnv,
     display: DisplayControls,
-    darkTheme: Boolean
+    darkTheme: Boolean,
+    enterSettled: Boolean = true
 ) {
     val onBack = { nav.pop() }
     // 已读记录用:点进详情/评论页即视为「看过」(详见各记录点注释)
     val readScope = rememberCoroutineScope()
-    val onOpenSettings = { nav.push(Page.Settings) }
-    val onOpenAiService = { nav.push(Page.AiService) }
+    val onOpenSettings: () -> Unit = { nav.push(Page.Settings) }
+    val onOpenAiService: () -> Unit = { nav.push(Page.AiService) }
     // 浏览历史来源标签:下方非 Composable 回调(onOpenUrl lambda)里捕获,提前取词
     val aboutLabel = stringResource(R.string.history_source_about)
     // 各源标签:统一走 source_title_* 取词,避免浏览历史里硬编码散落
@@ -113,7 +113,8 @@ internal fun PageView(
             source = page.source,
             onBack = onBack,
             onOpenSettings = onOpenAiService,
-            onTitleResolved = onTitleResolved
+            onTitleResolved = onTitleResolved,
+            deferWebViewMount = !enterSettled
         )
         is Page.LocalSearch -> LocalSearchScreen(
             // 带词进入(热词/词云入口):首帧自动查询;今天页浮动块入口为空串
@@ -123,7 +124,7 @@ internal fun PageView(
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
             // 热词栏行尾「完整榜单 ›」→ 热词页
             onOpenTrends = { nav.push(Page.Hotwords) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         Page.Settings -> SettingsScreen(
             themeMode = display.prefs.themeMode,
@@ -152,18 +153,18 @@ internal fun PageView(
         Page.AboutSources -> AboutSourcesScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, aboutLabel) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         // 关于 · 开源依赖:清单 + license 徽章,点击行打开项目主页
         Page.AboutOss -> AboutOssScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, aboutLabel) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         // 更新日志:读构建时打包的 CHANGELOG.md(纯静态页),列表状态照约定上提
         Page.Changelog -> ChangelogScreen(
             onBack = onBack,
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         Page.HackerNews -> HackerNewsScreen(
             onBack = onBack,
@@ -174,55 +175,55 @@ internal fun PageView(
                 nav.push(Page.HackerNewsComments(story))
             },
             onOpenSettings = onOpenAiService,
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         is Page.HackerNewsComments -> HackerNewsCommentsScreen(
             story = page.story,
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, hackerNewsLabel) },
             onOpenSettings = onOpenAiService,
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         Page.GitHubTrending -> GitHubTrendingScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, githubTrendingLabel) },
             onOpenSettings = onOpenAiService,
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         Page.StormzhangAiNews -> StormzhangAiNewsScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, stormzhangLabel) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         Page.HuggingFacePapers -> HuggingFacePapersScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, huggingFaceLabel) },
             onOpenSettings = onOpenAiService,
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         Page.ProductHunt -> ProductHuntScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, productHuntLabel) },
             onOpenSettings = onOpenAiService,
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         Page.RundownAi -> RundownAiScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, rundownLabel) },
             onOpenSettings = onOpenAiService,
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         Page.OpenAiAnthropicNews -> OpenAiAnthropicNewsScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, openAiAnthropicLabel) },
             onOpenSettings = onOpenAiService,
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         // AIHot 精选:与其他 7 源一致走 gitcode 归档快照通用列表
         Page.FeaturedHub -> AiHotFeaturedScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, aihotLabel) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         // 更多:原根 tab,现从今天页报头右耳进入的二级页(列表状态照约定上提)
         Page.More -> MoreScreen(
@@ -236,7 +237,7 @@ internal fun PageView(
             onOpenSettings = onOpenSettings,
             onOpenAiService = { nav.push(Page.AiService) },
             onOpenAbout = { nav.push(Page.About) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         // 信息源(Hub 浏览区)二级页:聚合 8 源(可拖拽自定义顺序)。
         // 单回调 onOpen(key) 按源 key 分发到各 Page;key 来自 SourceKeys。
@@ -260,20 +261,20 @@ internal fun PageView(
             repo = env.browseHistoryRepo,
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         Page.Favorites -> FavoritesScreen(
             repo = env.favoritesRepo,
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         // 过刊页:刊期条选一天,同页渲染「那天的日报」(综述 Hero + Top10 +
         // 分源摘要区块,与今天页同构);原三段式 hub 已废弃。热词历史入口在热词页。
         Page.HistoryHub -> HistoryHubScreen(
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         // 历史热词指定日期:当日热词榜页(复用趋势内容渲染)。
         // 纯归档语义;二级页无下拉刷新;入口 = 热词页「历史热词」弹层。
@@ -281,7 +282,7 @@ internal fun PageView(
             date = page.date,
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         // 趋势词云:读根级独立文件 trends_cloud.json(专用 VM),纯 Canvas 可视化页,
         // 无列表滚动状态(不上提 listState);词条点击带词进本地搜索(查全部命中)。
@@ -297,14 +298,14 @@ internal fun PageView(
             onOpenCloud = { nav.push(Page.TrendsCloud) },
             onOpenLocalSearch = { nav.push(Page.LocalSearch(it)) },
             onOpenTrendsDate = { nav.push(Page.TrendsDate(it)) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
         // AI 周刊:杂志式周度读物二级页(期次条切换往期);今天页入口行进入,
         // 与入口行共用单实例 WeeklyViewModel(进页秒回缓存)。
         Page.Weekly -> WeeklyScreen(
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
-            listState = listStates.forPage(page)
+            listState = rememberLazyListState()
         )
     }
 }

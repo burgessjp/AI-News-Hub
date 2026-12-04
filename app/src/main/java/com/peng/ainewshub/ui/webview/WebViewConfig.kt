@@ -48,6 +48,17 @@ internal fun applyDarkTheme(settings: WebSettings, darkTheme: Boolean) {
     }
 }
 
+private val VERSION_TOKEN_REGEX = Regex("Version/\\d+(\\.\\d+)*\\s+")
+
+@Volatile
+private var cachedSanitizedUserAgent: String? = null
+
+private fun sanitizedUserAgent(context: Context): String =
+    cachedSanitizedUserAgent ?: WebSettings.getDefaultUserAgent(context)
+        .replace("; wv", "")
+        .replace(VERSION_TOKEN_REGEX, "")
+        .also { cachedSanitizedUserAgent = it }
+
 @SuppressLint("SetJavaScriptEnabled")
 internal fun WebView.configureWebSettings(darkTheme: Boolean, fontScale: FontScale) {
     layoutParams = android.view.ViewGroup.LayoutParams(
@@ -71,10 +82,8 @@ internal fun WebView.configureWebSettings(darkTheme: Boolean, fontScale: FontSca
         mediaPlaybackRequiresUserGesture = true  // 禁止页面自动播放音视频
         // UA 以系统 WebView 自带 UA 为基础(版本随 WebView 自动更新,不再硬编码老化),
         // 去掉 "; wv" 与 "Version/4.0" 标记伪装成移动版 Chrome —— 部分站点
-        // (如 Google 登录)会拒绝原生 WebView UA
-        userAgentString = WebSettings.getDefaultUserAgent(context)
-            .replace("; wv", "")
-            .replace(Regex("Version/\\d+(\\.\\d+)*\\s+"), "")
+        // (如 Google 登录)会拒绝原生 WebView UA;进程内缓存避免每次新建重复 IPC
+        userAgentString = sanitizedUserAgent(context)
     }
     applyDarkTheme(settings, darkTheme)
 }

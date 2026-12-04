@@ -157,6 +157,12 @@ internal fun pageFromBundle(b: Bundle, webFallbackTitle: String): Page? {
 }
 
 /**
+ * 导航栈条目:为每个入栈页面分配单调递增的唯一 [id],供 [androidx.compose.runtime.saveable.SaveableStateHolder]
+ * 隔离每个栈实例的保存状态(即使栈中先后出现两个同值 [Page],如搜索 → 热词 → 搜索,状态也不串页)。
+ */
+internal data class NavEntry(val id: Long, val page: Page)
+
+/**
  * 顶层屏幕标识:根容器 或 二级页。供 [androidx.compose.animation.AnimatedContent] 区分转场策略。
  *
  * 外层转场只区分这两级:[RootShell] 是唯一根页「今天」的根容器,
@@ -164,20 +170,29 @@ internal fun pageFromBundle(b: Bundle, webFallbackTitle: String): Page? {
  *
  * [navStyle] 让 transitionSpec 直接查表,无需类型判断:
  * 根容器统一为 [PageNavStyle.NONE],二级页沿用其 [Page.navStyle]。
+ * [stateKey] 对应 [SaveableStateHolder] 的保存键(根页固定 0L,二级页取 [NavEntry.id])。
  */
 internal sealed interface Screen {
     val navStyle: PageNavStyle
+    val stateKey: Long
 
     data object RootShell : Screen {
         override val navStyle = PageNavStyle.NONE
+        override val stateKey = 0L
     }
-    data class Secondary(val page: Page) : Screen {
+    data class Secondary(val page: Page, override val stateKey: Long = 0L) : Screen {
         override val navStyle get() = page.navStyle
     }
 }
 
 /** 页栈存档在 Bundle 里的键(单栈;去底栏前按 tab 名分键的旧存档没有这个键)。 */
 internal const val SAVER_KEY_PAGES = "pages"
+
+/** 与 [SAVER_KEY_PAGES] 等长的条目 ID 数组键(旧存档缺此键时按 1..size 自动补齐)。 */
+internal const val SAVER_KEY_ENTRY_IDS = "entry_ids"
+
+/** 下一个可分配条目 ID 的存档键。 */
+internal const val SAVER_KEY_NEXT_ID = "next_entry_id"
 
 /** 把页栈(自底向上)逐页写入一个 ArrayList<Bundle>。 */
 internal fun pagesToBundle(pages: List<Page>): ArrayList<Bundle> =

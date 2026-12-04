@@ -13,10 +13,6 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -30,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -218,8 +215,9 @@ internal fun AiNewsHubApp(
     // 记录浏览历史:在此唯一入口拦截,全 App 覆盖。source 为来源标签
     // ("GitHub Trending"/"日报"/"AI HOT"…),由各调用点显式传入,可空。
     val openUrl: (String, String, String?) -> Unit = { url, title, source ->
-        scope.launch { browseHistoryRepo.record(url, title, source) }
-        nav.push(Page.Web(url, title, source))
+        if (nav.push(Page.Web(url, title, source))) {
+            scope.launch { browseHistoryRepo.record(url, title, source) }
+        }
     }
 
     // 网页标题回写:WebView 加载完成后拿到真实标题,更新历史记录(而非占位"加载中…")。
@@ -234,7 +232,7 @@ internal fun AiNewsHubApp(
     // 外部入口要求直达 AI 服务页(系统选中翻译的「去设置」入口)
     LaunchedEffect(openAiServiceOnLaunch) {
         if (openAiServiceOnLaunch) {
-            nav.push(Page.AiService)
+            nav.push(Page.AiService, ignoreTransitionGuard = true)
             onAiServiceConsumed()
         }
     }
@@ -315,6 +313,14 @@ internal fun AiNewsHubApp(
     val navTransitionState = remember { SeekableTransitionState(screen) }
     val navTransition = rememberTransition(navTransitionState, label = "nav")
 
+    // 转场期拦截用户侧重复 push:首帧 push 后 nav.screen 立即领先 currentState,
+    // 同步拦截同帧双击与 350ms 退出页误触;预测返回拖动手势期间同样拦截。
+    nav.isTransitioningProvider = {
+        navTransitionState.currentState != nav.screen ||
+            navTransitionState.currentState != navTransitionState.targetState ||
+            seekMode
+    }
+
     // 非手势导航(push / pop / 切页 / 顶栏返回):screen 变化即补间到目标页。
     // 预测返回手势完成后的 pop 不会触发二次动画(此时 targetState 已是目标页)。
     LaunchedEffect(screen) {
@@ -332,8 +338,9 @@ internal fun AiNewsHubApp(
     // 走 pageTransition 的 emphasized 返回动画(API < 34 同此路径)。
     PredictiveBackHandler(enabled = !isRoot) { progress ->
         val from = screen
-        val to: Screen = if (nav.pages.size > 1) {
-            Screen.Secondary(nav.pages[nav.pages.lastIndex - 1])
+        val to: Screen = if (nav.entries.size > 1) {
+            val prev = nav.entries[nav.entries.lastIndex - 1]
+            Screen.Secondary(prev.page, prev.id)
         } else {
             Screen.RootShell
         }
@@ -358,19 +365,21 @@ internal fun AiNewsHubApp(
         }
     }
 
-    // 各列表/页码的滚动状态上提到此(转场层之上):AnimatedContent 换页会销毁页内
-    // remember/rememberSaveable(实测 rememberPagerState 也随换页丢失),下层页重返
-    // 组合时是全新状态 → 滚动位置/页码被重置。由本层持有即可跨 push/pop 存活;
-    // 进程死亡后不保留(数据本身也会重拉,可接受)。
-    // 注:「AIHot 精选」原为根 tab 时有独立的 featuredListState;改为二级页后
-    // 走 pageListStates.forPage(Page.FeaturedHub),不再上提。
-    // 「今天」页的列表滚动状态(综述+分源合一的垂直日报;浮动块「↑」回顶也滚它)
-    val todayListState = rememberLazyListState()
-    // 二级页滚动状态:以 Page 值(data class,可作 key)索引,页面弹出后清理。
-    val pageListStates = remember { mutableMapOf<Page, LazyListState>() }
-    LaunchedEffect(nav.pages) {
-        val alive = nav.pages.toSet()
-        pageListStates.keys.removeAll { it !in alive }
+    // 按栈条目 ID 隔离保存页内状态(rememberSaveable / LazyListState / PagerState 等):
+    // AnimatedContent 换页会销毁离场组合,外包 SaveableStateHolder 后 push/pop 返回
+    // 与进程重建均能恢复原滚动位置与筛选/期次状态;弹出且转场结束后清理已出栈条目状态。
+    val saveableStateHolder = rememberSaveableStateHolder()
+    val knownEntryIds = remember { mutableSetOf<Long>() }
+    LaunchedEffect(nav.entries, navTransition.currentState, navTransition.targetState) {
+        val alive = nav.entries.mapTo(mutableSetOf()) { it.id }
+        knownEntryIds.addAll(alive)
+        if (navTransition.currentState == navTransition.targetState) {
+            val stale = knownEntryIds.filter { it !in alive }
+            stale.forEach { id ->
+                saveableStateHolder.removeState(id)
+                knownEntryIds.remove(id)
+            }
+        }
     }
 
     // 二级页共用环境 + 显示偏好控制:构造一次分组下传 PageView,
@@ -422,24 +431,24 @@ internal fun AiNewsHubApp(
                     contentAlignment = Alignment.TopCenter,
                     modifier = Modifier.fillMaxSize()
                 ) { s ->
-                    when (s) {
-                        // 根容器 = 唯一根页「今天」;二级页结构上不含常驻导航件
-                        is Screen.RootShell -> TodayRoot(
-                            nav = nav,
-                            todayListState = todayListState,
-                            onOpenUrl = openUrl
-                        )
-                        is Screen.Secondary -> PageView(
-                            page = s.page,
-                            nav = nav,
-                            onOpenUrl = openUrl,
-                            onTitleResolved = onTitleResolved,
-                            listStates = pageListStates,
-                            env = pageEnv,
-                            display = displayControls,
-                            darkTheme = darkTheme,
-                            enterSettled = transition.currentState == EnterExitState.Visible
-                        )
+                    saveableStateHolder.SaveableStateProvider(s.stateKey) {
+                        when (s) {
+                            // 根容器 = 唯一根页「今天」;二级页结构上不含常驻导航件
+                            is Screen.RootShell -> TodayRoot(
+                                nav = nav,
+                                onOpenUrl = openUrl
+                            )
+                            is Screen.Secondary -> PageView(
+                                page = s.page,
+                                nav = nav,
+                                onOpenUrl = openUrl,
+                                onTitleResolved = onTitleResolved,
+                                env = pageEnv,
+                                display = displayControls,
+                                darkTheme = darkTheme,
+                                enterSettled = transition.currentState == EnterExitState.Visible
+                            )
+                        }
                     }
                 }
 

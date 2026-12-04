@@ -1,6 +1,6 @@
 package com.peng.ainewshub.ui.nav
 
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import com.peng.ainewshub.data.source.SourceKeys
 import com.peng.ainewshub.ui.overview.TodayScreen
@@ -12,9 +12,9 @@ import com.peng.ainewshub.ui.overview.TodayScreen
 @Composable
 internal fun TodayRoot(
     nav: AppNavState,
-    todayListState: LazyListState,
     onOpenUrl: (String, String, String?) -> Unit
 ) {
+    val todayListState = rememberLazyListState()
     TodayScreen(
         onOpenUrl = onOpenUrl,
         // 右下角浮动块「搜索」→ 本地搜索独立页(查设备内索引,覆盖本 App 浏览过的 8 源数据)

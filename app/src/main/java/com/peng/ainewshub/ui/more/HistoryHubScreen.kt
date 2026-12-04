@@ -121,26 +121,41 @@ fun HistoryHubScreen(
     val pagerState = rememberPagerState(pageCount = { dates.size })
     var selectedDate by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(dates) {
-        if (selectedDate == null && dates.isNotEmpty()) selectedDate = dates.first()
+        if (dates.isEmpty()) return@LaunchedEffect
+        val existingIdx = selectedDate?.let { dates.indexOf(it) } ?: -1
+        if (existingIdx >= 0) {
+            // 返回恢复/配置重建后先将 pager 对齐到已保存日期,避免 settledPage=0 覆盖 selectedDate
+            if (pagerState.currentPage != existingIdx) pagerState.scrollToPage(existingIdx)
+        } else {
+            selectedDate = dates.first()
+        }
     }
-    LaunchedEffect(pagerState) {
+    LaunchedEffect(pagerState, dates) {
         snapshotFlow { pagerState.settledPage }.collect { page ->
             dates.getOrNull(page)?.let { if (it != selectedDate) selectedDate = it }
         }
     }
     val date = selectedDate
 
-    // 当日两路:单实例 VM,换日期强制重载(见类注释);同时滚回顶部
+    // 当日两路:单实例 VM;仅真实切换日期时回顶并重载,从文章页返回同一日期保留滚动位置
     val overviewVm: OverviewArchiveViewModel = viewModel()
     val summaryVm: SummaryArchiveViewModel = viewModel()
     val digestState by overviewVm.digest.collectAsStateWithLifecycle()
     val summaryStates by summaryVm.dateStates.collectAsStateWithLifecycle()
+    var lastLoadedDate by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(date) {
         if (date == null) return@LaunchedEffect
-        listState.scrollToItem(0)
-        overviewVm.retryDigest(date)
-        summaryVm.clearDate()
-        summaryVm.loadDate(date)
+        val sameDate = lastLoadedDate == date
+        lastLoadedDate = date
+        if (!sameDate) {
+            listState.scrollToItem(0)
+            overviewVm.retryDigest(date)
+            summaryVm.clearDate()
+            summaryVm.loadDate(date)
+        } else {
+            if (digestState !is UiState.Success) overviewVm.retryDigest(date)
+            if (summaryStates.isEmpty()) summaryVm.loadDate(date)
+        }
     }
 
     // 更多日期弹层(90 天全集;刊期条只直选近期)

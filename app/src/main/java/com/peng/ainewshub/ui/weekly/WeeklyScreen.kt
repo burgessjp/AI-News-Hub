@@ -137,12 +137,19 @@ fun WeeklyScreen(
     }
     val week = selectedWeek
 
-    // 当前期的正文:换期强制重载(归档按路径缓存,重拉近零成本)+ 滚回顶部
+    // 当前期的正文:仅真实换期时回顶并重载,从文章页返回同一期保留滚动位置
     val digestState by vm.digest.collectAsStateWithLifecycle()
+    var lastLoadedWeek by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(week) {
         if (week == null) return@LaunchedEffect
-        listState.scrollToItem(0)
-        vm.retryIssue(week)
+        val sameWeek = lastLoadedWeek == week
+        lastLoadedWeek = week
+        if (!sameWeek) {
+            listState.scrollToItem(0)
+            vm.retryIssue(week)
+        } else if (digestState !is UiState.Success) {
+            vm.retryIssue(week)
+        }
     }
 
     // 往期选择弹层(顶栏右上角「往期」点开)

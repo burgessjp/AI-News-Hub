@@ -1,7 +1,6 @@
 package com.peng.ainewshub.ui.nav
 
 import android.os.Bundle
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -13,10 +12,11 @@ import androidx.compose.runtime.setValue
 /**
  * 单栈导航状态机 —— 顶层壳 AiNewsHubApp 的导航模型。
  *
- * 模型:唯一根页(「今天」)+ 一条二级页栈(栈空 = 处于根)。
+ * 模型:唯一根页(「今天」)+ 一条二级页栈([entries],栈空 = 处于根)。
+ * 每个栈条目携带唯一 [NavEntry.id],供 `SaveableStateHolder` 跨 push/pop 保存与恢复页内状态。
  *
  * 行为:
- *  - [push] 进二级页(前进方向);
+ *  - [push] 进二级页(前进方向):自动拦截转场中重复点击与栈顶同页重复入栈;
  *  - [pop] 弹栈顶(返回方向),栈空不动,交系统默认退出 App;
  *  - [popToRoot] 清空整条栈回到「今天」。
  *
@@ -24,40 +24,73 @@ import androidx.compose.runtime.setValue
  * 在「设置」里切回「今天」查东西再回来的路径,改为返回两次后重新进入。
  */
 @Stable
-internal class AppNavState(initialPages: List<Page>) {
+internal class AppNavState(
+    initialEntries: List<NavEntry>,
+    nextEntryId: Long = (initialEntries.maxOfOrNull { it.id } ?: 0L) + 1L
+) {
+    constructor(initialPages: List<Page>) : this(
+        initialEntries = initialPages.mapIndexed { idx, page -> NavEntry(idx + 1L, page) },
+        nextEntryId = initialPages.size + 1L
+    )
 
-    /** 二级页栈,自底向上;空 = 处于根页「今天」。 */
-    var pages by mutableStateOf(initialPages)
+    private var nextId: Long = nextEntryId.coerceAtLeast(1L)
+
+    /** 二级页栈条目(含唯一 stateKey),自底向上;空 = 处于根页「今天」。 */
+    var entries by mutableStateOf(initialEntries)
         private set
+
+    /** 二级页栈(仅页面值视图),自底向上;空 = 处于根页「今天」。 */
+    val pages: List<Page> get() = entries.map { it.page }
 
     /** 转场方向:push 前进 false / pop 返回 true。预测返回手势开始时由宿主置 true。 */
     var isNavigatingBack by mutableStateOf(false)
 
+    /**
+     * 宿主注入的转场进行中判定(如 `currentState != screen || seekMode`):
+     * 转场动画或预测返回手势期间忽略用户侧 [push],防止退出页误触或连点。
+     */
+    var isTransitioningProvider: () -> Boolean = { false }
+
     /** 是否处于根页(栈空)。 */
-    val isRoot: Boolean get() = pages.isEmpty()
+    val isRoot: Boolean get() = entries.isEmpty()
 
     /** 当前屏幕:根容器 或 二级页。用作外层转场的 currentState/targetState。 */
     val screen: Screen
-        get() = if (isRoot) Screen.RootShell else Screen.Secondary(pages.last())
+        get() {
+            val top = entries.lastOrNull() ?: return Screen.RootShell
+            return Screen.Secondary(top.page, top.id)
+        }
 
-    /** 进入二级页:入栈(前进方向)。 */
-    fun push(page: Page) {
+    /** 供 Saver 持久化下一可用 ID,确保恢复后再入栈不会复用已用 ID。 */
+    internal fun peekNextId(): Long = nextId
+
+    /**
+     * 进入二级页:入栈(前进方向)。
+     *
+     * @param ignoreTransitionGuard 深链等程序化导航置 true,不因转场中而丢弃;
+     *  用户点击保持 false,转场期间忽略二次触发。无论此值如何,栈顶同页始终去重。
+     * @return 是否实际入栈(false 表示被去重或转场期拦截)。
+     */
+    fun push(page: Page, ignoreTransitionGuard: Boolean = false): Boolean {
+        if (!ignoreTransitionGuard && isTransitioningProvider()) return false
+        if (entries.lastOrNull()?.page == page) return false
         isNavigatingBack = false
-        pages = pages + page
+        entries = entries + NavEntry(nextId++, page)
+        return true
     }
 
     /** 弹栈顶(返回方向);栈空不动,交系统默认退出 App。 */
     fun pop() {
-        if (pages.isEmpty()) return
+        if (entries.isEmpty()) return
         isNavigatingBack = true
-        pages = pages.dropLast(1)
+        entries = entries.dropLast(1)
     }
 
     /** 回到根页:清空整条栈(返回方向);已在根页时不动。 */
     fun popToRoot() {
-        if (pages.isEmpty()) return
+        if (entries.isEmpty()) return
         isNavigatingBack = true
-        pages = emptyList()
+        entries = emptyList()
     }
 }
 
@@ -69,17 +102,28 @@ internal class AppNavState(initialPages: List<Page>) {
  */
 @Composable
 internal fun rememberAppNavState(webFallbackTitle: String): AppNavState =
-    rememberSaveable(saver = appNavStateSaver(webFallbackTitle)) { AppNavState(emptyList()) }
+    rememberSaveable(saver = appNavStateSaver(webFallbackTitle)) { AppNavState(emptyList<Page>()) }
 
 /** 没有页栈存档键(全新启动,或去底栏前按 tab 分键的旧格式)→ 空栈 = 根页。 */
 @Suppress("DEPRECATION")
 private fun appNavStateSaver(webFallbackTitle: String) = Saver<AppNavState, Bundle>(
     save = { state ->
-        Bundle().apply { putParcelableArrayList(SAVER_KEY_PAGES, pagesToBundle(state.pages)) }
+        Bundle().apply {
+            putParcelableArrayList(SAVER_KEY_PAGES, pagesToBundle(state.pages))
+            putLongArray(SAVER_KEY_ENTRY_IDS, state.entries.map { it.id }.toLongArray())
+            putLong(SAVER_KEY_NEXT_ID, state.peekNextId())
+        }
     },
-    restore = { AppNavState(pagesFromBundle(it, webFallbackTitle)) }
+    restore = { bundle ->
+        val pages = pagesFromBundle(bundle, webFallbackTitle)
+        val savedIds = bundle.getLongArray(SAVER_KEY_ENTRY_IDS)
+        val entries = if (savedIds != null && savedIds.size == pages.size) {
+            pages.mapIndexed { idx, page -> NavEntry(savedIds[idx], page) }
+        } else {
+            pages.mapIndexed { idx, page -> NavEntry(idx + 1L, page) }
+        }
+        val minNext = (entries.maxOfOrNull { it.id } ?: 0L) + 1L
+        val nextId = bundle.getLong(SAVER_KEY_NEXT_ID, minNext).coerceAtLeast(minNext)
+        AppNavState(entries, nextId)
+    }
 )
-
-/** 取某个二级页持有的列表滚动状态(上提原因见 AiNewsHubApp 内说明)。 */
-internal fun MutableMap<Page, LazyListState>.forPage(page: Page): LazyListState =
-    getOrPut(page) { LazyListState() }

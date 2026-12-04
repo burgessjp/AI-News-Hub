@@ -2,6 +2,7 @@ package com.peng.ainewshub.ui.nav
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,16 +14,58 @@ class AppNavStateTest {
 
     @Test
     fun `push 入栈并把转场方向置为前进`() {
-        val nav = AppNavState(emptyList())
+        val nav = AppNavState(emptyList<Page>())
         nav.isNavigatingBack = true
 
-        nav.push(Page.More)
-        nav.push(Page.Settings)
+        assertTrue(nav.push(Page.More))
+        assertTrue(nav.push(Page.Settings))
 
         assertEquals(listOf(Page.More, Page.Settings), nav.pages)
         assertFalse(nav.isRoot)
         assertFalse(nav.isNavigatingBack)
-        assertEquals(Screen.Secondary(Page.Settings), nav.screen)
+        assertEquals(Screen.Secondary(Page.Settings, 2L), nav.screen)
+    }
+
+    @Test
+    fun `栈顶同页重复 push 被去重`() {
+        val nav = AppNavState(emptyList<Page>())
+        val web = Page.Web("https://e.com", "t")
+
+        assertTrue(nav.push(web))
+        assertFalse(nav.push(web))
+
+        assertEquals(listOf(web), nav.pages)
+    }
+
+    @Test
+    fun `转场进行中拦截用户 push 但允许程序化强制 push`() {
+        val nav = AppNavState(emptyList<Page>())
+        var transitioning = true
+        nav.isTransitioningProvider = { transitioning }
+
+        assertFalse(nav.push(Page.More))
+        assertTrue(nav.isRoot)
+
+        assertTrue(nav.push(Page.AiService, ignoreTransitionGuard = true))
+        assertEquals(listOf(Page.AiService), nav.pages)
+
+        transitioning = false
+        assertTrue(nav.push(Page.More))
+        assertEquals(listOf(Page.AiService, Page.More), nav.pages)
+    }
+
+    @Test
+    fun `同值页面再次入栈分配独立 stateKey`() {
+        val nav = AppNavState(emptyList<Page>())
+
+        assertTrue(nav.push(Page.LocalSearch()))
+        val firstId = nav.entries.last().id
+        assertTrue(nav.push(Page.Hotwords))
+        assertTrue(nav.push(Page.LocalSearch()))
+        val secondId = nav.entries.last().id
+
+        assertNotEquals(firstId, secondId)
+        assertEquals(3, nav.entries.size)
     }
 
     @Test
@@ -33,13 +76,13 @@ class AppNavStateTest {
 
         assertEquals(listOf(Page.More), nav.pages)
         assertTrue(nav.isNavigatingBack)
-        assertEquals(Screen.Secondary(Page.More), nav.screen)
+        assertEquals(Screen.Secondary(Page.More, 1L), nav.screen)
     }
 
     @Test
     fun `栈空时 pop 不动`() {
         // 根页的返回交给系统(退出 App),状态机不得改写转场方向
-        val nav = AppNavState(emptyList())
+        val nav = AppNavState(emptyList<Page>())
 
         nav.pop()
 
@@ -61,7 +104,7 @@ class AppNavStateTest {
 
     @Test
     fun `根页上 popToRoot 不改写转场方向`() {
-        val nav = AppNavState(emptyList())
+        val nav = AppNavState(emptyList<Page>())
         nav.isNavigatingBack = true
 
         nav.popToRoot()

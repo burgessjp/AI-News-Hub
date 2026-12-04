@@ -127,8 +127,8 @@ fun LocalSearchScreen(
     var text by rememberSaveable { mutableStateOf(initialQuery) }
 
     // 查询输入:150ms 防抖(索引小查询快,无需 300ms;仍避免每键一查);
-    // 初始词直接作为首个 query —— 首帧即出结果,防抖回写同值不触发重复查询
-    var query by remember { mutableStateOf(initialQuery.trim()) }
+    // 用已恢复的 text 初始化 query —— 返回本页或带词进入时首帧即出结果,无 150ms 闪烁
+    var query by remember { mutableStateOf(text.trim()) }
     LaunchedEffect(Unit) {
         snapshotFlow { text }
             .debounce(150)
@@ -136,8 +136,8 @@ fun LocalSearchScreen(
     }
     val results by remember(query) { SearchIndexRepository.search(query) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
-    // 结果页来源筛选(null = 全部),查询词变化时自动复位
-    var selectedSource by remember(query) { mutableStateOf<String?>(null) }
+    // 结果页来源筛选(null = 全部),查询词变化时自动复位,返回本页保留当前筛选
+    var selectedSource by rememberSaveable(query) { mutableStateOf<String?>(null) }
     val sourceCounts = remember(results) {
         results.groupingBy { it.source }.eachCount()
             .entries.sortedByDescending { it.value }

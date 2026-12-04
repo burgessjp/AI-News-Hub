@@ -177,7 +177,12 @@ fun WebViewScreen(
     source: String? = null,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
-    onTitleResolved: (url: String, title: String) -> Unit = { _, _ -> }
+    onTitleResolved: (url: String, title: String) -> Unit = { _, _ -> },
+    /**
+     * 推入转场动画进行中时为 true:延后挂载 AndroidView(WebView),避免构造、配置与
+     * loadUrl 抢占 350ms 入场动画主线程。转场落位后锁存挂载,退出/预测返回时不卸载。
+     */
+    deferWebViewMount: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -240,6 +245,12 @@ fun WebViewScreen(
     // 提取失败/手动退出阅读时清除,避免下次进阅读模式被误触发。
     var pendingTranslate by remember { mutableStateOf(false) }
 
+
+    // WebView 延迟挂载锁存:转场中暂不创建原生 WebView,落位后置 true 且不再回退
+    var webViewMounted by remember { mutableStateOf(!deferWebViewMount) }
+    LaunchedEffect(deferWebViewMount) {
+        if (!deferWebViewMount && !webViewMounted) webViewMounted = true
+    }
 
     // factory 创建的 WebView 引用,供 DisposableEffect 在离开屏幕时 destroy,避免内存泄漏。
     // 注意:必须用普通 Ref(非 mutableStateOf)捕获 —— 若用 State 作 DisposableEffect 的 key,
@@ -455,8 +466,8 @@ fun WebViewScreen(
     }
 
     // 命中「按域名自动阅读」且本地已有正文缓存时,不等原网页网络完成即瞬开缓存正文
-    LaunchedEffect(url, autoReaderHosts) {
-        if (readerActive || url.isBlank() || url in autoReaderHandledUrls) return@LaunchedEffect
+    LaunchedEffect(url, autoReaderHosts, webViewMounted) {
+        if (!webViewMounted || readerActive || url.isBlank() || url in autoReaderHandledUrls) return@LaunchedEffect
         val host = normalizeReaderHost(url) ?: return@LaunchedEffect
         if (host !in autoReaderHosts) return@LaunchedEffect
         val cached = readerCache.get(url) ?: return@LaunchedEffect
@@ -791,18 +802,30 @@ fun WebViewScreen(
 
             // 内容层:从顶栏下缘铺到屏幕物理底缘,尺寸恒定;clipToBounds 限制 WebView/缩放不越界到顶栏
             val webSurfaceArgb = MaterialTheme.colorScheme.surface.toArgb()
+            // 记录已应用到 WebView 的外观配置,避免加载进度/滚动重组时反复触发 update IPC
+            val appliedVisualRef = remember {
+                object {
+                    var surfaceArgb: Int = webSurfaceArgb
+                    var dark: Boolean = darkTheme
+                    var scale: FontScale = fontScale
+                }
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .clipToBounds()
             ) {
+                if (webViewMounted) {
                 AndroidView(
                 factory = { ctx ->
                     SelectionWebView(ctx.forWebView(darkTheme).also { themeContextRef.ctx = it }).apply {
                         webViewRef.web = this
                         setBackgroundColor(webSurfaceArgb)
                         configureWebSettings(darkTheme, fontScale)
+                        appliedVisualRef.surfaceArgb = webSurfaceArgb
+                        appliedVisualRef.dark = darkTheme
+                        appliedVisualRef.scale = fontScale
                         onQuoteCardSelected = { quote ->
                             shareQuote = quote
                             shareExcerpt = null
@@ -1048,11 +1071,20 @@ fun WebViewScreen(
                         }
                     },
                     update = { web ->
-                        // 运行时切换主题/字号档位:即时生效
-                        web.setBackgroundColor(webSurfaceArgb)
-                        themeContextRef.ctx?.setTheme(webThemeOverlayRes(darkTheme))
-                        applyDarkTheme(web.settings, darkTheme)
-                        web.settings.textZoom = (fontScale.scale * 100).roundToInt()
+                        // 运行时切换主题/字号档位:仅在值真正变化时生效,避免每次进度/滚动重组重复 IPC
+                        if (appliedVisualRef.surfaceArgb != webSurfaceArgb) {
+                            web.setBackgroundColor(webSurfaceArgb)
+                            appliedVisualRef.surfaceArgb = webSurfaceArgb
+                        }
+                        if (appliedVisualRef.dark != darkTheme) {
+                            themeContextRef.ctx?.setTheme(webThemeOverlayRes(darkTheme))
+                            applyDarkTheme(web.settings, darkTheme)
+                            appliedVisualRef.dark = darkTheme
+                        }
+                        if (appliedVisualRef.scale != fontScale) {
+                            web.settings.textZoom = (fontScale.scale * 100).roundToInt()
+                            appliedVisualRef.scale = fontScale
+                        }
                     },
                     modifier = Modifier
                         .fillMaxSize()
@@ -1062,6 +1094,7 @@ fun WebViewScreen(
                             scaleY = webBackScale.value
                         }
                 )
+                }
 
                 // 主帧加载失败:错误态覆盖(挡住 WebView 自带的错误页),支持重试与浏览器打开
                 loadError?.let { err ->
