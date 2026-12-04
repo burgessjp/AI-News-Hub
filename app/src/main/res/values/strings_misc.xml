@@ -52,4 +52,12 @@
     <!-- ===== 新闻卡片 ===== -->
     <string name="news_card_cd_hot">热度</string>
     <string name="news_card_cd_featured">精选条目</string>
+
+    <!-- ===== 外部链接分享接收 ===== -->
+    <string name="share_link_dialog_title">打开分享的链接</string>
+    <string name="share_link_action_open">打开网页</string>
+    <string name="share_link_action_save">收藏稍后读</string>
+    <string name="share_link_saved">已加入收藏</string>
+    <string name="share_link_already_saved">已在收藏中</string>
+    <string name="share_link_not_found">未找到可打开的网页链接</string>
 </resources>

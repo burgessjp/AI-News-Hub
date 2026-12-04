@@ -95,7 +95,8 @@ Opened from the More icon in the Today masthead, grouping Sources, Hotwords, AI 
 - **Read state**: opened items dim across every feed, with an "Unread only" filter on the items list (delete a history entry to un-read)
 - **Offline fallback**: archive data is written through to a disk cache, so a cold start without network still shows the last fetched content
 - **Browsing history & Favorites** (stored locally in Room; star any page from the built-in WebView to read it later)
-- **In-app update check & install** (About page) against GitHub Releases — the "new version" bottom sheet downloads the APK with live progress (cancellable) and hands off to the system installer, falling back to the Release page on failure; plus `ainewshub://` deep links (`web?url=…`, `tab/<today|more>` with legacy names permanently mapped — overview/summary/follows→today, trends/hotwords→hotwords page, `settings`) for browsers, QR codes and automation tools
+- **In-app update check & install** (About page) against GitHub Releases — the "new version" bottom sheet downloads the APK with live progress (cancellable) and hands off to the system installer, falling back to the Release page on failure
+- **Receive shared web links**: share any URL or text containing a link from other apps (browsers, messaging apps, etc.) via the Android share sheet — shows a confirmation dialog with the domain and full URL to **Open** in the built-in WebView or **Save for later** directly to Favorites
 - **Theme**: dark mode and font size presets (the whole app is set in a serif "paper-ink" typographic style)
 - **Languages**: switch between Simplified Chinese and English
 

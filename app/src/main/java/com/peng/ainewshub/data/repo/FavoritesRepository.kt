@@ -46,6 +46,27 @@ class FavoritesRepository(private val dao: FavoriteDao) {
         }
     }
 
+    /**
+     * 幂等收藏(仅新增,不取消):供外部链接分享弹窗的「稍后读 / 收藏」动作调用,
+     * 避免已收藏的链接被误删。
+     *
+     * @return true = 本次新加入收藏;false = 已在收藏中(或 URL 不可收藏)
+     */
+    suspend fun save(url: String, title: String, source: String?): Boolean {
+        if (!isRecordable(url)) return false
+        if (dao.get(url) != null) return false
+        dao.upsert(
+            FavoriteEntity(
+                url = url,
+                title = title.ifBlank { url },
+                host = hostOf(url),
+                source = source,
+                savedAt = System.currentTimeMillis()
+            )
+        )
+        return true
+    }
+
     /** 删除单条。 */
     suspend fun delete(url: String) = dao.delete(url)
 

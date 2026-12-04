@@ -9,6 +9,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -53,6 +54,7 @@ import com.peng.ainewshub.ui.i18n.AppLocale
 import com.peng.ainewshub.ui.RefreshNotices
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.theme.AiNewsHubTheme
+import com.peng.ainewshub.ui.webview.WebViewWarmup
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,21 +96,12 @@ private const val OFFLINE_NOTICE_TAG = "offline"
  */
 @Composable
 internal fun AiNewsHubApp(
-    openSettingsOnLaunch: Boolean = false,
-    /** 「直达设置」消费回调(冷启动 extras 与 ainewshub://settings 深链共用;消费后复位,支持热启动重复触发)。 */
-    onSettingsConsumed: () -> Unit = {},
     /** 「直达 AI 服务」(系统选中翻译「去设置」入口)。 */
     openAiServiceOnLaunch: Boolean = false,
     onAiServiceConsumed: () -> Unit = {},
-    /** 外部 WebView 深链(待消费,ainewshub://web):非 null 时经 openUrl 统一入口打开,随后回调清空。 */
-    pendingOpenUrl: Triple<String, String, String?>? = null,
-    onPendingUrlConsumed: () -> Unit = {},
-    /** ainewshub://tab/<today|more> 深链(待消费):回「今天」根页(清空栈),more 再进「更多」页;消费后回调清空。 */
-    pendingRoot: RootTarget? = null,
-    onPendingRootConsumed: () -> Unit = {},
-    /** 「直达热词页」(待消费):ainewshub://tab/hotwords|trends 深链映射到热词二级页;消费后复位,支持热启动重复触发。 */
-    openHotwordsOnLaunch: Boolean = false,
-    onHotwordsConsumed: () -> Unit = {}
+    /** 外部链接分享待确认请求(`ACTION_SEND` + `text/plain`):非 null 时弹确认框,操作或取消后清空。 */
+    pendingSharedLink: SharedLink? = null,
+    onPendingSharedLinkDismissed: () -> Unit = {}
 ) {
     val appContext = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
@@ -201,6 +194,12 @@ internal fun AiNewsHubApp(
         onDispose { }
     }
 
+    // 后台预热 Chromium WebView 引擎:首屏空闲后异步启动,避免首次打开文章时
+    // 同步初始化卡住推入转场
+    LaunchedEffect(Unit) {
+        WebViewWarmup.scheduleOnIdle(appContext)
+    }
+
     // 导航状态机:页栈 + 转场方向,统一收编于 AppNavState(默认根页「今天」);
     // rememberSaveable 持久化,转屏/进程被杀后仍可恢复。
     // Web 页占位标题(common_loading):恢复导航栈时 Web 页缺 title 的兜底取词,随语言生效
@@ -232,46 +231,11 @@ internal fun AiNewsHubApp(
         }
     }
 
-    // 外部入口要求直达设置页(ainewshub://settings 深链)
-    LaunchedEffect(openSettingsOnLaunch) {
-        if (openSettingsOnLaunch) {
-            nav.push(Page.Settings)
-            onSettingsConsumed()
-        }
-    }
-
     // 外部入口要求直达 AI 服务页(系统选中翻译的「去设置」入口)
     LaunchedEffect(openAiServiceOnLaunch) {
         if (openAiServiceOnLaunch) {
             nav.push(Page.AiService)
             onAiServiceConsumed()
-        }
-    }
-
-    // 深链直达热词二级页(ainewshub://tab/hotwords|trends,原热词 tab 的语义后继)
-    LaunchedEffect(openHotwordsOnLaunch) {
-        if (openHotwordsOnLaunch) {
-            nav.push(Page.Hotwords)
-            onHotwordsConsumed()
-        }
-    }
-
-    // 外部 WebView 深链:经 openUrl 统一入口(记浏览历史 + push Page.Web),消费后清空。
-    // 与 openSettings 同范式 —— Activity 侧保证冷启动只消费一次(旋转重建不重复 push)。
-    LaunchedEffect(pendingOpenUrl) {
-        pendingOpenUrl?.let { (url, title, source) ->
-            openUrl(url, title, source)
-            onPendingUrlConsumed()
-        }
-    }
-
-    // 外部深链回根级位置:tab/today(含旧名 overview/summary/follows)清空栈回「今天」;
-    // tab/more 在此之上进「更多」页(等同在根页点报头右耳)。消费后清空。
-    LaunchedEffect(pendingRoot) {
-        pendingRoot?.let { target ->
-            nav.popToRoot()
-            if (target == RootTarget.More) nav.push(Page.More)
-            onPendingRootConsumed()
         }
     }
 
@@ -473,7 +437,8 @@ internal fun AiNewsHubApp(
                             listStates = pageListStates,
                             env = pageEnv,
                             display = displayControls,
-                            darkTheme = darkTheme
+                            darkTheme = darkTheme,
+                            enterSettled = transition.currentState == EnterExitState.Visible
                         )
                     }
                 }
@@ -486,6 +451,30 @@ internal fun AiNewsHubApp(
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
                         .padding(top = 8.dp)
+                )
+            }
+
+            // 外部链接分享确认弹窗:挂在 AiNewsHubTheme 内以继承当前浅/深色主题。
+            pendingSharedLink?.let { link ->
+                val savedMsg = stringResource(R.string.share_link_saved)
+                val alreadySavedMsg = stringResource(R.string.share_link_already_saved)
+                SharedLinkConfirmDialog(
+                    link = link,
+                    onOpen = {
+                        onPendingSharedLinkDismissed()
+                        openUrl(link.url, link.title, null)
+                    },
+                    onSave = {
+                        onPendingSharedLinkDismissed()
+                        scope.launch {
+                            val added = favoritesRepo.save(link.url, link.title, null)
+                            noticeState.show(
+                                if (added) savedMsg else alreadySavedMsg,
+                                BATCH_NOTICE_DURATION_MS
+                            )
+                        }
+                    },
+                    onDismiss = onPendingSharedLinkDismissed
                 )
             }
 

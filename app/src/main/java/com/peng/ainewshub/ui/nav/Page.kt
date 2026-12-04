@@ -73,7 +73,7 @@ internal sealed interface Page {
     data object TrendsCloud : Page
     /**
      * 热词榜 —— 近 N 天热词趋势二级页(原「热词」根 tab 下段拆出),由搜索页
-     * 热词栏的「完整榜单 ›」/ ainewshub://tab/hotwords 深链进入。
+     * 热词栏的「完整榜单 ›」进入。
      */
     data object Hotwords : Page
     /**

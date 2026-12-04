@@ -68,6 +68,8 @@ fun AppDialog(
     onConfirm: () -> Unit,
     dismissText: String? = null,
     onDismiss: (() -> Unit)? = onDismissRequest,
+    tertiaryText: String? = null,
+    onTertiary: (() -> Unit)? = null,
     confirmEnabled: Boolean = true,
     destructive: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
@@ -122,6 +124,25 @@ fun AppDialog(
                         style = if (destructive) AppActionButtonStyle.Destructive else AppActionButtonStyle.Primary,
                         modifier = Modifier.weight(1f)
                     )
+                }
+                if (tertiaryText != null && onTertiary != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(onClick = onTertiary)
+                            .padding(vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = tertiaryText,
+                            style = AppText.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

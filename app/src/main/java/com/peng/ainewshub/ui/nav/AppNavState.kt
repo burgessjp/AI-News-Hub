@@ -11,12 +11,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
 /**
- * 外部深链要直达的根级位置(`ainewshub://tab/<today|more>`):
- * [Today] 回到根页并清空栈;[More] 在此之上进「更多」页(等同在根页点报头右耳)。
- */
-internal enum class RootTarget { Today, More }
-
-/**
  * 单栈导航状态机 —— 顶层壳 AiNewsHubApp 的导航模型。
  *
  * 模型:唯一根页(「今天」)+ 一条二级页栈(栈空 = 处于根)。
@@ -24,7 +18,7 @@ internal enum class RootTarget { Today, More }
  * 行为:
  *  - [push] 进二级页(前进方向);
  *  - [pop] 弹栈顶(返回方向),栈空不动,交系统默认退出 App;
- *  - [popToRoot] 清空整条栈回到「今天」(外部深链 `tab/today` / `tab/more` 用)。
+ *  - [popToRoot] 清空整条栈回到「今天」。
  *
  * 取舍(2026-11-29 去底栏):原「每 tab 独立二级栈」随双 tab 一并退场 ——
  * 在「设置」里切回「今天」查东西再回来的路径,改为返回两次后重新进入。

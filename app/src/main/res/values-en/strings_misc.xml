@@ -49,4 +49,12 @@
     <!-- ===== News card ===== -->
     <string name="news_card_cd_hot">Popularity</string>
     <string name="news_card_cd_featured">Featured item</string>
+
+    <!-- ===== External shared link ===== -->
+    <string name="share_link_dialog_title">Open shared link</string>
+    <string name="share_link_action_open">Open</string>
+    <string name="share_link_action_save">Save for later</string>
+    <string name="share_link_saved">Saved to Favorites</string>
+    <string name="share_link_already_saved">Already in Favorites</string>
+    <string name="share_link_not_found">No web link found</string>
 </resources>
