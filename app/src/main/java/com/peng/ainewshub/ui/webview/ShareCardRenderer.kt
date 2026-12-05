@@ -33,6 +33,7 @@ import com.peng.ainewshub.ui.theme.DarkColors
 import com.peng.ainewshub.ui.theme.LightColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.File
 import java.io.FileOutputStream
@@ -44,7 +45,7 @@ import java.util.Locale
  * 杂志风分享卡片渲染与落盘出口 —— 沿用「纸墨日报」视觉系统(Color.kt 亮/暗双色板 + 宋体衬线)。
  *
  * 构成:
- *  - [extractPageExcerpt]: 从当前网页 DOM 轻量抽取摘要(og:description / meta description / 首段正文)
+ *  - [extractPageShareMeta]: 从当前网页 DOM 轻量抽取摘要与站点名(og:description / og:site_name 等)
  *  - [renderShareCard]: 离线 Canvas 绘制 1080px 宽自适应高卡片 Bitmap(纸白 / 墨底双版 + 原文二维码)
  *  - [shareCardBitmap]: 落盘 cacheDir/share_cards/ 经 FileProvider 唤起系统图片分享
  *  - [saveCardBitmap]: 写入系统相册(Pictures/AI News Hub)
@@ -58,6 +59,8 @@ internal data class ShareCardData(
     val dateLabel: String,
     val brandLabel: String,
     val scanHint: String,
+    /** 底栏第二行场景/报尾副文案;空串时主行自动垂直居中。 */
+    val footerSubtitle: String = "",
     /** 非空时切换为「划词金句卡片」版式:大号引语作主角,原标题退为底部出处落款。 */
     val quote: String? = null,
     /** 非空时切换为「AI 总结卡片」版式:标题 + 核心结论 + 要点列表 + 可选首条 AI 洞察。 */
@@ -66,6 +69,12 @@ internal data class ShareCardData(
     val summaryTldrLabel: String = "",
     val summaryPointsLabel: String = "",
     val summaryInsightLabel: String = ""
+)
+
+/** 从当前网页 DOM 一次性抽取的分享元信息(导语摘要 + 站点名)。 */
+internal data class PageShareMeta(
+    val excerpt: String? = null,
+    val siteName: String? = null
 )
 
 private const val CARD_WIDTH = 1080
@@ -82,11 +91,11 @@ internal fun formatCardDate(nowMillis: Long = System.currentTimeMillis()): Strin
     SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date(nowMillis))
 
 /**
- * 从当前 WebView DOM 轻量提取页面摘要(用于分享卡片导语)。
- * 优先级: og:description -> twitter:description -> meta[name=description] -> 首个较长正文段落。
- * 提取失败或过短返回 null(卡片自动省略导语区)。
+ * 从当前 WebView DOM 轻量提取页面摘要与站点名(供分享卡片使用)。
+ * - 摘要优先级: og:description -> twitter:description -> meta[name=description] -> 首个较长正文段落。
+ * - 站点名优先级: og:site_name -> application-name -> apple-mobile-web-app-title(过滤域名与过长串)。
  */
-internal suspend fun extractPageExcerpt(webView: WebView): String? {
+internal suspend fun extractPageShareMeta(webView: WebView): PageShareMeta {
     val js = """
         (function(){
           try {
@@ -97,25 +106,31 @@ internal suspend fun extractPageExcerpt(webView: WebView): String? {
             var desc = pick('meta[property="og:description"]')
               || pick('meta[name="twitter:description"]')
               || pick('meta[name="description"]');
-            if (desc && desc.length >= 20) return desc;
-            var ps = document.querySelectorAll('#ainewshub-reader p, article p, main p, p');
-            for (var i = 0; i < ps.length && i < 20; i++) {
-              var t = (ps[i].innerText || '').replace(/\s+/g, ' ').trim();
-              if (t.length >= 30) return t;
+            if (!desc || desc.length < 20) {
+              var ps = document.querySelectorAll('#ainewshub-reader p, article p, main p, p');
+              for (var i = 0; i < ps.length && i < 20; i++) {
+                var t = (ps[i].innerText || '').replace(/\s+/g, ' ').trim();
+                if (t.length >= 30) { desc = t; break; }
+              }
             }
-            return desc || null;
+            var site = pick('meta[property="og:site_name"]')
+              || pick('meta[name="application-name"]')
+              || pick('meta[name="apple-mobile-web-app-title"]');
+            return JSON.stringify({ excerpt: desc || null, siteName: site || null });
           } catch (e) { return null; }
         })();
     """.trimIndent()
-    val raw = evaluateJs(webView, js) ?: return null
-    val text = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull() ?: return null
-    val normalized = text.replace(Regex("\\s+"), " ").trim()
-    if (normalized.length < 12) return null
-    return if (normalized.length > MAX_EXCERPT_CHARS) {
-        normalized.take(MAX_EXCERPT_CHARS - 1).trimEnd() + "…"
-    } else {
-        normalized
+    val raw = evaluateJs(webView, js) ?: return PageShareMeta()
+    val jsonStr = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull() ?: return PageShareMeta()
+    val obj = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return PageShareMeta()
+    val rawExcerpt = obj.optString("excerpt", "").replace(Regex("\\s+"), " ").trim()
+    val excerpt = when {
+        rawExcerpt.length < 12 -> null
+        rawExcerpt.length > MAX_EXCERPT_CHARS -> rawExcerpt.take(MAX_EXCERPT_CHARS - 1).trimEnd() + "…"
+        else -> rawExcerpt
     }
+    val siteName = normalizeSiteName(obj.optString("siteName", ""))
+    return PageShareMeta(excerpt = excerpt, siteName = siteName)
 }
 
 /**
@@ -135,9 +150,10 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     val cleanUrl = cleanShareUrl(data.url)
     val displayHost = extractDisplayHost(cleanUrl)
     val summary = data.summary
+    val resolvedSource = resolveShareCardSource(data.source, null)
     val sourceTag = when {
-        summary != null -> data.summaryBadgeLabel.ifBlank { data.source?.takeIf { it.isNotBlank() } ?: displayHost }
-        else -> data.source?.takeIf { it.isNotBlank() } ?: displayHost
+        summary != null -> data.summaryBadgeLabel.ifBlank { resolvedSource.orEmpty() }
+        else -> resolvedSource.orEmpty()
     }
     val qrMatrix = QrCodeEncoder.encode(cleanUrl)
 
@@ -299,8 +315,8 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     }
 
     // 计算动态总高度
-    val topDoubleRuleY = 80f
-    val mastheadRowY = topDoubleRuleY + 56f
+    val topAccentBarY = 76f
+    val mastheadRowY = topAccentBarY + 52f
     val mastheadDividerY = mastheadRowY + 28f
 
     val bodyTopY = mastheadDividerY + 48f
@@ -386,13 +402,17 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
         framePaint
     )
 
-    // 2. 报头双线(上粗下细,纸墨日报语言)
-    val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = fgColor
+    // 2. 刊头左上角短粗主题色横条(与正文竖条/金句短线统一的杂志视觉锚点)
+    val accentBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
         style = Paint.Style.FILL
     }
-    canvas.drawRect(CONTENT_PADDING_X, topDoubleRuleY, CARD_WIDTH - CONTENT_PADDING_X, topDoubleRuleY + 4f, rulePaint)
-    canvas.drawRect(CONTENT_PADDING_X, topDoubleRuleY + 9f, CARD_WIDTH - CONTENT_PADDING_X, topDoubleRuleY + 10.5f, rulePaint)
+    canvas.drawRoundRect(
+        RectF(CONTENT_PADDING_X, topAccentBarY, CONTENT_PADDING_X + 64f, topAccentBarY + 8f),
+        4f,
+        4f,
+        accentBarPaint
+    )
 
     // 3. 报头文字:左品牌字标,右日期 + 来源标签
     val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -619,46 +639,48 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     // 6. 底栏分隔发丝线
     canvas.drawLine(CONTENT_PADDING_X, footerDividerY, CARD_WIDTH - CONTENT_PADDING_X, footerDividerY, hairlinePaint)
 
-    // 7. 底栏左信息 + 右二维码
+    // 7. 底栏左信息(主行扫码提示 + 副行场景/报尾落款,不展示域名) + 右二维码
     val footerTextMaxWidth = if (qrMatrix != null) {
         contentWidth - QR_BOX_SIZE - 36f
     } else {
         contentWidth.toFloat()
     }
-    val hostLabel = displayHost.ifBlank { cleanUrl }
-    val hostPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+    val primaryFooterPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = fgColor
         textSize = 28f
         typeface = serifBold
     }
-    val clippedHost = TextUtils.ellipsize(
-        hostLabel,
-        hostPaint,
+    val clippedScanHint = TextUtils.ellipsize(
+        data.scanHint,
+        primaryFooterPaint,
         footerTextMaxWidth - 22f,
         TextUtils.TruncateAt.END
     ).toString()
 
+    val footerSubtitle = data.footerSubtitle.trim()
     val infoCenterY = footerTopY + footerContentHeight / 2f
-    val dotY = infoCenterY - 26f
+    val primaryY = if (footerSubtitle.isNotEmpty()) infoCenterY - 14f else infoCenterY + 10f
     val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = accentColor
         style = Paint.Style.FILL
     }
-    canvas.drawCircle(CONTENT_PADDING_X + 6f, dotY - 9f, 5.5f, dotPaint)
-    canvas.drawText(clippedHost, CONTENT_PADDING_X + 22f, dotY, hostPaint)
+    canvas.drawCircle(CONTENT_PADDING_X + 6f, primaryY - 9f, 5.5f, dotPaint)
+    canvas.drawText(clippedScanHint, CONTENT_PADDING_X + 22f, primaryY, primaryFooterPaint)
 
-    val hintPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = mutedColor
-        textSize = 24f
-        typeface = serifNormal
+    if (footerSubtitle.isNotEmpty()) {
+        val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = mutedColor
+            textSize = 24f
+            typeface = serifNormal
+        }
+        val clippedSubtitle = TextUtils.ellipsize(
+            footerSubtitle,
+            subtitlePaint,
+            footerTextMaxWidth,
+            TextUtils.TruncateAt.END
+        ).toString()
+        canvas.drawText(clippedSubtitle, CONTENT_PADDING_X, infoCenterY + 32f, subtitlePaint)
     }
-    val clippedHint = TextUtils.ellipsize(
-        data.scanHint,
-        hintPaint,
-        footerTextMaxWidth,
-        TextUtils.TruncateAt.END
-    ).toString()
-    canvas.drawText(clippedHint, CONTENT_PADDING_X, infoCenterY + 22f, hintPaint)
 
     if (qrMatrix != null) {
         val qrLeft = CARD_WIDTH - CONTENT_PADDING_X - QR_BOX_SIZE

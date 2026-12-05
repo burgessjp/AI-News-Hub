@@ -101,4 +101,26 @@ class ShareCardRendererTest {
         assertEquals(light.height, dark.height)
         assertTrue(light.height >= 900)
     }
+
+    @Test
+    fun `外部链接占位来源与底栏副文案开关均能正常渲染`() {
+        val withSubtitle = ShareCardData(
+            title = "一篇从外部浏览器分享进来的技术长文",
+            url = "https://mp.weixin.qq.com/s/abcdefg",
+            source = "外部链接",
+            excerpt = null,
+            dateLabel = "2026.12.05",
+            brandLabel = "AI News Hub",
+            scanHint = "扫码阅读原文",
+            footerSubtitle = "每日 AI 资讯聚合"
+        )
+        val withoutSubtitle = withSubtitle.copy(source = "Shared link", footerSubtitle = "")
+
+        val bmp1 = renderShareCard(withSubtitle, darkStyle = false)
+        val bmp2 = renderShareCard(withoutSubtitle, darkStyle = true)
+
+        assertEquals(1080, bmp1.width)
+        assertEquals(1080, bmp2.width)
+        assertEquals(bmp1.height, bmp2.height)
+    }
 }

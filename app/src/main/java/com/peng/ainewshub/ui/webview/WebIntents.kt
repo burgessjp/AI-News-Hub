@@ -6,15 +6,10 @@ import android.content.Intent
 import android.net.Uri
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.UiToasts
-import com.peng.ainewshub.ui.components.shareText
 
 /**
- * WebView 的系统交互出口 —— 分享与外部 App 唤起。
+ * WebView 的系统交互出口 —— 外部 App 唤起。
  */
-
-/** 系统分享:把当前页标题与清洗后的 URL 交给系统分享面板(通用出口见 ui/components/ShareText.kt)。 */
-internal fun shareUrl(context: Context, title: String, url: String) =
-    shareText(context, title, formatShareText(title, url))
 
 /**
  * 唤起外部 App —— 处理网页发起的非 http(s) 协议链接。

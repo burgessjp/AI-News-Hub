@@ -52,18 +52,6 @@ class ShareFormatsTest {
     }
 
     @Test
-    fun `formatMarkdownLink 转义方括号并在空标题时回退域名`() {
-        assertEquals(
-            "[\\[论文\\] Attention Is All You Need](https://arxiv.org/abs/1706.03762)",
-            formatMarkdownLink("[论文] Attention Is All You Need", "https://arxiv.org/abs/1706.03762?ref=rss")
-        )
-        assertEquals(
-            "[arxiv.org](https://www.arxiv.org/abs/1706.03762)",
-            formatMarkdownLink("", "https://www.arxiv.org/abs/1706.03762")
-        )
-    }
-
-    @Test
     fun `extractDisplayHost 去除 www 前缀`() {
         assertEquals("github.com", extractDisplayHost("https://www.github.com/trending"))
         assertEquals("openai.com", extractDisplayHost("https://openai.com/index"))
@@ -95,5 +83,39 @@ class ShareFormatsTest {
         assertEquals("openai.com", normalizeReaderHost("http://openai.com/blog"))
         assertEquals(null, normalizeReaderHost("mailto:hi@openai.com"))
         assertEquals(null, normalizeReaderHost("not-a-url"))
+    }
+
+    @Test
+    fun `isExternalLinkSource 识别中英文外部链接占位词且忽略大小写与空白`() {
+        assertEquals(true, isExternalLinkSource("外部链接"))
+        assertEquals(true, isExternalLinkSource("  外部链接  "))
+        assertEquals(true, isExternalLinkSource("Shared link"))
+        assertEquals(true, isExternalLinkSource("SHARED LINK"))
+        assertEquals(false, isExternalLinkSource("机器之心"))
+        assertEquals(false, isExternalLinkSource(null))
+        assertEquals(false, isExternalLinkSource(""))
+    }
+
+    @Test
+    fun `normalizeSiteName 过滤域名与过长串并保留干净站点名`() {
+        assertEquals("少数派", normalizeSiteName("  少数派  "))
+        assertEquals("OpenAI Blog", normalizeSiteName("OpenAI   Blog"))
+        assertEquals(null, normalizeSiteName("mp.weixin.qq.com"))
+        assertEquals(null, normalizeSiteName("github.com"))
+        assertEquals(null, normalizeSiteName("https://openai.com"))
+        assertEquals(null, normalizeSiteName("www.example.com"))
+        assertEquals(null, normalizeSiteName("这是一个超过二十四个字符的极长网站 SEO 标题字符串用于测试过滤"))
+        assertEquals(null, normalizeSiteName("   "))
+        assertEquals(null, normalizeSiteName(null))
+    }
+
+    @Test
+    fun `resolveShareCardSource 优先站内来源，外部链接回退站点名，均无则返回 null`() {
+        assertEquals("机器之心", resolveShareCardSource("机器之心", "少数派"))
+        assertEquals("少数派", resolveShareCardSource("外部链接", "少数派"))
+        assertEquals("GitHub", resolveShareCardSource("Shared link", "GitHub"))
+        assertEquals(null, resolveShareCardSource("外部链接", "mp.weixin.qq.com"))
+        assertEquals(null, resolveShareCardSource("外部链接", null))
+        assertEquals(null, resolveShareCardSource(null, null))
     }
 }

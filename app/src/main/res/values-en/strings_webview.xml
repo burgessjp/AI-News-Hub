@@ -94,18 +94,19 @@
     <string name="webview_share_sheet_title">Share</string>
     <string name="webview_share_quote_sheet_title">Quote card</string>
     <string name="webview_share_summary_sheet_title">AI Summary Card</string>
-    <string name="webview_share_action_copy_summary">Copy summary text</string>
     <string name="webview_selection_quote_card">Quote card</string>
     <string name="webview_selection_copy_quote">Copy quote</string>
     <string name="webview_share_card_brand">AI News Hub</string>
     <string name="webview_share_card_scan_hint">Scan to read full article</string>
+    <string name="webview_share_card_footer_article">Daily AI Briefing</string>
+    <string name="webview_share_card_footer_quote">Excerpt · Scan for full context</string>
+    <string name="webview_share_card_footer_summary">AI summary · Refer to original</string>
+    <string name="webview_share_card_footer_summary_source">Source · %1$s</string>
     <string name="webview_share_card_preview_cd">Share card preview</string>
     <string name="webview_share_card_style_light">Paper</string>
     <string name="webview_share_card_style_dark">Ink</string>
     <string name="webview_share_action_card">Share card</string>
     <string name="webview_share_action_save_card">Save image</string>
-    <string name="webview_share_action_title_link">Share title &amp; link</string>
-    <string name="webview_share_action_copy_markdown">Copy Markdown link</string>
     <string name="webview_share_card_saved">Card saved to Photos</string>
     <string name="webview_share_card_failed">Couldn\'t generate or save the card</string>
 

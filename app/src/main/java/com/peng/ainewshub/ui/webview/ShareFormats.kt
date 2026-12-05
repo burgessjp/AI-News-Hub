@@ -83,23 +83,59 @@ internal fun formatShareText(title: String, url: String): String {
     return "$cleanTitle\n$cleanUrl"
 }
 
-/**
- * 生成 Markdown 链接:`[标题](清洗后的链接)`。
- * 转义标题中的方括号;标题为空时回退为域名或链接。
- */
-internal fun formatMarkdownLink(title: String, url: String): String {
-    val cleanUrl = cleanShareUrl(url)
-    val label = title.trim()
-        .ifEmpty { extractDisplayHost(cleanUrl).ifEmpty { cleanUrl } }
-        .replace("[", "\\[")
-        .replace("]", "\\]")
-    return "[$label]($cleanUrl)"
-}
-
 /** 提取用于展示的干净域名(去除前导 `www.`)。 */
 internal fun extractDisplayHost(url: String): String {
     val host = runCatching { URI(url.trim()).host }.getOrNull().orEmpty()
     return host.removePrefix("www.")
+}
+
+/**
+ * 内部外部链接来源占位文案(小写匹配)。
+ * App 内稍后读/分享弹窗写入的「外部链接 / Shared link」仅用于内部列表分类,不应出现在对外分享卡片上。
+ */
+private val EXTERNAL_SOURCE_PLACEHOLDERS = setOf(
+    "外部链接",
+    "shared link"
+)
+
+private const val MAX_SITE_NAME_CHARS = 24
+private val DOMAIN_LIKE_REGEX = Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)+$", RegexOption.IGNORE_CASE)
+
+/** 判断来源标签是否为 App 内部「外部链接」占位文案。 */
+internal fun isExternalLinkSource(source: String?): Boolean {
+    val normalized = source?.trim()?.lowercase().orEmpty()
+    return normalized in EXTERNAL_SOURCE_PLACEHOLDERS
+}
+
+/**
+ * 清洗从网页 meta 提取的站点名(`og:site_name` / `application-name`):
+ * 过滤 URL、纯域名形态或过长 SEO 串,仅保留干净可读的媒体/站点名。
+ */
+internal fun normalizeSiteName(raw: String?): String? {
+    val cleaned = raw?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+    if (cleaned.isEmpty() || cleaned.length > MAX_SITE_NAME_CHARS) return null
+    val lower = cleaned.lowercase()
+    if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("www.")) {
+        return null
+    }
+    if (!cleaned.contains(' ') && DOMAIN_LIKE_REGEX.matches(cleaned)) {
+        return null
+    }
+    return cleaned
+}
+
+/**
+ * 解析分享卡片展示用的真实来源名:
+ * 1) 优先使用站内有效来源(排除「外部链接 / Shared link」占位词);
+ * 2) 外部链接尝试回退至网页提取的干净站点名;
+ * 3) 均无有效值时返回 null(由卡片静默降级为仅显示日期,不回退域名)。
+ */
+internal fun resolveShareCardSource(source: String?, siteName: String?): String? {
+    val trimmedSource = source?.trim().orEmpty()
+    if (trimmedSource.isNotEmpty() && !isExternalLinkSource(trimmedSource)) {
+        return trimmedSource
+    }
+    return normalizeSiteName(siteName)
 }
 
 /**

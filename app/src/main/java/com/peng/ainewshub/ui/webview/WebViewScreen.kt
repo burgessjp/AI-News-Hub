@@ -209,6 +209,7 @@ fun WebViewScreen(
     var showAiConfigDialog by remember { mutableStateOf(false) }
     var showShareSheet by remember { mutableStateOf(false) }
     var shareExcerpt by remember { mutableStateOf<String?>(null) }
+    var shareSiteName by remember { mutableStateOf<String?>(null) }
     var shareQuote by remember { mutableStateOf<String?>(null) }
     var shareSummary by remember { mutableStateOf<ArticleSummary?>(null) }
     // AI 网页总结弹层状态与缓存命中标记(顶栏「总结」入口在 summaryEnabled 开启时显示)
@@ -871,7 +872,15 @@ fun WebViewScreen(
                         onQuoteCardSelected = { quote ->
                             shareQuote = quote
                             shareExcerpt = null
+                            shareSiteName = null
                             showShareSheet = true
+                            if (source.isNullOrBlank() || isExternalLinkSource(source)) {
+                                webViewRef.web?.let { web ->
+                                    scope.launch {
+                                        shareSiteName = extractPageShareMeta(web).siteName
+                                    }
+                                }
+                            }
                         }
                         onCopyQuoteSelected = { quote ->
                             copyToClipboard(context, formatQuoteText(quote, pageTitle, currentUrl))
@@ -1318,10 +1327,13 @@ fun WebViewScreen(
                     onShare = {
                         shareQuote = null
                         shareExcerpt = null
+                        shareSiteName = null
                         showShareSheet = true
                         webViewRef.web?.let { web ->
                             scope.launch {
-                                shareExcerpt = extractPageExcerpt(web)
+                                val meta = extractPageShareMeta(web)
+                                shareExcerpt = meta.excerpt
+                                shareSiteName = meta.siteName
                             }
                         }
                     }
@@ -1409,19 +1421,20 @@ fun WebViewScreen(
         }
     }
 
-    // 分享底部弹层:文章卡片 / 划词金句卡片 / AI 总结卡片预览 + 多格式快捷分享
+    // 分享底部弹层:文章卡片 / 划词金句卡片 / AI 总结卡片预览与导出
     if (showShareSheet) {
         ShareSheet(
             title = pageTitle,
             url = currentUrl,
             source = source,
+            siteName = shareSiteName,
             excerpt = shareExcerpt,
             initialDarkCard = darkTheme,
-            onOpenInBrowser = { targetUrl -> openInBrowser(targetUrl) },
             onDismiss = {
                 showShareSheet = false
                 shareQuote = null
                 shareSummary = null
+                shareSiteName = null
             },
             quote = shareQuote,
             summary = shareSummary
@@ -1452,8 +1465,16 @@ fun WebViewScreen(
                 showSummarySheet = false
                 shareQuote = null
                 shareExcerpt = null
+                shareSiteName = null
                 shareSummary = summary
                 showShareSheet = true
+                if (source.isNullOrBlank() || isExternalLinkSource(source)) {
+                    webViewRef.web?.let { web ->
+                        scope.launch {
+                            shareSiteName = extractPageShareMeta(web).siteName
+                        }
+                    }
+                }
             },
             onCancelLoading = {
                 summaryJobRef.job?.cancel()

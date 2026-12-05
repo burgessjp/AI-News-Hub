@@ -24,13 +24,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import com.peng.ainewshub.ui.components.AppActionButton
 import com.peng.ainewshub.ui.components.AppActionButtonStyle
 import com.peng.ainewshub.ui.components.AppBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,22 +49,20 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.repo.ArticleSummary
-import com.peng.ainewshub.data.repo.formatSummaryForCopy
 import com.peng.ainewshub.ui.LoadingState
 import com.peng.ainewshub.ui.UiToasts
-import com.peng.ainewshub.ui.components.copyToClipboard
 import com.peng.ainewshub.ui.theme.AppText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * WebView 分享底部弹层 —— 杂志风卡片预览 + 多格式快捷分享出口。
+ * WebView 分享底部弹层 —— 杂志风卡片预览与导出(分享图片 / 保存相册)。
  *
  * 布局结构:
  *  - 顶部:「分享」标题 + 卡片样式切换(纸白 / 墨底)
- *  - 中部:实时渲染的杂志风卡片预览图 + 「分享卡片图」「保存图片」双主按钮
- *  - 底部:文本/链接快捷行(分享标题与链接 / 复制 Markdown / 复制链接 / 在浏览器打开)
+ *  - 中部:实时渲染的杂志风卡片预览图
+ *  - 底部:「分享卡片图」「保存图片」双主按钮
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,9 +70,9 @@ internal fun ShareSheet(
     title: String,
     url: String,
     source: String?,
+    siteName: String? = null,
     excerpt: String?,
     initialDarkCard: Boolean,
-    onOpenInBrowser: (String) -> Unit,
     onDismiss: () -> Unit,
     quote: String? = null,
     summary: ArticleSummary? = null
@@ -87,34 +83,43 @@ internal fun ShareSheet(
 
     val cleanUrl = remember(url) { cleanShareUrl(url) }
     val normalizedQuote = remember(quote) { quote?.let { normalizeSelectionQuote(it) } }
+    val resolvedSource = remember(source, siteName) { resolveShareCardSource(source, siteName) }
     val brandLabel = stringResource(R.string.webview_share_card_brand)
     val scanHint = stringResource(R.string.webview_share_card_scan_hint)
+    val footerSubtitle = when {
+        summary != null && resolvedSource != null ->
+            stringResource(R.string.webview_share_card_footer_summary_source, resolvedSource)
+        summary != null ->
+            stringResource(R.string.webview_share_card_footer_summary)
+        normalizedQuote != null ->
+            stringResource(R.string.webview_share_card_footer_quote)
+        else ->
+            stringResource(R.string.webview_share_card_footer_article)
+    }
     val summaryBadgeLabel = stringResource(R.string.webview_action_summary)
     val summaryTldrLabel = stringResource(R.string.webview_summary_section_tldr)
     val summaryPointsLabel = stringResource(R.string.webview_summary_section_points)
     val summaryInsightLabel = stringResource(R.string.webview_summary_section_context)
-    val isEnglishLocale = remember(context.resources.configuration) {
-        context.resources.configuration.locales[0]?.language.equals("en", ignoreCase = true)
-    }
     val dateLabel = remember { formatCardDate() }
 
     var darkCard by remember { mutableStateOf(initialDarkCard) }
     var cardBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    // 异步渲染卡片:切换纸白/墨底或摘要/金句/总结到达时重新绘制,不阻塞主线程
+    // 异步渲染卡片:切换纸白/墨底或摘要/站点名/金句/总结到达时重新绘制,不阻塞主线程
     LaunchedEffect(
-        title, cleanUrl, source, excerpt, normalizedQuote, summary, darkCard,
-        brandLabel, scanHint, summaryBadgeLabel, summaryTldrLabel, summaryPointsLabel, summaryInsightLabel
+        title, cleanUrl, resolvedSource, excerpt, normalizedQuote, summary, darkCard,
+        brandLabel, scanHint, footerSubtitle, summaryBadgeLabel, summaryTldrLabel, summaryPointsLabel, summaryInsightLabel
     ) {
         val data = ShareCardData(
             title = title,
             url = cleanUrl,
-            source = source,
+            source = resolvedSource,
             excerpt = excerpt,
             dateLabel = dateLabel,
             brandLabel = brandLabel,
             scanHint = scanHint,
+            footerSubtitle = footerSubtitle,
             quote = normalizedQuote,
             summary = summary,
             summaryBadgeLabel = summaryBadgeLabel,
@@ -265,42 +270,6 @@ internal fun ShareSheet(
                     modifier = Modifier.weight(1f)
                 )
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = cs.outlineVariant)
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // 快捷文本/链接操作
-            if (summary != null) {
-                ShareActionRow(stringResource(R.string.webview_share_action_copy_summary)) {
-                    onDismiss()
-                    copyToClipboard(
-                        context,
-                        formatSummaryForCopy(title, cleanUrl, summary, isEnglish = isEnglishLocale)
-                    )
-                }
-            } else if (normalizedQuote != null) {
-                ShareActionRow(stringResource(R.string.webview_selection_copy_quote)) {
-                    onDismiss()
-                    copyToClipboard(context, formatQuoteText(normalizedQuote, title, cleanUrl))
-                }
-            }
-            ShareActionRow(stringResource(R.string.webview_share_action_title_link)) {
-                onDismiss()
-                shareUrl(context, title, cleanUrl)
-            }
-            ShareActionRow(stringResource(R.string.webview_share_action_copy_markdown)) {
-                onDismiss()
-                copyToClipboard(context, formatMarkdownLink(title, cleanUrl))
-            }
-            ShareActionRow(stringResource(R.string.webview_menu_copy_link)) {
-                onDismiss()
-                copyToClipboard(context, cleanUrl)
-            }
-            ShareActionRow(stringResource(R.string.webview_menu_open_browser)) {
-                onDismiss()
-                onOpenInBrowser(cleanUrl)
-            }
         }
     }
 }
@@ -354,21 +323,6 @@ private fun StyleChip(
             style = AppText.caption,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (selected) cs.primary else cs.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun ShareActionRow(label: String, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = label,
-            style = AppText.body,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.fillMaxWidth()
         )
     }
 }
