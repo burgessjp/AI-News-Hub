@@ -12,8 +12,9 @@
         <item quantity="other">%1$d 个 AI 资讯源聚合</item>
     </plurals>
     <string name="more_section_history">历史</string>
-    <!-- 过刊页(HistoryHubScreen):更多页入口行与页顶栏共用标题 -->
-    <string name="history_hub_title">过刊</string>
+    <string name="more_section_my">我的</string>
+    <!-- 历史日报页(HistoryHubScreen):更多页入口行与页顶栏共用标题 -->
+    <string name="history_hub_title">历史日报</string>
     <string name="more_history_hub_subtitle">回看任意一天的完整日报</string>
     <string name="more_hotwords_subtitle">近 14 天热词榜与词云全景</string>
     <string name="more_weekly_subtitle">每周精选深度综述与往期周刊</string>
@@ -25,7 +26,11 @@
     <string name="more_browse_history_title">浏览历史</string>
     <string name="more_browse_history_subtitle">打开过的网页</string>
     <string name="more_favorites_title">收藏</string>
-    <string name="more_favorites_subtitle">稍后读 · 星标的文章</string>
+    <string name="more_favorites_subtitle">星标留存的文章</string>
+    <string name="more_read_later_title">稍后读</string>
+    <string name="more_read_later_subtitle">待读文章与外部分享链接</string>
+    <string name="more_ai_summaries_title">AI 总结</string>
+    <string name="more_ai_summaries_subtitle">AI 总结过的文章</string>
     <string name="more_section_preferences">偏好</string>
     <string name="more_ai_service_title">AI 服务</string>
     <string name="more_ai_service_subtitle">DeepSeek、翻译、总结、用量</string>
@@ -46,6 +51,9 @@
     <string name="settings_font_scale_compact">紧凑</string>
     <string name="settings_font_scale_standard">标准</string>
     <string name="settings_font_scale_large">大号</string>
+    <string name="settings_section_general">通用</string>
+    <string name="settings_clipboard_detect_title">自动检测剪贴板链接</string>
+    <string name="settings_clipboard_detect_subtitle">回到应用时识别剪贴板中的网页链接，方便快速打开或加入稍后读</string>
     <string name="settings_section_data_cleanup">数据清理</string>
     <string name="settings_clear_data_title">清理浏览数据</string>
     <string name="settings_clear_data_subtitle">当前占用 %1$s</string>

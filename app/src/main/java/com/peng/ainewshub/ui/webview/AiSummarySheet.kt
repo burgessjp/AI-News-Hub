@@ -72,10 +72,11 @@ internal fun AiSummarySheet(
     host: String,
     state: AiSummaryUiState,
     onDismiss: () -> Unit,
-    onRegenerate: () -> Unit,
+    onRegenerate: (() -> Unit)? = null,
     onCopy: (ArticleSummary) -> Unit,
-    onShareCard: (ArticleSummary) -> Unit,
-    onCancelLoading: () -> Unit
+    onShareCard: ((ArticleSummary) -> Unit)? = null,
+    onOpenOriginal: (() -> Unit)? = null,
+    onCancelLoading: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val cs = MaterialTheme.colorScheme
@@ -113,15 +114,17 @@ internal fun AiSummarySheet(
                     )
                 }
                 if (state is AiSummaryUiState.Success) {
-                    Text(
-                        text = stringResource(R.string.webview_summary_action_regenerate),
-                        style = AppText.bodySmall,
-                        color = cs.onSurfaceVariant,
-                        modifier = Modifier
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable(onClick = onRegenerate)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    if (onRegenerate != null) {
+                        Text(
+                            text = stringResource(R.string.webview_summary_action_regenerate),
+                            style = AppText.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(onClick = onRegenerate)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                     Text(
                         text = stringResource(R.string.webview_summary_action_copy),
                         style = AppText.bodySmall,
@@ -131,16 +134,30 @@ internal fun AiSummarySheet(
                             .clickable { onCopy(state.summary) }
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                     )
-                    Text(
-                        text = stringResource(R.string.webview_summary_action_share),
-                        style = AppText.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = cs.primary,
-                        modifier = Modifier
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { onShareCard(state.summary) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    )
+                    if (onShareCard != null) {
+                        Text(
+                            text = stringResource(R.string.webview_summary_action_share),
+                            style = AppText.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.primary,
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { onShareCard(state.summary) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
+                    if (onOpenOriginal != null) {
+                        Text(
+                            text = stringResource(R.string.ai_summaries_open_original),
+                            style = AppText.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.primary,
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(onClick = onOpenOriginal)
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
 
@@ -200,8 +217,8 @@ internal fun AiSummarySheet(
                 is AiSummaryUiState.Error -> {
                     SummaryErrorBody(
                         message = state.message,
-                        canRetry = state.canRetry,
-                        onRetry = onRegenerate
+                        canRetry = state.canRetry && onRegenerate != null,
+                        onRetry = { onRegenerate?.invoke() }
                     )
                 }
                 is AiSummaryUiState.Success -> {

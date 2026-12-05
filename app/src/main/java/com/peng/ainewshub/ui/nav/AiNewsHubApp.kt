@@ -1,6 +1,8 @@
 package com.peng.ainewshub.ui.nav
 
 import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.SystemClock
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
@@ -39,8 +41,10 @@ import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiConfigStore
 import com.peng.ainewshub.data.prefs.AiUsageStore
 import com.peng.ainewshub.data.db.AppDatabase
+import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
+import com.peng.ainewshub.data.repo.ReadLaterRepository
 import com.peng.ainewshub.data.source.ArchiveHttpClient
 import com.peng.ainewshub.ui.anim.pageTransition
 import com.peng.ainewshub.ui.anim.predictivePopTransition
@@ -98,7 +102,9 @@ internal fun AiNewsHubApp(
     onAiServiceConsumed: () -> Unit = {},
     /** 外部链接分享待确认请求(`ACTION_SEND` + `text/plain`):非 null 时弹确认框,操作或取消后清空。 */
     pendingSharedLink: SharedLink? = null,
-    onPendingSharedLinkDismissed: () -> Unit = {}
+    onPendingSharedLinkDismissed: () -> Unit = {},
+    /** 窗口获焦计数：设置页开启「自动检测剪贴板链接」时触发前台检测。 */
+    windowFocusTick: Int = 0
 ) {
     val appContext = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
@@ -112,9 +118,17 @@ internal fun AiNewsHubApp(
     val browseHistoryRepo = remember {
         BrowseHistoryRepository(AppDatabase.get(appContext).browseHistoryDao())
     }
-    // 收藏(稍后读)仓库(进程级单例):同一 Room 库,WebView 顶栏星标读写。
+    // 收藏仓库(进程级单例):同一 Room 库,WebView 顶栏星标读写。
     val favoritesRepo = remember {
         FavoritesRepository(AppDatabase.get(appContext).favoriteDao())
+    }
+    // 稍后读仓库(进程级单例):待读队列（外部分享链接 + WebView 更多菜单加入）。
+    val readLaterRepo = remember {
+        ReadLaterRepository(AppDatabase.get(appContext).readLaterDao())
+    }
+    // AI 总结仓库(进程级单例):持久化于 Room article_summaries 表。
+    val articleSummaryRepo = remember {
+        ArticleSummaryRepository(appContext, AppDatabase.get(appContext).articleSummaryDao())
     }
 
     // 主题模式 + 字号档位:订阅持久化 Flow。Flow 首帧前用默认值(System),
@@ -221,12 +235,36 @@ internal fun AiNewsHubApp(
     }
 
     // 网页标题回写:WebView 加载完成后拿到真实标题,更新历史记录(而非占位"加载中…")。
-    // 不更新 visitedAt,避免回写把条目顶到最前。同一 URL 已收藏时同步更新收藏标题。
+    // 不更新 visitedAt,避免回写把条目顶到最前。同一 URL 已收藏/稍后读时同步更新标题。
     val onTitleResolved: (String, String) -> Unit = { url, resolvedTitle ->
         scope.launch {
             browseHistoryRepo.updateTitle(url, resolvedTitle)
             favoritesRepo.updateTitle(url, resolvedTitle)
+            readLaterRepo.updateTitle(url, resolvedTitle)
         }
+    }
+
+    // 剪贴板链接检测（设置页显式开启，默认关闭）：窗口获焦后检测一次，
+    // 同一 URL 仅提示一次，已在稍后读队列中的链接自动跳过不打扰。
+    val clipboardLinkDetect by settingsStore.clipboardLinkDetectFlow
+        .collectAsStateWithLifecycle(initialValue = false)
+    var lastDetectedClipboardUrl by remember { mutableStateOf<String?>(null) }
+    var pendingClipboardLink by remember { mutableStateOf<SharedLink?>(null) }
+    LaunchedEffect(windowFocusTick, clipboardLinkDetect) {
+        if (!clipboardLinkDetect || windowFocusTick <= 0) return@LaunchedEffect
+        if (pendingSharedLink != null || pendingClipboardLink != null) return@LaunchedEffect
+        val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@LaunchedEffect
+        val text = runCatching {
+            cm.primaryClip?.getItemAt(0)?.coerceToText(appContext)?.toString()
+        }.getOrNull()
+        val link = extractSharedLink(text) ?: return@LaunchedEffect
+        if (link.url == lastDetectedClipboardUrl) return@LaunchedEffect
+        if (readLaterRepo.contains(link.url)) {
+            lastDetectedClipboardUrl = link.url
+            return@LaunchedEffect
+        }
+        lastDetectedClipboardUrl = link.url
+        pendingClipboardLink = link
     }
 
     // 外部入口要求直达 AI 服务页(系统选中翻译的「去设置」入口)
@@ -390,7 +428,9 @@ internal fun AiNewsHubApp(
         usageStore = usageStore,
         aiConfig = aiConfig,
         browseHistoryRepo = browseHistoryRepo,
-        favoritesRepo = favoritesRepo
+        favoritesRepo = favoritesRepo,
+        readLaterRepo = readLaterRepo,
+        articleSummaryRepo = articleSummaryRepo
     )
     val displayControls = DisplayControls(
         prefs = displayPrefs,
@@ -463,27 +503,34 @@ internal fun AiNewsHubApp(
                 )
             }
 
-            // 外部链接分享确认弹窗:挂在 AiNewsHubTheme 内以继承当前浅/深色主题。
-            pendingSharedLink?.let { link ->
+            // 外部链接分享 / 剪贴板检测确认弹窗:挂在 AiNewsHubTheme 内以继承当前浅/深色主题。
+            val activeLink = pendingSharedLink ?: pendingClipboardLink
+            val isFromShare = pendingSharedLink != null
+            activeLink?.let { link ->
                 val savedMsg = stringResource(R.string.share_link_saved)
                 val alreadySavedMsg = stringResource(R.string.share_link_already_saved)
+                val externalSourceLabel = stringResource(R.string.read_later_source_external)
+                val dismissActiveLink = {
+                    if (isFromShare) onPendingSharedLinkDismissed()
+                    else pendingClipboardLink = null
+                }
                 SharedLinkConfirmDialog(
                     link = link,
                     onOpen = {
-                        onPendingSharedLinkDismissed()
-                        openUrl(link.url, link.title, null)
+                        dismissActiveLink()
+                        openUrl(link.url, link.title, externalSourceLabel)
                     },
                     onSave = {
-                        onPendingSharedLinkDismissed()
+                        dismissActiveLink()
                         scope.launch {
-                            val added = favoritesRepo.save(link.url, link.title, null)
+                            val added = readLaterRepo.add(link.url, link.title, externalSourceLabel)
                             noticeState.show(
                                 if (added) savedMsg else alreadySavedMsg,
                                 BATCH_NOTICE_DURATION_MS
                             )
                         }
                     },
-                    onDismiss = onPendingSharedLinkDismissed
+                    onDismiss = dismissActiveLink
                 )
             }
 

@@ -21,8 +21,8 @@
     <!-- ===== Shared link receiver ===== -->
     <string name="share_link_dialog_title">Open shared link</string>
     <string name="share_link_action_open">Open in browser</string>
-    <string name="share_link_action_save">Save for later</string>
-    <string name="share_link_saved">Saved to Favorites</string>
-    <string name="share_link_already_saved">Already in Favorites</string>
+    <string name="share_link_action_save">Read later</string>
+    <string name="share_link_saved">Added to Read Later</string>
+    <string name="share_link_already_saved">Already in Read Later</string>
     <string name="share_link_not_found">No web link found</string>
 </resources>

@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.peng.ainewshub.data.net.UpdateDownloadService
@@ -37,6 +38,9 @@ class MainActivity : ComponentActivity() {
     /** 待消费的「直达 AI 服务」请求(系统选词翻译「去设置」入口)。 */
     private var openAiServiceRequest by mutableStateOf(false)
 
+    /** 窗口获得焦点计数：用于驱动可选的「回到前台检测剪贴板链接」（Android 10+ 须窗口获焦后才可读剪贴板）。 */
+    private var windowFocusTick by mutableIntStateOf(0)
+
     /** 应用内语言(设置页「语言」):非「跟随系统」时按用户选择包裹配置。 */
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
@@ -58,8 +62,17 @@ class MainActivity : ComponentActivity() {
                 openAiServiceOnLaunch = openAiServiceRequest,
                 onAiServiceConsumed = { openAiServiceRequest = false },
                 pendingSharedLink = pendingSharedLink,
-                onPendingSharedLinkDismissed = { pendingSharedLink = null }
+                onPendingSharedLinkDismissed = { pendingSharedLink = null },
+                windowFocusTick = windowFocusTick
             )
+        }
+    }
+
+    /** 窗口获焦时递增计数，供启用了「剪贴板链接检测」的用户在前台触发检测。 */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            windowFocusTick++
         }
     }
 

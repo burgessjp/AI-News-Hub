@@ -45,6 +45,8 @@ class PageBundleTest {
         Page.Sources,
         Page.BrowseHistory,
         Page.Favorites,
+        Page.AiSummaries,
+        Page.ReadLater,
         Page.HistoryHub,
         Page.TrendsDate("2026-08-01"),
         Page.TrendsCloud,

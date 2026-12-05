@@ -119,4 +119,10 @@
     <string name="webview_resume_reading">继续上次阅读 · %1$d%%</string>
     <!-- 浏览历史行的进度徽章:%1$d=百分比 -->
     <string name="webview_progress_badge">%1$d%%</string>
+
+    <!-- ===== 稍后读菜单开关 ===== -->
+    <string name="webview_menu_read_later_add">加入稍后读</string>
+    <string name="webview_menu_read_later_remove">移出稍后读</string>
+    <string name="webview_toast_read_later_added">已加入稍后读</string>
+    <string name="webview_toast_read_later_removed">已移出稍后读</string>
 </resources>

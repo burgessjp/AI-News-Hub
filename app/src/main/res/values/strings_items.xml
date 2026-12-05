@@ -99,13 +99,45 @@
     <!-- 左滑删除的文字按钮 -->
     <string name="history_delete">删除</string>
 
-    <!-- ===== 收藏(稍后读) ===== -->
+    <!-- ===== 收藏 ===== -->
     <string name="favorites_title">收藏</string>
     <string name="favorites_empty_title">还没有收藏</string>
-    <string name="favorites_empty_subtitle">在网页右上角点「收藏」,收藏的文章会出现在这里</string>
+    <string name="favorites_empty_subtitle">在网页底栏点「收藏」，星标留存的文章会出现在这里</string>
     <!-- 清空确认对话框 -->
     <string name="favorites_clear_dialog_title">清空收藏</string>
     <plurals name="favorites_clear_dialog_message">
         <item quantity="other">将删除全部 %1$d 条收藏,此操作不可撤销。</item>
     </plurals>
+
+    <!-- ===== AI 总结历史 ===== -->
+    <string name="ai_summaries_title">AI 总结</string>
+    <string name="ai_summaries_filter_hint">筛选标题、结论或来源…</string>
+    <string name="ai_summaries_empty_title">还没有 AI 总结</string>
+    <string name="ai_summaries_empty_subtitle">在网页右上角点「总结」，生成过的文章总结会保存在这里</string>
+    <string name="ai_summaries_open_original">原文</string>
+    <string name="ai_summaries_clear_dialog_title">清空 AI 总结</string>
+    <plurals name="ai_summaries_clear_dialog_message">
+        <item quantity="other">将删除全部 %1$d 条总结记录，此操作不可撤销。</item>
+    </plurals>
+
+    <!-- ===== 稍后读 ===== -->
+    <string name="read_later_title">稍后读</string>
+    <string name="read_later_empty_title">待读队列已清空</string>
+    <string name="read_later_empty_subtitle">外部分享进来的链接或网页「更多」里加入的文章会出现在这里</string>
+    <string name="read_later_source_external">外部链接</string>
+    <string name="read_later_action_done">标为已读</string>
+    <string name="read_later_action_move_favorite">转入收藏</string>
+    <string name="read_later_removed">已移出稍后读</string>
+    <string name="read_later_moved_to_favorites">已转入收藏</string>
+    <string name="read_later_progress">已读 %1$d%%</string>
+    <string name="read_later_clear_dialog_title">清空稍后读</string>
+    <plurals name="read_later_clear_dialog_message">
+        <item quantity="other">将移出全部 %1$d 条待读文章，此操作不可撤销。</item>
+    </plurals>
+    <string name="read_later_add_title">添加稍后读</string>
+    <string name="read_later_add_hint">输入或粘贴网页链接（支持整段分享文案）</string>
+    <string name="read_later_add_confirm">加入</string>
+    <string name="read_later_action_paste">粘贴</string>
+    <string name="read_later_add_invalid">未识别到有效的 http/https 链接</string>
+    <string name="read_later_clipboard_empty">剪贴板为空</string>
 </resources>

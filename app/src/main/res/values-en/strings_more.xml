@@ -8,8 +8,9 @@
         <item quantity="other">%1$d AI news sources aggregated</item>
     </plurals>
     <string name="more_section_history">History</string>
-    <!-- Past issues page (HistoryHubScreen): entry row and page top bar share one title -->
-    <string name="history_hub_title">Past Issues</string>
+    <string name="more_section_my">Library</string>
+    <!-- Daily archive page (HistoryHubScreen): entry row and page top bar share one title -->
+    <string name="history_hub_title">Daily Archive</string>
     <string name="more_history_hub_subtitle">Re-read any day\'s full daily issue</string>
     <string name="more_hotwords_subtitle">14-day trending topics and word cloud</string>
     <string name="more_weekly_subtitle">Weekly highlights and past issues</string>
@@ -21,7 +22,11 @@
     <string name="more_browse_history_title">Browsing History</string>
     <string name="more_browse_history_subtitle">Pages you\'ve opened</string>
     <string name="more_favorites_title">Favorites</string>
-    <string name="more_favorites_subtitle">Starred articles to read later</string>
+    <string name="more_favorites_subtitle">Starred articles kept for reference</string>
+    <string name="more_read_later_title">Read Later</string>
+    <string name="more_read_later_subtitle">Reading queue &amp; shared links</string>
+    <string name="more_ai_summaries_title">AI Summaries</string>
+    <string name="more_ai_summaries_subtitle">Articles summarized with AI</string>
     <string name="more_section_preferences">Preferences</string>
     <string name="more_ai_service_title">AI Service</string>
     <string name="more_ai_service_subtitle">DeepSeek, translation, summary, usage</string>
@@ -42,6 +47,9 @@
     <string name="settings_font_scale_compact">Compact</string>
     <string name="settings_font_scale_standard">Standard</string>
     <string name="settings_font_scale_large">Large</string>
+    <string name="settings_section_general">General</string>
+    <string name="settings_clipboard_detect_title">Detect clipboard links</string>
+    <string name="settings_clipboard_detect_subtitle">Prompt to open or save web links from your clipboard when returning to the app</string>
     <string name="settings_section_data_cleanup">Data Cleanup</string>
     <string name="settings_clear_data_title">Clear browsing data</string>
     <string name="settings_clear_data_subtitle">Currently using %1$s</string>

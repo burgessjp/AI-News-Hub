@@ -21,8 +21,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
@@ -133,6 +135,8 @@ fun SettingsScreen(
 
     val fontScaleOptions = FontScale.entries.map { stringResource(it.labelRes) }
     val cardColor = functionalCardColor()
+    val clipboardLinkDetect by settingsStore.clipboardLinkDetectFlow
+        .collectAsStateWithLifecycle(initialValue = false)
 
     Scaffold(
         containerColor = functionalPageColor(),
@@ -214,6 +218,37 @@ fun SettingsScreen(
                             onSelect = { idx -> onSelectLanguage(AppLanguage.entries[idx]) }
                         )
                     }
+                }
+            }
+
+            // 通用功能分组卡（剪贴板链接检测等）
+            item(key = "sec_general") {
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(stringResource(R.string.settings_section_general))
+            }
+            item(key = "card_general") {
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    containerColor = cardColor
+                ) {
+                    SettingsRow(
+                        title = stringResource(R.string.settings_clipboard_detect_title),
+                        subtitle = stringResource(R.string.settings_clipboard_detect_subtitle),
+                        showChevron = false,
+                        trailing = {
+                            Switch(
+                                checked = clipboardLinkDetect,
+                                onCheckedChange = { enabled ->
+                                    scope.launch { settingsStore.setClipboardLinkDetect(enabled) }
+                                }
+                            )
+                        },
+                        onClick = {
+                            scope.launch { settingsStore.setClipboardLinkDetect(!clipboardLinkDetect) }
+                        }
+                    )
                 }
             }
 

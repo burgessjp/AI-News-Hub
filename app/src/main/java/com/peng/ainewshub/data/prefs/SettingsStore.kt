@@ -82,6 +82,17 @@ class SettingsStore(context: Context) {
         dataStore.edit { it[KEY_ONBOARDING_DONE] = true }
     }
 
+    // ===== 剪贴板链接检测（默认关闭） =====
+
+    /** 回到前台时自动检测剪贴板中的网页链接（默认 false，需用户在设置页主动开启）。 */
+    val clipboardLinkDetectFlow: Flow<Boolean> = dataStore.data.map { p ->
+        p[KEY_CLIPBOARD_LINK_DETECT] ?: false
+    }
+
+    suspend fun setClipboardLinkDetect(enabled: Boolean) {
+        dataStore.edit { it[KEY_CLIPBOARD_LINK_DETECT] = enabled }
+    }
+
     // ===== 搜索历史 =====
 
     /**
@@ -231,6 +242,7 @@ class SettingsStore(context: Context) {
         val KEY_SOURCE_ORDER = stringPreferencesKey("source_order")
         val KEY_SUMMARY_SEEN = stringPreferencesKey("summary_seen")
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val KEY_CLIPBOARD_LINK_DETECT = booleanPreferencesKey("clipboard_link_detect")
         val KEY_AUTO_READER_HOSTS = stringSetPreferencesKey("auto_reader_hosts")
         const val MAX_SEARCH_HISTORY = 10
         const val MAX_AUTO_READER_HOSTS = 200

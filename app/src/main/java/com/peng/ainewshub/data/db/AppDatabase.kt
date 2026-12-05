@@ -21,8 +21,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *    流回填的站内阅读页条目(schema 不变,仅 DELETE,见 [MIGRATION_3_4])。
  *  - v5:browse_history 加 progress 列(阅读进度 0-100,仅 ADD COLUMN,
  *    旧数据默认 0 = 无进度,行为不变,见 [MIGRATION_4_5])。
+ *  - v6:新增 article_summaries（AI 总结历史）与 read_later（稍后读待读队列）两张表，
+ *    仅 CREATE TABLE + CREATE INDEX，不动旧表（见 [MIGRATION_5_6]）。
  *
- * 自 v5 起:迁移链 1→5 完整,**移除 fallbackToDestructiveMigration**(用户
+ * 自 v5 起:迁移链 1→6 完整,**移除 fallbackToDestructiveMigration**(用户
  * 浏览历史/收藏是真实数据,不允许任何未覆盖路径静默清库;命中未迁移路径会
  * 抛 IllegalStateException 崩溃暴露问题,而不是无声丢数据)。同时开启
  * schema 导出(app/schemas/,由 KSP room.schemaLocation 配置),自 v5 起
@@ -30,8 +32,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * schema 未导出无法追溯,历史迁移链只能靠升级真机验证。
  */
 @Database(
-    entities = [BrowseHistoryEntity::class, FavoriteEntity::class, SearchItemEntity::class],
-    version = 5,
+    entities = [
+        BrowseHistoryEntity::class,
+        FavoriteEntity::class,
+        SearchItemEntity::class,
+        ArticleSummaryEntity::class,
+        ReadLaterEntity::class
+    ],
+    version = 6,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,6 +47,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun browseHistoryDao(): BrowseHistoryDao
     abstract fun favoriteDao(): FavoriteDao
     abstract fun searchItemDao(): SearchItemDao
+    abstract fun articleSummaryDao(): ArticleSummaryDao
+    abstract fun readLaterDao(): ReadLaterDao
 
     companion object {
         /** v1 → v2:新增收藏表(不影响既有 browse_history 数据)。 */
@@ -98,6 +108,50 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v5 → v6:新增 article_summaries（网页 AI 总结持久化）与 read_later（稍后读队列）。
+         * 仅建新表与索引，不影响既有 browse_history / favorites / search_items 数据。
+         */
+        internal val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `article_summaries` (" +
+                        "`cleanUrl` TEXT NOT NULL, " +
+                        "`lang` TEXT NOT NULL, " +
+                        "`url` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`host` TEXT NOT NULL, " +
+                        "`source` TEXT, " +
+                        "`tldr` TEXT NOT NULL, " +
+                        "`keyPointsJson` TEXT NOT NULL, " +
+                        "`contextNotesJson` TEXT NOT NULL, " +
+                        "`fallbackText` TEXT NOT NULL, " +
+                        "`reasoningContent` TEXT NOT NULL, " +
+                        "`model` TEXT NOT NULL, " +
+                        "`thinkingEnabled` INTEGER NOT NULL, " +
+                        "`reasoningEffort` TEXT, " +
+                        "`truncated` INTEGER NOT NULL, " +
+                        "`generatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`cleanUrl`, `lang`))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_article_summaries_generatedAt` ON `article_summaries` (`generatedAt`)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `read_later` (" +
+                        "`url` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`host` TEXT NOT NULL, " +
+                        "`source` TEXT, " +
+                        "`addedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`url`))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_read_later_addedAt` ON `read_later` (`addedAt`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -108,7 +162,13 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "ainewshub.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .build()
                     .also { instance = it }
             }

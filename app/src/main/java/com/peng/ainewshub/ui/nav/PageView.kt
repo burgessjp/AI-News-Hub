@@ -4,15 +4,19 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiConfigStore
 import com.peng.ainewshub.data.prefs.AiUsageStore
+import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
+import com.peng.ainewshub.data.repo.ReadLaterRepository
 import com.peng.ainewshub.data.source.SourceKeys
 import com.peng.ainewshub.data.prefs.AppLanguage
 import com.peng.ainewshub.ui.items.AiHotFeaturedScreen
+import com.peng.ainewshub.ui.items.AiSummariesScreen
 import com.peng.ainewshub.ui.items.BrowseHistoryScreen
 import com.peng.ainewshub.ui.items.FavoritesScreen
 import com.peng.ainewshub.ui.items.GitHubTrendingScreen
@@ -22,6 +26,7 @@ import com.peng.ainewshub.ui.items.HuggingFacePapersScreen
 import com.peng.ainewshub.ui.items.LocalSearchScreen
 import com.peng.ainewshub.ui.items.OpenAiAnthropicNewsScreen
 import com.peng.ainewshub.ui.items.ProductHuntScreen
+import com.peng.ainewshub.ui.items.ReadLaterScreen
 import com.peng.ainewshub.ui.items.RundownAiScreen
 import com.peng.ainewshub.ui.items.StormzhangAiNewsScreen
 import com.peng.ainewshub.ui.more.AboutOssScreen
@@ -54,7 +59,9 @@ internal class PageEnv(
     /** AI 服务全局配置:WebView 整页翻译读取(开关/就绪态判定)。 */
     val aiConfig: AiConfig,
     val browseHistoryRepo: BrowseHistoryRepository,
-    val favoritesRepo: FavoritesRepository
+    val favoritesRepo: FavoritesRepository,
+    val readLaterRepo: ReadLaterRepository,
+    val articleSummaryRepo: ArticleSummaryRepository
 )
 
 /**
@@ -107,6 +114,8 @@ internal fun PageView(
             fontScale = display.prefs.fontScale,
             aiConfig = env.aiConfig,
             favoritesRepo = env.favoritesRepo,
+            readLaterRepo = env.readLaterRepo,
+            articleSummaryRepo = env.articleSummaryRepo,
             // 浏览历史仓库:阅读进度(「继续上次阅读」)按 URL 落库读取
             browseHistoryRepo = env.browseHistoryRepo,
             settingsStore = env.settingsStore,
@@ -226,19 +235,26 @@ internal fun PageView(
             listState = rememberLazyListState()
         )
         // 更多:原根 tab,现从今天页报头右耳进入的二级页(列表状态照约定上提)
-        Page.More -> MoreScreen(
-            onBack = onBack,
-            onOpenSources = { nav.push(Page.Sources) },
-            onOpenHotwords = { nav.push(Page.Hotwords) },
-            onOpenWeekly = { nav.push(Page.Weekly) },
-            onOpenBrowseHistory = { nav.push(Page.BrowseHistory) },
-            onOpenFavorites = { nav.push(Page.Favorites) },
-            onOpenHistoryHub = { nav.push(Page.HistoryHub) },
-            onOpenSettings = onOpenSettings,
-            onOpenAiService = { nav.push(Page.AiService) },
-            onOpenAbout = { nav.push(Page.About) },
-            listState = rememberLazyListState()
-        )
+        Page.More -> {
+            val readLaterCount = env.readLaterRepo.observeCount()
+                .collectAsStateWithLifecycle(initialValue = 0).value
+            MoreScreen(
+                onBack = onBack,
+                onOpenSources = { nav.push(Page.Sources) },
+                onOpenHotwords = { nav.push(Page.Hotwords) },
+                onOpenWeekly = { nav.push(Page.Weekly) },
+                onOpenHistoryHub = { nav.push(Page.HistoryHub) },
+                onOpenReadLater = { nav.push(Page.ReadLater) },
+                onOpenFavorites = { nav.push(Page.Favorites) },
+                onOpenAiSummaries = { nav.push(Page.AiSummaries) },
+                onOpenBrowseHistory = { nav.push(Page.BrowseHistory) },
+                onOpenSettings = onOpenSettings,
+                onOpenAiService = { nav.push(Page.AiService) },
+                onOpenAbout = { nav.push(Page.About) },
+                readLaterCount = readLaterCount,
+                listState = rememberLazyListState()
+            )
+        }
         // 信息源(Hub 浏览区)二级页:聚合 8 源(可拖拽自定义顺序)。
         // 单回调 onOpen(key) 按源 key 分发到各 Page;key 来自 SourceKeys。
         Page.Sources -> SourcesScreen(
@@ -265,6 +281,20 @@ internal fun PageView(
         )
         Page.Favorites -> FavoritesScreen(
             repo = env.favoritesRepo,
+            onBack = onBack,
+            onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
+            listState = rememberLazyListState()
+        )
+        Page.AiSummaries -> AiSummariesScreen(
+            repo = env.articleSummaryRepo,
+            onBack = onBack,
+            onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
+            listState = rememberLazyListState()
+        )
+        Page.ReadLater -> ReadLaterScreen(
+            readLaterRepo = env.readLaterRepo,
+            favoritesRepo = env.favoritesRepo,
+            browseHistoryRepo = env.browseHistoryRepo,
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
             listState = rememberLazyListState()

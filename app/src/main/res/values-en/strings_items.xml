@@ -81,13 +81,47 @@
     <string name="history_empty_subtitle">Pages you open will appear here</string>
     <string name="history_delete">Delete</string>
 
-    <!-- ===== Favorites (read later) ===== -->
+    <!-- ===== Favorites ===== -->
     <string name="favorites_title">Favorites</string>
     <string name="favorites_empty_title">No favorites yet</string>
-    <string name="favorites_empty_subtitle">Tap “Save” on a page and it will appear here</string>
+    <string name="favorites_empty_subtitle">Tap “Save” in a page\'s bottom bar to keep it here</string>
     <string name="favorites_clear_dialog_title">Clear favorites</string>
     <plurals name="favorites_clear_dialog_message">
         <item quantity="one">This will delete %1$d favorite. This cannot be undone.</item>
         <item quantity="other">This will delete all %1$d favorites. This cannot be undone.</item>
     </plurals>
+
+    <!-- ===== AI summaries history ===== -->
+    <string name="ai_summaries_title">AI Summaries</string>
+    <string name="ai_summaries_filter_hint">Filter titles, takeaways, or sources…</string>
+    <string name="ai_summaries_empty_title">No AI summaries yet</string>
+    <string name="ai_summaries_empty_subtitle">Tap “Summary” on any web page and your AI takeaways will be saved here</string>
+    <string name="ai_summaries_open_original">Article</string>
+    <string name="ai_summaries_clear_dialog_title">Clear AI summaries</string>
+    <plurals name="ai_summaries_clear_dialog_message">
+        <item quantity="one">This will delete %1$d summary. This cannot be undone.</item>
+        <item quantity="other">This will delete all %1$d summaries. This cannot be undone.</item>
+    </plurals>
+
+    <!-- ===== Read later ===== -->
+    <string name="read_later_title">Read Later</string>
+    <string name="read_later_empty_title">Your reading queue is clear</string>
+    <string name="read_later_empty_subtitle">Links shared from other apps or added from a page\'s More menu will appear here</string>
+    <string name="read_later_source_external">Shared link</string>
+    <string name="read_later_action_done">Done</string>
+    <string name="read_later_action_move_favorite">Move to Favorites</string>
+    <string name="read_later_removed">Removed from Read Later</string>
+    <string name="read_later_moved_to_favorites">Moved to Favorites</string>
+    <string name="read_later_progress">%1$d%% read</string>
+    <string name="read_later_clear_dialog_title">Clear Read Later</string>
+    <plurals name="read_later_clear_dialog_message">
+        <item quantity="one">This will remove %1$d item. This cannot be undone.</item>
+        <item quantity="other">This will remove all %1$d items. This cannot be undone.</item>
+    </plurals>
+    <string name="read_later_add_title">Add to Read Later</string>
+    <string name="read_later_add_hint">Enter or paste a web link (or shared text)</string>
+    <string name="read_later_add_confirm">Add</string>
+    <string name="read_later_action_paste">Paste</string>
+    <string name="read_later_add_invalid">No valid http/https link found</string>
+    <string name="read_later_clipboard_empty">Clipboard is empty</string>
 </resources>

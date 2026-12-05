@@ -23,7 +23,9 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -56,8 +58,8 @@ import com.peng.ainewshub.ui.theme.AppText
  * 「更多」页 —— 聚合次要入口的二级页(`Page.More`),从今天页报头进入。
  *
  * 现代杂志分组卡结构:
- *  - 信息源入口卡(primary 柔底图标):8 源全集 Hub
- *  - 历史组卡(tertiary 柔底图标):过刊 / 浏览历史 / 收藏
+ *  - 内容探索卡(primary 柔底图标):信息源 / 热词趋势 / AI 周刊 / 历史日报
+ *  - 我的阅读组卡(tertiary 柔底图标):稍后读 / 收藏 / AI 总结 / 浏览历史
  *  - 偏好组卡(secondary 柔底图标):AI 服务 / 设置 / 关于
  */
 @Composable
@@ -66,12 +68,15 @@ fun MoreScreen(
     onOpenSources: () -> Unit,
     onOpenHotwords: () -> Unit,
     onOpenWeekly: () -> Unit,
-    onOpenBrowseHistory: () -> Unit,
-    onOpenFavorites: () -> Unit,
     onOpenHistoryHub: () -> Unit,
+    onOpenReadLater: () -> Unit,
+    onOpenFavorites: () -> Unit,
+    onOpenAiSummaries: () -> Unit,
+    onOpenBrowseHistory: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAiService: () -> Unit,
     onOpenAbout: () -> Unit,
+    readLaterCount: Int = 0,
     listState: LazyListState
 ) {
     val cs = MaterialTheme.colorScheme
@@ -128,13 +133,21 @@ fun MoreScreen(
                         horizontalPadding = 14.dp,
                         onClick = onOpenWeekly
                     )
+                    HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
+                    MenuRow(
+                        title = stringResource(R.string.history_hub_title),
+                        subtitle = stringResource(R.string.more_history_hub_subtitle),
+                        leading = { MenuIconBadge(Icons.AutoMirrored.Outlined.LibraryBooks, cs.primary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenHistoryHub
+                    )
                 }
             }
 
-            // 历史与收藏组
+            // 我的阅读组（稍后读 / 收藏 / AI 总结 / 浏览历史）
             item(key = "history_head") {
                 Spacer(Modifier.height(6.dp))
-                SectionHeader(stringResource(R.string.more_section_history), accent = cs.tertiary)
+                SectionHeader(stringResource(R.string.more_section_my), accent = cs.tertiary)
             }
             item(key = "history_card") {
                 AppCard(
@@ -144,19 +157,25 @@ fun MoreScreen(
                     containerColor = cardColor
                 ) {
                     MenuRow(
-                        title = stringResource(R.string.history_hub_title),
-                        subtitle = stringResource(R.string.more_history_hub_subtitle),
-                        leading = { MenuIconBadge(Icons.AutoMirrored.Outlined.LibraryBooks, cs.tertiary) },
+                        title = stringResource(R.string.more_read_later_title),
+                        subtitle = stringResource(R.string.more_read_later_subtitle),
+                        leading = { MenuIconBadge(Icons.Outlined.Schedule, cs.tertiary) },
+                        trailing = if (readLaterCount > 0) {
+                            {
+                                Text(
+                                    text = if (readLaterCount > 99) "99+" else readLaterCount.toString(),
+                                    style = AppText.caption,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.primary,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        } else null,
                         horizontalPadding = 14.dp,
-                        onClick = onOpenHistoryHub
-                    )
-                    HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
-                    MenuRow(
-                        title = stringResource(R.string.more_browse_history_title),
-                        subtitle = stringResource(R.string.more_browse_history_subtitle),
-                        leading = { MenuIconBadge(Icons.Outlined.History, cs.tertiary) },
-                        horizontalPadding = 14.dp,
-                        onClick = onOpenBrowseHistory
+                        onClick = onOpenReadLater
                     )
                     HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
                     MenuRow(
@@ -165,6 +184,22 @@ fun MoreScreen(
                         leading = { MenuIconBadge(Icons.Outlined.BookmarkBorder, cs.tertiary) },
                         horizontalPadding = 14.dp,
                         onClick = onOpenFavorites
+                    )
+                    HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
+                    MenuRow(
+                        title = stringResource(R.string.more_ai_summaries_title),
+                        subtitle = stringResource(R.string.more_ai_summaries_subtitle),
+                        leading = { MenuIconBadge(Icons.Outlined.AutoAwesome, cs.tertiary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenAiSummaries
+                    )
+                    HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
+                    MenuRow(
+                        title = stringResource(R.string.more_browse_history_title),
+                        subtitle = stringResource(R.string.more_browse_history_subtitle),
+                        leading = { MenuIconBadge(Icons.Outlined.History, cs.tertiary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenBrowseHistory
                     )
                 }
             }

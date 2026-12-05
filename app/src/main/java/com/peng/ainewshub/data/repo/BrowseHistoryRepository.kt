@@ -114,6 +114,10 @@ class BrowseHistoryRepository(private val dao: BrowseHistoryDao) {
      */
     fun observeReadUrls(): Flow<Set<String>> = dao.observeAllUrls().map { it.toSet() }
 
+    /** 已读 URL → 阅读进度(0-100)映射（供稍后读列表判定未读与进度标签）。 */
+    fun observeReadProgress(): Flow<Map<String, Int>> =
+        dao.observeAllProgress().map { list -> list.associate { it.url to it.progress } }
+
     companion object {
         /** 抽样清理周期:每 N 次记录顺带清一次旧历史。 */
         private const val PRUNE_INTERVAL = 16

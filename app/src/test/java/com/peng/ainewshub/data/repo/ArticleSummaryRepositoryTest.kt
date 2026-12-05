@@ -1,22 +1,16 @@
 package com.peng.ainewshub.data.repo
 
 import androidx.compose.ui.text.font.FontWeight
+import com.peng.ainewshub.data.db.ArticleSummaryEntity
 import com.peng.ainewshub.ui.webview.renderInlineBold
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import java.io.File
 
 class ArticleSummaryRepositoryTest {
-
-    @get:Rule
-    val tempFolder = TemporaryFolder()
 
     @Test
     fun `正文过短返回 null 避免无效调用`() {
@@ -115,62 +109,40 @@ class ArticleSummaryRepositoryTest {
     }
 
     @Test
-    fun `磁盘缓存支持追踪参数归一与语言隔离`() = runBlocking {
-        val cache = ArticleSummaryCache(tempFolder.newFolder("summary_cache"))
-        val now = 1_700_000_000_000L
-        val sample = ArticleSummary(
+    fun `实体转领域对象正确还原结构化字段与语言归一`() {
+        assertEquals("zh", normalizeSummaryLang("  ZH "))
+        assertEquals("en", normalizeSummaryLang("EN"))
+        assertEquals("zh", normalizeSummaryLang(""))
+
+        val entity = ArticleSummaryEntity(
+            cleanUrl = "https://example.com/a?id=42",
+            lang = "zh",
+            url = "https://example.com/a?id=42&utm_source=x",
+            title = "测试标题",
+            host = "example.com",
+            source = "HackerNews",
             tldr = "核心结论",
-            keyPoints = listOf("要点 1"),
+            keyPointsJson = """["要点 1","要点 2"]""",
+            contextNotesJson = """["洞察 1"]""",
+            fallbackText = "",
             reasoningContent = "思考过程",
             model = "deepseek-v4-pro",
             thinkingEnabled = true,
             reasoningEffort = "high",
             truncated = true,
-            generatedAtMs = now
+            generatedAt = 1_700_000_000_000L
         )
-
-        cache.put("https://example.com/a?utm_source=x&id=42", "zh", sample, now)
-
-        val hit = cache.get("https://example.com/a?id=42&fbclid=abc", "zh", now + 1000)
-        assertNotNull(hit)
-        assertTrue(hit!!.fromCache)
-        assertEquals("核心结论", hit.tldr)
-        assertEquals("思考过程", hit.reasoningContent)
-        assertEquals("deepseek-v4-pro", hit.model)
-        assertTrue(hit.thinkingEnabled)
-        assertEquals("high", hit.reasoningEffort)
-        assertTrue(hit.truncated)
-
-        // 英文缓存独立隔离
-        assertNull(cache.get("https://example.com/a?id=42", "en", now + 1000))
-    }
-
-    @Test
-    fun `磁盘缓存 TTL 过期与 LRU 上限淘汰`() = runBlocking {
-        val dir = tempFolder.newFolder("summary_lru")
-        val cache = ArticleSummaryCache(
-            cacheDir = dir,
-            maxEntries = 2,
-            maxBytes = 1024 * 1024,
-            ttlMs = 10_000L
-        )
-        val item = ArticleSummary(tldr = "ok", keyPoints = listOf("p1"))
-
-        cache.put("https://example.com/1", "zh", item, nowMs = 1_000L)
-        cache.put("https://example.com/2", "zh", item, nowMs = 2_000L)
-        // 访问 /1 续命,之后写入 /3 应淘汰 /2
-        assertNotNull(cache.get("https://example.com/1", "zh", nowMs = 3_000L))
-        cache.put("https://example.com/3", "zh", item, nowMs = 4_000L)
-
-        assertNotNull(cache.get("https://example.com/1", "zh", nowMs = 5_000L))
-        assertNull(cache.get("https://example.com/2", "zh", nowMs = 5_000L))
-        assertNotNull(cache.get("https://example.com/3", "zh", nowMs = 5_000L))
-
-        // 超过 TTL 后自动清理
-        assertNull(cache.get("https://example.com/1", "zh", nowMs = 20_000L))
-
-        // 损坏文件读取时自动删除
-        val corrupted = File(dir, "broken.json").apply { writeText("{bad json") }
-        assertTrue(corrupted.exists())
+        val summary = entity.toArticleSummary(fromCache = true)
+        assertTrue(summary.fromCache)
+        assertTrue(summary.isStructured)
+        assertEquals("核心结论", summary.tldr)
+        assertEquals(listOf("要点 1", "要点 2"), summary.keyPoints)
+        assertEquals(listOf("洞察 1"), summary.contextNotes)
+        assertEquals("思考过程", summary.reasoningContent)
+        assertEquals("deepseek-v4-pro", summary.model)
+        assertTrue(summary.thinkingEnabled)
+        assertEquals("high", summary.reasoningEffort)
+        assertTrue(summary.truncated)
+        assertEquals(1_700_000_000_000L, summary.generatedAtMs)
     }
 }

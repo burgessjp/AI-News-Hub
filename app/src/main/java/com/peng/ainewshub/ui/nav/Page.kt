@@ -59,8 +59,12 @@ internal sealed interface Page {
     /** 信息源(Sources) —— Hub 浏览区独立页,聚合 8 个源全集入口。从「更多」页进入。 */
     data object Sources : Page
     data object BrowseHistory : Page
-    /** 收藏(稍后读) —— WebView 顶栏星标的文章列表,从「更多」页进入。 */
+    /** 收藏 —— WebView 顶栏星标长期留存的文章列表，从「更多」页进入。 */
     data object Favorites : Page
+    /** AI 总结历史 —— 用户用 AI 总结过的文章列表，从「更多」页进入。 */
+    data object AiSummaries : Page
+    /** 稍后读 —— 外部分享链接与待读文章队列，从「更多」页进入。 */
+    data object ReadLater : Page
     /**
      * 过刊 —— 报纸合订本式历史回看二级页:刊期条选一天,同页渲染「那天的日报」
      * (综述 Hero + 当日重点 Top10 + 分源摘要区块,与「今天」页同构),从「更多」页进入。
@@ -114,6 +118,8 @@ internal fun Page.toBundle(): Bundle = Bundle().apply {
         is Page.Sources -> putString("t", "Sources")
         is Page.BrowseHistory -> putString("t", "BrowseHistory")
         is Page.Favorites -> putString("t", "Favorites")
+        is Page.AiSummaries -> putString("t", "AiSummaries")
+        is Page.ReadLater -> putString("t", "ReadLater")
         is Page.TrendsDate -> { putString("t", "TrendsDate"); putString("date", date) }
         Page.HistoryHub -> putString("t", "HistoryHub")
         is Page.TrendsCloud -> putString("t", "TrendsCloud")
@@ -146,6 +152,8 @@ internal fun pageFromBundle(b: Bundle, webFallbackTitle: String): Page? {
         "Sources" -> Page.Sources
         "BrowseHistory" -> Page.BrowseHistory
         "Favorites" -> Page.Favorites
+        "AiSummaries" -> Page.AiSummaries
+        "ReadLater" -> Page.ReadLater
         "TrendsDate" -> b.getString("date")?.let { Page.TrendsDate(it) }
         "HistoryHub" -> Page.HistoryHub
         "TrendsCloud" -> Page.TrendsCloud

@@ -2,19 +2,21 @@ package com.peng.ainewshub.data.repo
 
 import android.content.Context
 import com.peng.ainewshub.data.HtmlUtil
+import com.peng.ainewshub.data.db.AppDatabase
+import com.peng.ainewshub.data.db.ArticleSummaryDao
+import com.peng.ainewshub.data.db.ArticleSummaryEntity
 import com.peng.ainewshub.data.net.AiChatClient
 import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiUsageStore
 import com.peng.ainewshub.ui.webview.cleanShareUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.security.MessageDigest
 
 /**
  * 网页 AI 结构化总结结果。
@@ -46,155 +48,36 @@ internal data class PreparedSummaryInput(
     val truncated: Boolean
 )
 
-/**
- * 网页 AI 总结磁盘缓存(`cacheDir/ai_summary_cache/`) —— 同 [com.peng.ainewshub.ui.webview.ReaderArticleCache] 范式:
- * - Key = `sha256(cleanShareUrl(url) + "|" + lang)`;
- * - 原子落盘(.tmp → renameTo),14 天 TTL,200 篇 / 5MB LRU 淘汰;
- * - 位于 `cacheDir` 下,自动纳入 [com.peng.ainewshub.data.CacheManager] 统计与清理。
- */
-internal class ArticleSummaryCache(
-    private val cacheDir: File,
-    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
-    private val maxBytes: Long = DEFAULT_MAX_BYTES,
-    private val ttlMs: Long = DEFAULT_TTL_MS
-) {
-    constructor(context: Context) : this(File(context.cacheDir, CACHE_DIR_NAME))
+/** 归一化总结语言键，保证 `article_summaries` 复合主键一致。 */
+internal fun normalizeSummaryLang(lang: String): String =
+    lang.trim().lowercase().ifEmpty { "zh" }
 
-    suspend fun get(
-        url: String,
-        lang: String,
-        nowMs: Long = System.currentTimeMillis()
-    ): ArticleSummary? = withContext(Dispatchers.IO) {
-        val file = fileFor(url, lang) ?: return@withContext null
-        if (!file.isFile) return@withContext null
-        runCatching {
-            val obj = JSONObject(file.readText(Charsets.UTF_8))
-            val savedAt = obj.optLong("generatedAtMs", 0L)
-            if (savedAt <= 0L || nowMs - savedAt > ttlMs) {
-                file.delete()
-                return@runCatching null
-            }
-            val summary = ArticleSummary(
-                tldr = obj.optString("tldr"),
-                keyPoints = obj.optJSONArray("keyPoints").toTrimmedStrings(),
-                contextNotes = obj.optJSONArray("contextNotes").toTrimmedStrings(),
-                fallbackText = obj.optString("fallbackText"),
-                reasoningContent = obj.optString("reasoningContent"),
-                model = obj.optString("model"),
-                thinkingEnabled = obj.optBoolean("thinkingEnabled", false),
-                reasoningEffort = obj.optString("reasoningEffort").takeIf { it.isNotBlank() },
-                truncated = obj.optBoolean("truncated", false),
-                fromCache = true,
-                generatedAtMs = savedAt
-            )
-            if (!summary.isStructured && summary.fallbackText.isBlank()) {
-                file.delete()
-                return@runCatching null
-            }
-            file.setLastModified(nowMs)
-            summary
-        }.getOrElse {
-            runCatching { file.delete() }
-            null
-        }
-    }
-
-    suspend fun has(url: String, lang: String, nowMs: Long = System.currentTimeMillis()): Boolean =
-        get(url, lang, nowMs) != null
-
-    suspend fun put(
-        url: String,
-        lang: String,
-        summary: ArticleSummary,
-        nowMs: Long = System.currentTimeMillis()
-    ) = withContext(Dispatchers.IO) {
-        if (!summary.isStructured && summary.fallbackText.isBlank()) return@withContext
-        val target = fileFor(url, lang) ?: return@withContext
-        runCatching {
-            if (!cacheDir.exists()) cacheDir.mkdirs()
-            val payload = JSONObject().apply {
-                put("tldr", summary.tldr)
-                put("keyPoints", JSONArray(summary.keyPoints))
-                put("contextNotes", JSONArray(summary.contextNotes))
-                put("fallbackText", summary.fallbackText)
-                put("reasoningContent", summary.reasoningContent)
-                put("model", summary.model)
-                put("thinkingEnabled", summary.thinkingEnabled)
-                if (!summary.reasoningEffort.isNullOrBlank()) {
-                    put("reasoningEffort", summary.reasoningEffort)
-                }
-                put("truncated", summary.truncated)
-                put("generatedAtMs", summary.generatedAtMs.takeIf { it > 0L } ?: nowMs)
-            }.toString()
-            val tmp = File(cacheDir, "${target.name}.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
-            target.setLastModified(nowMs)
-            pruneIfNeeded()
-        }
-    }
-
-    suspend fun remove(url: String, lang: String) = withContext(Dispatchers.IO) {
-        runCatching { fileFor(url, lang)?.delete() }
-        Unit
-    }
-
-    private fun fileFor(url: String, lang: String): File? {
-        val clean = cleanShareUrl(url)
-        if (clean.isEmpty()) return null
-        val normLang = lang.trim().lowercase().ifEmpty { "zh" }
-        return File(cacheDir, "${sha256Hex("$clean|$normLang")}.json")
-    }
-
-    private fun pruneIfNeeded() {
-        val files = cacheDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return
-        var totalBytes = files.sumOf { it.length() }
-        if (files.size <= maxEntries && totalBytes <= maxBytes) return
-
-        val sorted = files.sortedBy { it.lastModified() }
-        var remaining = sorted.size
-        for (f in sorted) {
-            if (remaining <= maxEntries && totalBytes <= maxBytes) break
-            val len = f.length()
-            if (f.delete()) {
-                remaining--
-                totalBytes -= len
-            }
-        }
-    }
-
-    private fun sha256Hex(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return buildString(digest.size * 2) {
-            for (b in digest) {
-                val v = b.toInt() and 0xFF
-                append(HEX[v ushr 4])
-                append(HEX[v and 0x0F])
-            }
-        }
-    }
-
-    companion object {
-        const val CACHE_DIR_NAME = "ai_summary_cache"
-        private const val DEFAULT_MAX_ENTRIES = 200
-        private const val DEFAULT_MAX_BYTES = 5L * 1024L * 1024L
-        private const val DEFAULT_TTL_MS = 14L * 24L * 60L * 60L * 1000L
-        private val HEX = "0123456789abcdef".toCharArray()
-    }
-}
+/** 将持久化实体转为 UI 消费的 [ArticleSummary]。 */
+fun ArticleSummaryEntity.toArticleSummary(fromCache: Boolean = true): ArticleSummary =
+    ArticleSummary(
+        tldr = tldr,
+        keyPoints = runCatching { JSONArray(keyPointsJson) }.getOrNull().toTrimmedStrings(),
+        contextNotes = runCatching { JSONArray(contextNotesJson) }.getOrNull().toTrimmedStrings(),
+        fallbackText = fallbackText,
+        reasoningContent = reasoningContent,
+        model = model,
+        thinkingEnabled = thinkingEnabled,
+        reasoningEffort = reasoningEffort?.takeIf { it.isNotBlank() },
+        truncated = truncated,
+        fromCache = fromCache,
+        generatedAtMs = generatedAt
+    )
 
 /**
- * 网页 AI 总结 Repository:复用 [AiChatClient] 与 [AiUsageStore],带磁盘缓存与同 URL 并发去重。
+ * 网页 AI 总结 Repository:复用 [AiChatClient] 与 [AiUsageStore]，持久化于 Room
+ * `article_summaries` 表（替代旧 `cacheDir/ai_summary_cache/`），带同 URL 并发去重。
  */
 class ArticleSummaryRepository(
     context: Context,
+    private val dao: ArticleSummaryDao = AppDatabase.get(context).articleSummaryDao(),
     private val chatClient: AiChatClient = AiChatClient()
 ) {
     private val appContext = context.applicationContext
-    private val cache = ArticleSummaryCache(appContext)
     private val usageStore = AiUsageStore(appContext)
     private val locks = mutableMapOf<String, Mutex>()
     private val locksGuard = Mutex()
@@ -203,23 +86,45 @@ class ArticleSummaryRepository(
         locks.getOrPut(key) { Mutex() }
     }
 
-    /** 读取指定 URL 的有效缓存(不发网络请求);未命中返回 null。 */
-    suspend fun getCached(url: String, lang: String): ArticleSummary? =
-        cache.get(url, lang)
+    /** 分页总结列表（按生成时间倒序）。 */
+    fun observePage(limit: Int): Flow<List<ArticleSummaryEntity>> = dao.observePage(limit)
 
-    /** 仅判断是否存在有效缓存(用于顶栏按钮高亮)。 */
+    /** 总结总数流。 */
+    fun observeCount(): Flow<Int> = dao.observeCount()
+
+    /** 删除单条总结记录。 */
+    suspend fun delete(cleanUrl: String, lang: String) = dao.delete(cleanUrl, lang)
+
+    /** 原样恢复一条总结记录（撤销删除用）。 */
+    suspend fun restore(entity: ArticleSummaryEntity) = dao.upsert(entity)
+
+    /** 清空全部总结记录。 */
+    suspend fun clearAll() = dao.clearAll()
+
+    /** 读取指定 URL 的有效持久化总结（不发网络请求）；未命中返回 null。 */
+    suspend fun getCached(url: String, lang: String): ArticleSummary? {
+        val clean = cleanShareUrl(url)
+        if (clean.isEmpty()) return null
+        val normLang = normalizeSummaryLang(lang)
+        val entity = dao.get(clean, normLang) ?: return null
+        val summary = entity.toArticleSummary(fromCache = true)
+        return if (summary.isStructured || summary.fallbackText.isNotBlank()) summary else null
+    }
+
+    /** 仅判断是否存在已保存总结（用于顶栏按钮高亮）。 */
     suspend fun hasCached(url: String, lang: String): Boolean =
-        cache.has(url, lang)
+        getCached(url, lang) != null
 
     /**
      * 总结网页正文。
      *
-     * @param url 当前页 URL(内部会剥离追踪参数做缓存 Key)
-     * @param title 网页标题(作为上下文线索给模型)
+     * @param url 当前页 URL(内部会剥离追踪参数做主键 cleanUrl)
+     * @param title 网页标题(作为上下文线索给模型并持久化展示)
      * @param rawContent 网页纯文本或 HTML(内部若含 HTML 标签可由调用方先剥离,也可经 [stripHtmlToPlainText])
      * @param lang 输出语言:`"zh"` 或 `"en"`
      * @param config 用户 AI 配置(须 [AiConfig.isSummaryReady])
-     * @param forceRefresh true 绕过缓存强制重新生成并覆盖缓存
+     * @param source 来源标签（可空，供 AI 总结历史列表展示）
+     * @param forceRefresh true 绕过已保存记录强制重新生成并覆盖
      */
     suspend fun summarize(
         url: String,
@@ -227,14 +132,17 @@ class ArticleSummaryRepository(
         rawContent: String,
         lang: String,
         config: AiConfig,
+        source: String? = null,
         forceRefresh: Boolean = false
     ): Result<ArticleSummary> {
-        val lockKey = "${cleanShareUrl(url)}|$lang"
+        val clean = cleanShareUrl(url)
+        val normLang = normalizeSummaryLang(lang)
+        val lockKey = "$clean|$normLang"
         val mutex = lockFor(lockKey)
         return try {
             mutex.withLock {
                 if (!forceRefresh) {
-                    cache.get(url, lang)?.let { return@withLock Result.success(it) }
+                    getCached(url, normLang)?.let { return@withLock Result.success(it) }
                 }
 
                 val prepared = withContext(Dispatchers.Default) {
@@ -253,7 +161,7 @@ class ArticleSummaryRepository(
                     AiChatClient.ThinkingOption.Disabled
                 }
 
-                val isEnglish = lang.lowercase().startsWith("en")
+                val isEnglish = normLang.startsWith("en")
                 val systemPrompt = if (isEnglish) SYSTEM_PROMPT_EN else SYSTEM_PROMPT_ZH
                 val userPrompt = buildUserPrompt(title, prepared.text, isEnglish)
 
@@ -284,7 +192,29 @@ class ArticleSummaryRepository(
                     fromCache = false,
                     generatedAtMs = now
                 )
-                cache.put(url, lang, parsed, now)
+                if (clean.isNotEmpty() && (parsed.isStructured || parsed.fallbackText.isNotBlank())) {
+                    val existing = dao.get(clean, normLang)
+                    dao.upsert(
+                        ArticleSummaryEntity(
+                            cleanUrl = clean,
+                            lang = normLang,
+                            url = url,
+                            title = title.trim().ifBlank { existing?.title ?: url },
+                            host = hostOf(url),
+                            source = source ?: existing?.source,
+                            tldr = parsed.tldr,
+                            keyPointsJson = JSONArray(parsed.keyPoints).toString(),
+                            contextNotesJson = JSONArray(parsed.contextNotes).toString(),
+                            fallbackText = parsed.fallbackText,
+                            reasoningContent = parsed.reasoningContent,
+                            model = parsed.model,
+                            thinkingEnabled = parsed.thinkingEnabled,
+                            reasoningEffort = parsed.reasoningEffort,
+                            truncated = parsed.truncated,
+                            generatedAt = now
+                        )
+                    )
+                }
                 Result.success(parsed)
             }
         } catch (ce: CancellationException) {

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
@@ -99,6 +100,7 @@ import com.peng.ainewshub.data.repo.ArticleSummary
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
+import com.peng.ainewshub.data.repo.ReadLaterRepository
 import com.peng.ainewshub.data.repo.ShortContentException
 import com.peng.ainewshub.data.repo.TranslationRepository
 import com.peng.ainewshub.data.repo.formatSummaryForCopy
@@ -163,6 +165,8 @@ fun WebViewScreen(
     fontScale: FontScale = FontScale.Standard,
     aiConfig: AiConfig = AiConfig(),
     favoritesRepo: FavoritesRepository,
+    readLaterRepo: ReadLaterRepository? = null,
+    articleSummaryRepo: ArticleSummaryRepository? = null,
     // 浏览历史仓库:阅读进度(「继续上次阅读」)按 URL 落库读取(PageEnv 下传,
     // 与 favoritesRepo 同款方式)
     browseHistoryRepo: BrowseHistoryRepository,
@@ -183,7 +187,7 @@ fun WebViewScreen(
     val scope = rememberCoroutineScope()
     // 无 DI,Repository 就地构造(与项目惯例一致);翻译缓存/用量统计由仓库内部处理
     val translationRepo = remember { TranslationRepository.get(context) }
-    val summaryRepo = remember { ArticleSummaryRepository(context) }
+    val summaryRepo = remember(articleSummaryRepo) { articleSummaryRepo ?: ArticleSummaryRepository(context) }
     // 阅读模式正文磁盘缓存(cacheDir/reader_cache/):已读文章二次打开秒开,自动随缓存清理
     val readerCache = remember { ReaderArticleCache(context) }
 
@@ -567,6 +571,7 @@ fun WebViewScreen(
                 rawContent = text,
                 lang = summaryLang,
                 config = aiConfig,
+                source = source,
                 forceRefresh = forceRefresh
             )
             if (currentUrl != targetUrl) return@launch
@@ -663,6 +668,11 @@ fun WebViewScreen(
     val favoriteEntity by remember(currentUrl) { favoritesRepo.observeByUrl(currentUrl) }
         .collectAsStateWithLifecycle(initialValue = null)
     val isFavorited = favoriteEntity != null
+    // 稍后读状态:跟随当前真实 URL（供顶栏「更多」菜单切换）
+    val readLaterEntity by remember(currentUrl, readLaterRepo) {
+        readLaterRepo?.observeByUrl(currentUrl) ?: kotlinx.coroutines.flow.flowOf(null)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val inReadLater = readLaterEntity != null
     val haptics = rememberHaptics()
     val hasInlineTranslation = translateResults?.any { it != null } == true
 
@@ -731,6 +741,43 @@ fun WebViewScreen(
                                     )
                                 }
                                 if (webCanGoForward || !readerActive) {
+                                    HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                                }
+                                if (readLaterRepo != null) {
+                                    AppDropdownMenuItem(
+                                        text = stringResource(
+                                            if (inReadLater) R.string.webview_menu_read_later_remove
+                                            else R.string.webview_menu_read_later_add
+                                        ),
+                                        icon = Icons.Outlined.Schedule,
+                                        highlighted = inReadLater,
+                                        trailing = if (inReadLater) {
+                                            {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary)
+                                                )
+                                            }
+                                        } else null,
+                                        onClick = {
+                                            menuExpanded = false
+                                            scope.launch {
+                                                val added = readLaterRepo.toggle(
+                                                    url = currentUrl,
+                                                    title = pageTitle.ifBlank { currentUrl },
+                                                    source = source
+                                                )
+                                                toast(
+                                                    context.getString(
+                                                        if (added) R.string.webview_toast_read_later_added
+                                                        else R.string.webview_toast_read_later_removed
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    )
                                     HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
                                 }
                                 val autoReaderHost = normalizeReaderHost(currentUrl)

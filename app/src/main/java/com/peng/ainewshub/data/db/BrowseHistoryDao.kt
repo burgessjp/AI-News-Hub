@@ -68,4 +68,14 @@ interface BrowseHistoryDao {
      */
     @Query("SELECT url FROM browse_history")
     fun observeAllUrls(): Flow<List<String>>
+
+    /** 全部已访问 URL 与阅读进度（稍后读列表展示未读/已读百分比）。 */
+    @Query("SELECT url, progress FROM browse_history")
+    fun observeAllProgress(): Flow<List<UrlProgress>>
 }
+
+/** [BrowseHistoryDao.observeAllProgress] 的轻量投影。 */
+data class UrlProgress(
+    val url: String,
+    val progress: Int
+)
