@@ -32,7 +32,7 @@ Download the latest APK from the [Releases](https://github.com/burgessjp/AI-News
 
 ## 📖 Overview
 
-**AI News Hub** aggregates multiple high-quality AI sources — HackerNews, GitHub Trending, HuggingFace Papers, Product Hunt, stormzhang AI, The Rundown AI, OpenAI × Anthropic updates, plus the "AIHot Picks" and AI Daily from `aihot.news` — and layers on top of them "Today's Top 10", "keyword trends", "Chinese summaries", and "full-page translation" so you can finish the day's AI news in a single app.
+**AI News Hub** aggregates 8 high-quality AI sources — HackerNews, GitHub Trending, HuggingFace Papers, Product Hunt, stormzhang AI, The Rundown AI, OpenAI × Anthropic updates, and AIHot Picks — and layers on top of them "Today's Top 10", "keyword trends", "Chinese summaries", "AI page summary", and "full-page translation" so you can finish the day's AI news in a single app.
 
 - Tech stack: Kotlin + Jetpack Compose + Material 3
 - Single-module project, package name `com.peng.ainewshub`
@@ -60,16 +60,16 @@ The Today page supports **pull-to-refresh**, which bypasses the archive cache to
 - **HuggingFace Papers** — trending papers leaderboard
 - **Product Hunt** — daily product leaderboard (archive mode only)
 - **The Rundown AI**, **stormzhang AI** — English / Chinese AI newsletters
-- **AIHot Picks** — "Today's Hot + Picks TOP20" from the third-party service `aihot.news`
+- **AIHot Picks** — curated AI highlights archived from `aihot.news`
 
-The 5 stable sources (HackerNews / GitHub Trending / HuggingFace Papers / The Rundown AI / stormzhang AI) always read from the companion data pipeline's archived snapshots.
+All 8 source lists read from the companion data pipeline's archived snapshots (only HackerNews comments are fetched live from Firebase).
 
 ### AI capabilities
 
 - **AI Chinese summaries** (pipeline pre-generated): the day's bullet points for every archived source, instant on open
 - **Today's Top 10** (pipeline pre-generated): cross-source comprehensive analysis; breaking items get a Breaking badge
 - **AI Weekly** (pipeline pre-generated): a magazine-style weekly digest of the whole past week (Mon–Sun, Beijing time) — AI overview essay + themed sections with short commentary and picked items; the "Past issues" sheet switches issues
-- **Full-page translation** (runtime, user-supplied key): "Translate this page" in the built-in WebView and the "译" entry in the system text-selection menu
+- **AI page summary & full-page translation** (runtime, user-supplied key): on-demand AI page summary with shareable insight cards, "Translate this page" in the built-in WebView, and the "译" entry in the system text-selection menu
 - **Usage tracking**: tokens aggregated by "model × month", with cost estimates from list prices
 
 ### Built-in WebView
@@ -77,6 +77,7 @@ The 5 stable sources (HackerNews / GitHub Trending / HuggingFace Papers / The Ru
 Every link in the app opens in-app, never in an external browser:
 
 - Reader Mode (injects Mozilla Readability to extract the article body)
+- AI page summary (on-demand structured insights with shareable summary cards)
 - Full-page translation (side-by-side with the original, draggable half/full-screen panel)
 - Star any page from the top bar to save it to Favorites (read-later)
 - Resume reading: the scroll position of every long article is remembered per URL — reopen one and a chip offers to jump back to where you left off (progress also shows as a badge on history rows)
@@ -89,10 +90,8 @@ Every link in the app opens in-app, never in an external browser:
 
 Opened from the More icon in the Today masthead, grouping Sources, Hotwords, AI Weekly, Past Issues (pick a date to read that day's full paper on one page), Browsing History, Favorites, AI Service, Settings, and About:
 
-- **AI Daily** and **historical archive** (browse back by date)
 - **On-device search**: a dedicated page (opened from the Search icon in the Today masthead) querying a local index built automatically as you browse the 8 sources — search titles and summaries, read items dim, results open the original page; the Hotwords "see all hits" action and word-cloud taps hand a keyword straight to this search
-- **Online search**: from the All-feeds page top bar (third-party AIHot API), with local search history + trending-word hints
-- **Read state**: opened items dim across every feed, with an "Unread only" filter on the items list (delete a history entry to un-read)
+- **Read state**: opened items dim across every feed (delete a history entry to un-read)
 - **Offline fallback**: archive data is written through to a disk cache, so a cold start without network still shows the last fetched content
 - **Browsing history & Favorites** (stored locally in Room; star any page from the built-in WebView to read it later)
 - **In-app update check & install** (About page) against GitHub Releases — the "new version" bottom sheet downloads the APK with live progress (cancellable) and hands off to the system installer, falling back to the Release page on failure
@@ -162,10 +161,9 @@ Open the app → **More → AI Service**, pick a provider preset (DeepSeek / Zhi
 
 | Category | Source | Notes |
 |------|------|------|
-| Third-party API | `aihot.news` public API v1 | AIHot Picks (Today's Hot + TOP20), AI Daily and archive |
-| Third-party · live (partial) | HackerNews comments | Fetched live from the Firebase API inside the app; all source lists read archived snapshots |
-| Third-party · archive | Companion data pipeline | Fetched in two daily batches (08:00 / 18:00 Beijing time; this repo's CI runs the evening batch at 18:17 — deliberately off the top of the hour to dodge GitHub schedule queueing) + AI-summarized + pushed to the [gitcode data repo](https://gitcode.com/peng1818/AI-News-Hub-Data) |
-| Runtime AI (user-supplied key) | User-provided | Web full-page translation, system text-selection translation |
+| Third-party · archive | Companion data pipeline | All 8 sources fetched daily at 07:30 Beijing time (CI cron `30 23 * * *` UTC) + AI-summarized + pushed to the [gitcode data repo](https://gitcode.com/peng1818/AI-News-Hub-Data) |
+| Third-party · live (partial) | HackerNews comments | Fetched live from the Firebase API inside the app; all 8 source lists read archived snapshots |
+| Runtime AI (user-supplied key) | User-provided | AI page summary, web full-page translation, system text-selection translation |
 
 The data-repo format is documented in [`docs/news-hub-data-usage.md`](docs/news-hub-data-usage.md).
 
@@ -176,20 +174,19 @@ The data-repo format is documented in [`docs/news-hub-data-usage.md`](docs/news-
 ```
 app/                       the single Android module
   src/main/java/com/peng/ainewshub/
-    MainActivity.kt        Activity shell only (deep-link extras); custom single-stack navigation in ui/nav/ (no Navigation Compose)
+    MainActivity.kt        Activity shell (receives shared web links via ACTION_SEND); custom single-stack navigation in ui/nav/ (no Navigation Compose)
     data/                  Repository, data models, Room, DataStore, archived sources
     ui/                    ViewModel + Compose Screen, split by feature
       nav/                 custom single-stack navigation (pages, nav state, app shell)
-      tabs/                AIHot "All activity" and "Picks" secondary screens
       overview/            the Today paper: digest hero + breaking cards + Top 10 + horizontal source preview deck
       summary/             rich-text summary rendering
       trends/              hotwords page + word cloud + trends history
       weekly/              AI weekly digest magazine page
-      items/               per-source detail screens (HackerNews, GitHub Trending, ...) + search + browsing history + favorites
-      daily/               AI Daily and archive
+      items/               per-source detail screens (HackerNews, GitHub Trending, AIHot Picks, ...) + local search + browsing history + favorites
       more/                More page / Sources / Past Issues / Settings / AI Service / About / in-app changelog
-      webview/             built-in WebView + Reader Mode + full-page translation
+      webview/             built-in WebView + Reader Mode + AI page summary + full-page translation
       translate/           system text-selection translation entry
+      i18n/                in-app language switching
       components/          reusable components (cards, badges, skeletons, SectionHeader)
       theme/               Material 3 two-tier theme (spec + semantic)
       anim/                transition-animation specs

@@ -8,6 +8,5 @@
          tab_overview is currently unreferenced, kept for later cleanup -->
     <string name="tab_hotwords">Trending</string>
     <string name="tab_more">More</string>
-    <string name="tab_overview">Overview</string>
 
 </resources>

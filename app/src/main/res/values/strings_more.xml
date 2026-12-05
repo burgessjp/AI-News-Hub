@@ -42,12 +42,10 @@
     <string name="settings_preview_meta">实时排版预览</string>
     <string name="settings_preview_title">今日焦点 · 纸墨日报</string>
     <string name="settings_preview_body">大模型推理成本持续下探，端侧智能体正在重塑日常研发工作流。</string>
-    <string name="settings_section_font">字体</string>
     <string name="settings_font_scale">字号</string>
     <string name="settings_font_scale_compact">紧凑</string>
     <string name="settings_font_scale_standard">标准</string>
     <string name="settings_font_scale_large">大号</string>
-    <string name="settings_section_data_source">数据源</string>
     <string name="settings_section_data_cleanup">数据清理</string>
     <string name="settings_clear_data_title">清理浏览数据</string>
     <string name="settings_clear_data_subtitle">当前占用 %1$s</string>
@@ -59,7 +57,6 @@
     <string name="settings_clear_done">已清理浏览数据</string>
 
     <!-- ===== 诊断(设置页本地诊断导出;报告正文恒中文,见 data/diagnostics/) ===== -->
-    <string name="settings_section_diagnostics">诊断</string>
     <string name="settings_diagnostics_title">诊断信息</string>
     <string name="settings_diagnostics_subtitle">复制或分享本机诊断报告,用于问题反馈</string>
     <string name="diagnostics_btn_clear">清除记录</string>
@@ -119,4 +116,7 @@
     <!-- ===== 信息源页(SourcesScreen,行标题与更多页入口共用 sources_title) ===== -->
     <string name="sources_title">信息源</string>
     <string name="sources_drag_hint">长按拖动可调整顺序</string>
+
+    <!-- ===== 浏览历史来源标签 ===== -->
+    <string name="history_source_about">关于</string>
 </resources>

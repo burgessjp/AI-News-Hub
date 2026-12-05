@@ -7,10 +7,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +50,6 @@ import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppClickableCard
 import com.peng.ainewshub.ui.components.RankBadge
-import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.summary.sourceAccentOf
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText

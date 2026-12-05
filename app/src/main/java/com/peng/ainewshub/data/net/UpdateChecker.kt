@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * App 更新检查 —— 查 GitHub Releases,与本地 versionName 逐段比较。

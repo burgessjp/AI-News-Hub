@@ -48,11 +48,7 @@
     <!-- 分类 chip「全部」 -->
     <string name="items_category_all">全部</string>
     <!-- 已读/未读:行尾过滤 chip 与过滤后空态 -->
-    <string name="items_unread_only">只看未读</string>
-    <string name="items_no_unread">没有未读内容了</string>
-    <string name="items_no_unread_subtitle">本列表的内容都已读过，换个分类看看</string>
     <!-- 非搜索空态副行(common_refresh_hint 的无「下拉」变体) -->
-    <string name="items_refresh_hint_button">点下方按钮刷新看看</string>
     <!-- 搜索无结果的恢复提示(动态列表与搜索页共用) -->
     <string name="items_try_other_keyword">换个关键词试试</string>
     <!-- 链接行箭头图标的无障碍描述 -->
@@ -64,14 +60,9 @@
 
     <!-- ===== 搜索 ===== -->
     <!-- 搜索框占位(带省略号) -->
-    <string name="search_hint">搜索 AI 动态…</string>
     <!-- 发现区兜底引导(历史与热词皆空时) -->
-    <string name="search_empty_title">搜索 AI 动态</string>
-    <string name="search_empty_subtitle">输入关键词,如「Claude」「OpenAI」「机器人」</string>
-    <string name="search_error_title">搜索出错了</string>
     <string name="search_no_result_title">没有找到相关内容</string>
     <string name="search_history_title">搜索历史</string>
-    <string name="search_hot_title">热门</string>
     <!-- 清空搜索历史确认弹窗(与收藏/历史清空同范式) -->
     <string name="search_clear_history_title">清空搜索历史？</string>
     <string name="search_clear_history_message">将删除全部搜索记录,此操作不可撤销。</string>

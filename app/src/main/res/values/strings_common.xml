@@ -17,8 +17,6 @@
     <string name="common_back">返回</string>
     <string name="common_retry">重试</string>
     <string name="common_cancel">取消</string>
-    <string name="common_ok">确定</string>
-    <string name="common_view">查看</string>
     <string name="common_ignore">忽略</string>
     <string name="common_loading">加载中…</string>
     <string name="common_load_failed">加载失败</string>
@@ -27,18 +25,14 @@
     <string name="common_refresh_once">刷新一下</string>
     <string name="common_empty">暂无内容</string>
     <string name="common_empty_today">今日暂无内容</string>
-    <string name="common_no_result">未找到相关内容</string>
     <string name="common_share">分享</string>
     <string name="common_search">搜索</string>
     <string name="common_copy">复制</string>
     <string name="common_copied">已复制</string>
     <string name="common_go_settings">去设置</string>
     <string name="common_back_to_top">返回顶部</string>
-    <string name="common_all_loaded">已加载全部</string>
     <string name="common_translate_config_missing">请先在 更多 → AI 服务 中配置翻译服务</string>
     <!-- 列表统计/角标短标签(双语同步,替代硬编码单字) -->
-    <string name="badge_featured">精</string>
-    <string name="badge_hot">热</string>
     <string name="stat_label_upvotes">赞</string>
     <string name="stat_label_date">日</string>
     <string name="stat_label_authors">人</string>

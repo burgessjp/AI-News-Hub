@@ -7,6 +7,5 @@
          tab_overview 当前无代码引用，保留待后续清理 -->
     <string name="tab_hotwords">热词</string>
     <string name="tab_more">更多</string>
-    <string name="tab_overview">总览</string>
 
 </resources>

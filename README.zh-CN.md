@@ -22,18 +22,17 @@
 
 ## 为什么用它
 
-- **一屏读完今日 AI 圈** — 聚合 HackerNews、GitHub Trending、HuggingFace Papers、Product Hunt 等 8 个高质量源，一个 App 看完当日动态。
-- **AI 帮你抓重点** — 配套流水线每天把每个源的中文要点、跨源「今日热点 Top10」、跨源热词趋势榜预生成好，打开即看、零等待；突发重磅条目带 Breaking 标记。
-- **数据源你自己说了算** — 信息源磁贴长按拖拽自定义顺序。
-- **AI Key 你自己掌握** — 整页翻译等运行时 AI 能力不内置任何 key，用户自配服务商（DeepSeek / 智谱 GLM / 任意 OpenAI 兼容服务），仅存应用私有目录。
-- **应用内读完一切** — 全 App 链接走内置 WebView，集成阅读模式与整页翻译，不跳外部浏览器。
-- **桌面小组件** — 「今日热点」小组件 30 分钟自动刷新，桌面直达热点。
+- **一屏读完今日 AI 圈** -- 聚合 HackerNews、GitHub Trending、HuggingFace Papers、Product Hunt 等 8 个高质量源，一个 App 看完当日动态。
+- **AI 帮你抓重点** -- 配套流水线每天把每个源的中文要点、跨源「今日热点 Top10」、跨源热词趋势榜预生成好，打开即看、零等待；突发重磅条目带 Breaking 标记。
+- **数据源你自己说了算** -- 信息源磁贴长按拖拽自定义顺序。
+- **AI Key 你自己掌握** -- 网页 AI 总结、整页翻译等运行时 AI 能力不内置任何 key，用户自配服务商（DeepSeek / 智谱 GLM / 任意 OpenAI 兼容服务），仅存应用私有目录。
+- **应用内读完一切** -- 全 App 链接走内置 WebView，集成阅读模式、AI 网页总结与整页翻译，不跳外部浏览器。
 
 ---
 
 ## 📖 简介
 
-**AI News Hub** 聚合了多个高质量的 AI 信息源——HackerNews、GitHub Trending、HuggingFace Papers、Product Hunt、stormzhang AI 资讯、The Rundown AI、OpenAI × Anthropic 动态，以及 `aihot.virxact.com` 提供的「AIHot 精选」与 AI 日报——并在此基础上叠加「今日热点 Top10」「热词趋势」「中文摘要」「整页翻译」等能力，让用户在一个应用里就能读完 AI 圈当日动态。
+**AI News Hub** 聚合了 8 个高质量 AI 信息源 -- HackerNews、GitHub Trending、HuggingFace Papers、Product Hunt、stormzhang AI 资讯、The Rundown AI、OpenAI × Anthropic 动态与 AIHot 精选 -- 并在此基础上叠加「今日热点 Top10」「热词趋势」「中文摘要」「AI 网页总结」「整页翻译」等能力，让用户在一个应用里就能读完 AI 圈当日动态。
 
 - 技术栈：Kotlin + Jetpack Compose + Material 3
 - 单模块工程，包名 `com.peng.ainewshub`
@@ -45,9 +44,9 @@
 
 ### 单根页：今天
 
-**今天**是唯一的根页，一份垂直日报。综述 Hero 以刊期行（日期 · 早/晚刊 · 数据截至）开场，接「今日重点」Top10——均由流水线预生成；AI 判定为「头条」的条目带红色内联前缀、排最前，长综述默认折叠。Top10 之下是 8 个归档源的分源 AI 要点区块——每源平铺最多 3 条，带「查看全部」出口（就绪时弹全量底部弹层），未查看的源亮「新内容」小圆点。报头左耳「周刊」（仅最新一期就绪时出现）进入 AI 周刊页，右耳「更多」进入更多页（设置、AI 服务配置、信息源聚合入口、收藏（稍后读）、过刊（选一天，同页读完那天的完整日报）、AI 日报归档、关于页等）。右下角的浮动块是搜索，往下滚过约一屏后左侧多出回到顶部的按钮。条目整行可点、经内置 WebView 直达原文，打开即看。
+**今天**是唯一的根页，一份现代杂志风日报。左对齐报头展示字标与刊期副标题（日期 · 数据截至），右侧为**搜索**与**更多**图标入口。报头之下依次是可折叠的 AI 每日综述卡、AI 判定的 **Breaking** 突发头条独立 Hero 卡，以及其余「今日重点 Top10」分组卡 -- 均由流水线预生成。往下是 8 个归档源的横向滑动 AI 摘要预览组，附「全部 8 源」入口直达信息源聚合页、每源「查看全部」全量摘要弹层，以及未查看源的「新内容」提示点。底部是 **AI 周刊** 杂志横幅卡（仅最新一期就绪时展示）。下滑超过一屏后，右下角淡入回到顶部悬浮按钮。点击任意条目即可在内置 WebView 中直达原文，打开即看。
 
-**搜索页**（右下角浮动块进入的二级页）：打开先看到热词榜前八——点一个词直接搜，「完整榜单」进入热词页；下面是搜索历史。**热词页**：跨源热词排行榜——流水线对近 14 天快照做词频统计、每批至多一次 AI 精修（失败零降级回退统计榜）：窗口命中数、迷你趋势曲线、涨跌与排名变化标记；点击词条展开代表文章与「查看全部命中」；词云与按日期回看的历史热词也在此页。
+**搜索页**（由报头右侧搜索图标进入的二级页）：打开先看到热词榜前八 -- 点一个词直接搜，「完整榜单」进入热词页；下面是搜索历史。**热词页**（也可从更多页进入）：跨源热词排行榜 -- 流水线对近 14 天快照做词频统计、每批至多一次 AI 精修（失败零降级回退统计榜）：窗口命中数、迷你趋势曲线、涨跌与排名变化标记；点击词条展开代表文章与「查看全部命中」；词云与按日期回看的历史热词也在此页。
 
 「今天」页支持**下拉刷新**，绕过归档缓存立即拉取流水线最新批次。
 
@@ -61,16 +60,16 @@
 - **HuggingFace Papers** —— 论文热度榜
 - **Product Hunt** —— 当日产品榜（仅归档模式）
 - **The Rundown AI**、**stormzhang AI 资讯** —— 英文/中文 AI Newsletter
-- **AIHot 精选** —— 第三方服务 aihot.virxact.com 的「今日热点 + 精选 TOP20」
+- **AIHot 精选** -- 归档自 `aihot.news` 的 AI 精选条目
 
-5 个稳定源（HackerNews / GitHub Trending / HuggingFace Papers / The Rundown AI / stormzhang AI）恒定读取配套数据流水线生成的归档快照。
+8 个信息源列表全部恒定读取配套数据流水线生成的归档快照（仅 HackerNews 评论实时拉自 Firebase API）。
 
 ### AI 能力
 
 - **AI 中文摘要**（流水线预生成）：每个归档源的当日要点，打开即看
 - **今日热点 Top10**（流水线预生成）：跨源综合分析，突发条目带 Breaking 标记
 - **AI 周刊**（流水线预生成）：杂志式周度读物，一期 = 上周（周一~周日，北京时间），AI 总综述 + 主题板块短评 + 精选条目；「往期」弹层换刊
-- **整页翻译**（运行时，用户自配 key）：内置 WebView 的「翻译本页」、系统选中翻译菜单「译」入口
+- **AI 网页总结与整页翻译**（运行时，用户自配 key）：内置 WebView 按需生成结构化 AI 网页总结与可分享洞察卡片、「翻译本页」，以及系统选中文本菜单「译」入口
 - **用量统计**：按「模型 × 月」聚合 token，按刊例价估算费用
 
 ### 内置 WebView
@@ -78,22 +77,25 @@
 全 App 链接统一在应用内打开，不走外部浏览器：
 
 - 阅读模式（注入 Mozilla Readability 提取正文）
+- AI 网页总结（按需提炼要点并支持生成分享卡片）
 - 整页翻译（与原文对照、可拖拽半/全屏弹层）
 - 顶栏星标收藏当前页面（稍后读）
 - 继续上次阅读：长文滚动位置按 URL 记忆，重开同一篇文章时浮出提示一键回到上次位置（浏览历史行同步显示进度徽章）
 - 底栏随网页下滚自动隐藏、上滚复现
 - 网页下载、HTML5 视频全屏、长按图片/链接操作
+- 网页内容自动跟随 App 暗色主题
 - 字号跟随系统设置
 
-### 其他
+### 更多
 
-- **AI 日报** 与 **历史归档**（按日期回溯）
-- **本地搜索**：独立搜索页（今天页右下角浮动块进入），查设备内索引——联网浏览各源时自动建立，可搜标题与摘要；已读条目弱化，点击直达原文；热词「查看全部命中」与词云词条点击会把该词直接带入本地搜索自动查询
-- **联网搜索**：「全部动态」页顶栏进入（AIHot 第三方 API），本地搜索历史 + 今日热点热词引导
-- **已读状态**：打开过的条目在各列表自动弱化，动态列表支持「只看未读」过滤（删除对应浏览历史即可恢复未读）
+由「今天」报头右侧更多图标进入，收纳信息源、热词、AI 周刊、过刊（选一天，同页读完当日完整日报）、浏览历史、收藏、AI 服务、设置与关于：
+
+- **本地搜索**：独立搜索页（今天页报头搜索图标进入），查设备内索引 -- 联网浏览 8 个源时自动建立，可搜标题与摘要；已读条目弱化，点击直达原文；热词「查看全部命中」与词云词条点击会把该词直接带入本地搜索自动查询
+- **已读状态**：打开过的条目在各列表自动弱化（删除对应浏览历史即可恢复未读）
 - **断网兜底**：归档数据落盘缓存，断网冷启动仍可查看最近拉取的内容
 - **浏览历史与收藏**（本地 Room 存储；WebView 顶栏星标任意页面即可稍后读）
-- **App 内检查更新与直装**（关于页，对查 GitHub Releases；「发现新版本」底部弹层内下载 APK（实时进度、可取消）并拉起系统安装器，无安装包或下载失败回退 Release 页）与 `ainewshub://` 深链（`web?url=…`、`tab/<today|more>`（旧名永久映射：overview/summary/follows→今天、trends/hotwords→热词页）、`settings`，供浏览器/二维码/自动化工具直达）
+- **App 内检查更新与直装**（关于页，对查 GitHub Releases；「发现新版本」底部弹层内下载 APK，支持实时进度与取消，完成后拉起系统安装器，失败时回退 Release 页）
+- **接收外部分享链接**：在其他应用（浏览器、聊天软件等）通过系统分享菜单将网页链接或包含链接的文本分享到本应用 -- 弹出确认框展示域名与完整 URL，可直接**打开网页**或**收藏稍后读**
 - **主题**：暗色模式、字号档位（全 App 锁定衬线「纸墨」排印风格）
 - **多语言**：简体中文 / English 切换
 
@@ -159,10 +161,9 @@ AI News Hub 的整页翻译等运行时 AI 能力**不内置任何 key**，由�
 
 | 类别 | 来源 | 说明 |
 |------|------|------|
-| 第三方 API | `aihot.virxact.com` 公开 API | AIHot 精选（今日热点 + TOP20）、AI 日报与归档 |
-| 第三方 · 实时（局部） | HackerNews 评论 | 应用内实时拉自 Firebase API；各源列表一律读归档快照 |
-| 第三方 · 归档 | 配套数据流水线 | 每天两批（北京时间 08:00 / 18:00；仓库 CI 承载晚批，刻意定在 18:17 避开 GitHub 整点排队延迟）抓取 + AI 总结 + 推送到 [gitcode 数据仓库](https://gitcode.com/peng1818/AI-News-Hub-Data) |
-| 运行时 AI（用户自配 key） | 用户填入 | 网页整页翻译、系统选中翻译 |
+| 第三方 · 归档 | 配套数据流水线 | 每天北京时间 07:30 单批抓取全部 8 个源（CI cron `30 23 * * *` UTC）+ AI 总结 + 推送到 [gitcode 数据仓库](https://gitcode.com/peng1818/AI-News-Hub-Data) |
+| 第三方 · 实时（局部） | HackerNews 评论 | 应用内实时拉自 Firebase API；8 个源列表一律读归档快照 |
+| 运行时 AI（用户自配 key） | 用户填入 | AI 网页总结、网页整页翻译、系统选中翻译 |
 
 数据仓库格式详见 [`docs/news-hub-data-usage.md`](docs/news-hub-data-usage.md)。
 
@@ -173,25 +174,22 @@ AI News Hub 的整页翻译等运行时 AI 能力**不内置任何 key**，由�
 ```
 app/                       唯一 Android 模块
   src/main/java/com/peng/ainewshub/
-    MainActivity.kt        Activity 壳（深链解析）；自实现单栈导航在 ui/nav/（不用 Navigation Compose）
+    MainActivity.kt        Activity 壳（接收 ACTION_SEND 外部分享链接）；自实现单栈导航在 ui/nav/（不用 Navigation Compose）
     data/                  Repository、数据模型、Room、DataStore、归档数据源
     ui/                    ViewModel + Compose Screen，按功能分包
       nav/                 自实现单栈导航（页面路由 / 状态机 / 应用壳）
-      tabs/                AIHot「全部动态 / 精选」二级页
-      overview/            「今天」日报：综述 Hero + Top10 + 分源摘要区块
-      summary/             摘要富文本渲染 + 历史归档寻址
+      overview/            「今天」日报：综述 Hero + Breaking 卡片 + Top10 + 横向分源摘要预览
+      summary/             摘要富文本渲染
       trends/              热词页 + 词云 + 历史热词
       weekly/              AI 周刊杂志页
-      follows/             关注关键词共享渲染件（今天页浮动入口 pill）
-      items/               各信息源详情页（HackerNews、GitHub Trending……）+ 搜索 + 浏览历史
-      daily/               AI 日报与归档
-      more/                更多页 / 信息源 / 关于 / 应用内更新日志
-      webview/             内置 WebView + 阅读模式 + 整页翻译
-      translate/           翻译仓库 + 系统选中翻译入口
-      components/           复用组件（卡片、徽章、骨架屏、SectionHeader）
-      theme/                Material 3 双层主题（规范 + 语义）
+      items/               各信息源详情页（HackerNews、GitHub Trending、AIHot 精选……）+ 本地搜索 + 浏览历史 + 收藏
+      more/                更多页 / 信息源 / 过刊 / 设置 / AI 服务 / 关于 / 应用内更新日志
+      webview/             内置 WebView + 阅读模式 + AI 网页总结 + 整页翻译
+      translate/           系统选中翻译入口
+      i18n/                应用内语言切换
+      components/          复用组件（卡片、徽章、骨架屏、SectionHeader）
+      theme/               Material 3 双层主题（规范 + 语义）
       anim/                转场动画规范
-    widget/                Glance 桌面小组件（「今日热点」）
   src/main/assets/readability.js   WebView 阅读模式正文提取
 scripts/                   Python 数据流水线 + 图标生成
 docs/news-hub-data-usage.md   数据仓库格式与消费方式
@@ -235,7 +233,6 @@ bash scripts/pipeline.sh
 | Coil | 2.7.0 |
 | Room | 2.6.1 |
 | DataStore | 1.1.1 |
-| Glance（桌面小组件） | 1.1.1 |
 | KSP | 2.0.21-1.0.28 |
 | minSdk | 24 (Android 7.0) |
 | targetSdk / compileSdk | 35 |
@@ -246,10 +243,9 @@ bash scripts/pipeline.sh
 
 ## ⚠️ 已知限制
 
-- **Product Hunt 仅归档** — Developer Token 是服务端 secret 不进 APK，恒定读取流水线归档快照。
-- **翻译依赖用户自配 key** — 未配置 AI 服务时整页翻译、选中翻译不可用（摘要、今日热点等预生成内容不受影响）。
-- **归档失败不回退实时** — 归档模式抓取失败直接显示 Error 态，设计上不自动降级。
-- **桌面小组件无错误交互入口** — 拉取失败保留旧数据不清空（小组件无法展示错误态）。
+- **Product Hunt 仅归档** -- Developer Token 是服务端 secret 不进 APK，恒定读取流水线归档快照。
+- **翻译与网页总结依赖用户自配 key** -- 未配置 AI 服务时 AI 网页总结、整页翻译、选中翻译不可用（摘要、今日热点等预生成内容不受影响）。
+- **源列表仅归档模式** -- 各信息源列表均读取配套流水线的归档快照（网络异常或限频时回退本地磁盘缓存，否则展示 Error 态）；仅 HackerNews 评论实时拉取。
 
 ---
 
@@ -271,8 +267,7 @@ bash scripts/pipeline.sh
 | [Activity-Compose](https://developer.android.com/jetpack/androidx/releases/activity) | Compose 集成（含预测返回手势） | Apache-2.0 |
 | [Lifecycle](https://developer.android.com/jetpack/androidx/releases/lifecycle) + [ViewModel](https://developer.android.com/topic/libraries/architecture/viewmodel) | 生命周期与状态管理 | Apache-2.0 |
 | [DataStore](https://developer.android.com/topic/libraries/architecture/datastore) | 偏好持久化 | Apache-2.0 |
-| [Room](https://developer.android.com/jetpack/androidx/releases/room) | SQLite 抽象层（浏览历史） | Apache-2.0 |
-| [Glance](https://developer.android.com/jetpack/androidx/releases/glance) | 桌面小组件 | Apache-2.0 |
+| [Room](https://developer.android.com/jetpack/androidx/releases/room) | SQLite 抽象层（浏览历史、收藏、本地搜索索引） | Apache-2.0 |
 | [WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) | 内置 WebView 能力增强 | Apache-2.0 |
 | [Core KTX](https://developer.android.com/kotlin/ktx/extensions) | Kotlin 扩展 | Apache-2.0 |
 

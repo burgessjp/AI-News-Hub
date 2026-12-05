@@ -32,7 +32,6 @@
     <string name="webview_toast_unfavorited">已取消收藏</string>
 
     <!-- ===== 「更多」菜单(刷新复用 common_refresh) ===== -->
-    <string name="webview_menu_translate_page">翻译本页</string>
     <string name="webview_menu_auto_reader_off">此站点自动阅读</string>
     <string name="webview_menu_auto_reader_on">✓ 此站点自动阅读</string>
     <string name="webview_toast_auto_reader_enabled">已为 %1$s 开启自动阅读</string>

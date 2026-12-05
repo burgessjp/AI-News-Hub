@@ -5,8 +5,6 @@
     <string name="common_back">Back</string>
     <string name="common_retry">Retry</string>
     <string name="common_cancel">Cancel</string>
-    <string name="common_ok">OK</string>
-    <string name="common_view">View</string>
     <string name="common_ignore">Ignore</string>
     <string name="common_loading">Loading…</string>
     <string name="common_load_failed">Failed to load</string>
@@ -15,18 +13,14 @@
     <string name="common_refresh_once">Refresh</string>
     <string name="common_empty">No content yet</string>
     <string name="common_empty_today">Nothing here today</string>
-    <string name="common_no_result">No matching results</string>
     <string name="common_share">Share</string>
     <string name="common_search">Search</string>
     <string name="common_copy">Copy</string>
     <string name="common_copied">Copied</string>
     <string name="common_go_settings">Open Settings</string>
     <string name="common_back_to_top">Back to top</string>
-    <string name="common_all_loaded">Everything loaded</string>
     <string name="common_translate_config_missing">Set up the translation service in More → AI Service first</string>
     <!-- Compact list stat/badge labels -->
-    <string name="badge_featured">Pick</string>
-    <string name="badge_hot">Hot</string>
     <string name="stat_label_upvotes">Up</string>
     <string name="stat_label_date">Date</string>
     <string name="stat_label_authors">By</string>

@@ -41,12 +41,16 @@ third_party/
 # 锚定根路径:裸 repo/ 会连带误伤 app 源码里的 data/repo/ 包(新增文件被静默忽略)
 /repo/
 
-# Python 字节码缓存(本地运行脚本产生,不入库)
+# Python 字节码缓存与测试缓存(本地运行脚本/pytest 产生,不入库)
 __pycache__/
 *.pyc
+.pytest_cache/
 
-# Python 虚拟环境(scripts/gen_wordmark.py 等工具脚本的本地依赖)
+# Python 虚拟环境(scripts/ 工具脚本与测试的本地依赖)
 scripts/.venv/
+
+# 任务临时目录
+.tmp/
 
 todo-docs/
 .superpowers/

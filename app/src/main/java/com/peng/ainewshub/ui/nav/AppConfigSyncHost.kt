@@ -2,7 +2,6 @@ package com.peng.ainewshub.ui.nav
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalContext
 import com.peng.ainewshub.data.source.AppConfigSync
 
 /**

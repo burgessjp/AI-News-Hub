@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- MainActivity strings, English (browse-history source labels).
-     Terminology: see values/strings_common.xml header.
-     (Home-screen widget removed with the feature; widget_* strings deleted. Filename kept.) -->
-<resources>
-    <!-- ===== Browse-history source labels (MainActivity openUrl source, recorded into Room) ===== -->
-    <string name="history_source_daily">AI Daily</string>
-    <string name="history_source_about">About</string>
-</resources>

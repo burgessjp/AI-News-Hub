@@ -3,7 +3,6 @@
 <resources>
     <!-- 二级页标题 / 今天页报头动作位标签 -->
     <string name="weekly_page_title">AI 周刊</string>
-    <string name="weekly_entry_title">周刊</string>
     <!-- 周区间(入口行/刊头):%1$s=起,%2$s=止(已本地化的日期) -->
     <string name="weekly_entry_range">%1$s – %2$s</string>
     <!-- 刊头期号:%1$d=期号 -->

@@ -2,7 +2,6 @@
 <!-- 总览 Tab 文案(中文全集,默认 locale;英文在 values-en/strings_overview.xml)。 -->
 <resources>
     <!-- 加载中说明(AI 长输出,避免用户误以为卡死) -->
-    <string name="overview_loading">正在加载今日总览…</string>
     <!-- 空态:归档 latest_overview 字段缺失 -->
     <string name="overview_no_data_title">今日总览尚未生成</string>
     <string name="overview_no_data_subtitle">今天的内容还在准备中,请稍后再来</string>

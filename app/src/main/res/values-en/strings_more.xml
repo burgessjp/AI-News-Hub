@@ -38,12 +38,10 @@
     <string name="settings_preview_meta">Live typography preview</string>
     <string name="settings_preview_title">Today\'s Pick · Daily Edition</string>
     <string name="settings_preview_body">Lower inference costs and on-device agents are reshaping daily engineering workflows.</string>
-    <string name="settings_section_font">Font</string>
     <string name="settings_font_scale">Font size</string>
     <string name="settings_font_scale_compact">Compact</string>
     <string name="settings_font_scale_standard">Standard</string>
     <string name="settings_font_scale_large">Large</string>
-    <string name="settings_section_data_source">Data Source</string>
     <string name="settings_section_data_cleanup">Data Cleanup</string>
     <string name="settings_clear_data_title">Clear browsing data</string>
     <string name="settings_clear_data_subtitle">Currently using %1$s</string>
@@ -55,7 +53,6 @@
     <string name="settings_clear_done">Browsing data cleared</string>
 
     <!-- ===== Diagnostics (local export from Settings; report body is Chinese-only, see data/diagnostics/) ===== -->
-    <string name="settings_section_diagnostics">Diagnostics</string>
     <string name="settings_diagnostics_title">Diagnostics</string>
     <string name="settings_diagnostics_subtitle">Copy or share the local report for feedback</string>
     <string name="diagnostics_btn_clear">Clear</string>
@@ -116,4 +113,7 @@
     <!-- ===== Sources screen (row title shared with the More screen entry) ===== -->
     <string name="sources_title">Sources</string>
     <string name="sources_drag_hint">Long-press and drag to reorder</string>
+
+    <!-- ===== Browse-history source labels ===== -->
+    <string name="history_source_about">About</string>
 </resources>

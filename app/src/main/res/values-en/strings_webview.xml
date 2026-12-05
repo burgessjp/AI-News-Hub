@@ -27,7 +27,6 @@
     <string name="webview_toast_unfavorited">Removed from Favorites</string>
 
     <!-- ===== More menu (Refresh reuses common_refresh) ===== -->
-    <string name="webview_menu_translate_page">Translate page</string>
     <string name="webview_menu_auto_reader_off">Auto Reader for this site</string>
     <string name="webview_menu_auto_reader_on">✓ Auto Reader for this site</string>
     <string name="webview_toast_auto_reader_enabled">Auto Reader enabled for %1$s</string>
