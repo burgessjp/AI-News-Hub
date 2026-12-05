@@ -92,9 +92,9 @@
 
     <!-- ===== Share sheet & editorial card ===== -->
     <string name="webview_share_sheet_title">Share</string>
-    <string name="webview_share_quote_sheet_title">Quote card</string>
+    <string name="webview_share_quote_sheet_title">Excerpt card</string>
     <string name="webview_share_summary_sheet_title">AI Summary Card</string>
-    <string name="webview_selection_quote_card">Quote card</string>
+    <string name="webview_selection_quote_card">Excerpt card</string>
     <string name="webview_selection_copy_quote">Copy quote</string>
     <string name="webview_share_card_brand">AI News Hub</string>
     <string name="webview_share_card_scan_hint">Scan to read full article</string>

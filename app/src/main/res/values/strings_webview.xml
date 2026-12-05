@@ -97,9 +97,9 @@
 
     <!-- ===== 分享弹层与杂志卡片 ===== -->
     <string name="webview_share_sheet_title">分享</string>
-    <string name="webview_share_quote_sheet_title">金句卡片</string>
+    <string name="webview_share_quote_sheet_title">摘录卡片</string>
     <string name="webview_share_summary_sheet_title">AI 总结卡片</string>
-    <string name="webview_selection_quote_card">金句卡片</string>
+    <string name="webview_selection_quote_card">摘录卡片</string>
     <string name="webview_selection_copy_quote">复制引用</string>
     <string name="webview_share_card_brand">AI News Hub</string>
     <string name="webview_share_card_scan_hint">扫码阅读原文</string>
