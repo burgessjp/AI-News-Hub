@@ -15,6 +15,8 @@ import com.peng.ainewshub.data.net.UpdateDownloader
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.i18n.AppLocale
 import com.peng.ainewshub.ui.nav.AiNewsHubApp
+import com.peng.ainewshub.ui.nav.AppShortcuts
+import com.peng.ainewshub.ui.nav.Page
 import com.peng.ainewshub.ui.nav.SharedLink
 import com.peng.ainewshub.ui.nav.extractSharedLink
 
@@ -38,6 +40,9 @@ class MainActivity : ComponentActivity() {
     /** 待消费的「直达 AI 服务」请求(系统选词翻译「去设置」入口)。 */
     private var openAiServiceRequest by mutableStateOf(false)
 
+    /** 待消费的桌面快捷方式目标页(长按图标直达稍后读 / 收藏 / AI 总结)。 */
+    private var pendingShortcutPage by mutableStateOf<Page?>(null)
+
     /** 窗口获得焦点计数：用于驱动可选的「回到前台检测剪贴板链接」（Android 10+ 须窗口获焦后才可读剪贴板）。 */
     private var windowFocusTick by mutableIntStateOf(0)
 
@@ -54,6 +59,7 @@ class MainActivity : ComponentActivity() {
             if (intent.getBooleanExtra(EXTRA_OPEN_AI_SERVICE, false)) {
                 openAiServiceRequest = true
             }
+            applyShortcutTarget(intent)
             applySharedLink(intent)
             installPendingUpdate(intent)
         }
@@ -61,6 +67,8 @@ class MainActivity : ComponentActivity() {
             AiNewsHubApp(
                 openAiServiceOnLaunch = openAiServiceRequest,
                 onAiServiceConsumed = { openAiServiceRequest = false },
+                pendingShortcutPage = pendingShortcutPage,
+                onShortcutPageConsumed = { pendingShortcutPage = null },
                 pendingSharedLink = pendingSharedLink,
                 onPendingSharedLinkDismissed = { pendingSharedLink = null },
                 windowFocusTick = windowFocusTick
@@ -82,8 +90,14 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(EXTRA_OPEN_AI_SERVICE, false)) {
             openAiServiceRequest = true
         }
+        applyShortcutTarget(intent)
         applySharedLink(intent)
         installPendingUpdate(intent)
+    }
+
+    /** 解析桌面快捷方式 Intent，写入待消费目标页。 */
+    private fun applyShortcutTarget(intent: Intent) {
+        AppShortcuts.extractTargetPage(intent)?.let { pendingShortcutPage = it }
     }
 
     /**

@@ -111,4 +111,45 @@ class AppNavStateTest {
 
         assertTrue(nav.isNavigatingBack)
     }
+
+    @Test
+    fun `replaceWith 从空栈直达目标页`() {
+        val nav = AppNavState(emptyList<Page>())
+        nav.isNavigatingBack = true
+
+        assertTrue(nav.replaceWith(Page.ReadLater))
+
+        assertEquals(listOf(Page.ReadLater), nav.pages)
+        assertFalse(nav.isNavigatingBack)
+    }
+
+    @Test
+    fun `replaceWith 清空旧栈仅保留目标页`() {
+        val nav = AppNavState(listOf(Page.More, Page.Favorites, Page.Web("https://e.com", "t")))
+
+        assertTrue(nav.replaceWith(Page.AiSummaries))
+
+        assertEquals(listOf(Page.AiSummaries), nav.pages)
+        assertFalse(nav.isNavigatingBack)
+    }
+
+    @Test
+    fun `replaceWith 已处于单页目标时去重不动`() {
+        val nav = AppNavState(listOf(Page.Favorites))
+        val originalId = nav.entries.single().id
+
+        assertFalse(nav.replaceWith(Page.Favorites))
+
+        assertEquals(listOf(Page.Favorites), nav.pages)
+        assertEquals(originalId, nav.entries.single().id)
+    }
+
+    @Test
+    fun `replaceWith 栈顶同页但下层有旧栈时收敛为单页`() {
+        val nav = AppNavState(listOf(Page.More, Page.ReadLater))
+
+        assertTrue(nav.replaceWith(Page.ReadLater))
+
+        assertEquals(listOf(Page.ReadLater), nav.pages)
+    }
 }

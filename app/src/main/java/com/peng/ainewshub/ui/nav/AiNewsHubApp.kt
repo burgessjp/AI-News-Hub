@@ -100,6 +100,9 @@ internal fun AiNewsHubApp(
     /** 「直达 AI 服务」(系统选中翻译「去设置」入口)。 */
     openAiServiceOnLaunch: Boolean = false,
     onAiServiceConsumed: () -> Unit = {},
+    /** 桌面快捷方式直达目标页(稍后读 / 收藏 / AI 总结):非 null 时清空旧栈直达并消费。 */
+    pendingShortcutPage: Page? = null,
+    onShortcutPageConsumed: () -> Unit = {},
     /** 外部链接分享待确认请求(`ACTION_SEND` + `text/plain`):非 null 时弹确认框,操作或取消后清空。 */
     pendingSharedLink: SharedLink? = null,
     onPendingSharedLinkDismissed: () -> Unit = {},
@@ -273,6 +276,13 @@ internal fun AiNewsHubApp(
             nav.push(Page.AiService, ignoreTransitionGuard = true)
             onAiServiceConsumed()
         }
+    }
+
+    // 桌面快捷方式直达目标页:清空既有二级页栈后直达，按一次返回即回到「今天」
+    LaunchedEffect(pendingShortcutPage) {
+        val target = pendingShortcutPage ?: return@LaunchedEffect
+        nav.replaceWith(target)
+        onShortcutPageConsumed()
     }
 
     // 全局轻提示顶部胶囊(「已是最新批次」/ 离线兜底的宿主,样式见 NoticePill):

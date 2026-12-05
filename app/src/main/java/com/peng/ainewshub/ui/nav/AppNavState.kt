@@ -92,6 +92,18 @@ internal class AppNavState(
         isNavigatingBack = true
         entries = emptyList()
     }
+
+    /**
+     * 从根页直达指定二级页（桌面快捷方式等外部直达入口）：
+     * 清空既有二级页栈并以 [page] 作为唯一栈条目，使按一次返回即回到「今天」。
+     * 已处于「单页即 [page]」状态时不动并返回 false。
+     */
+    fun replaceWith(page: Page): Boolean {
+        if (entries.size == 1 && entries[0].page == page) return false
+        isNavigatingBack = false
+        entries = listOf(NavEntry(nextId++, page))
+        return true
+    }
 }
 
 /**

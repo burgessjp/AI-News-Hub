@@ -10,6 +10,7 @@
 - 转场统一约定见 `ui/anim/Motion.kt`（全部二级页 PUSH;Web 页曾因 WebView 撕裂单独 FADE,实测无此问题后已统一）。
 - 二级页取数的两条路式：① 独立数据源的小 VM（如 `Page.TrendsCloud` 词云页读独立 `trends_cloud.json`，UiState 范式、Success 幂等）；② 按参数隔离实例（如日期页 `viewModel(key = "trends-date-$date")`）。纯 Canvas 页无列表，不上提 listState（同 `Page.Sources`）。
 - `openUrl` 是打开网页的**唯一入口**（统一记录浏览历史 + push `Page.Web`，也兼任列表「已读」判定数据源——`rememberReadUrls()` 以 `url in browse_history` 弱化已读条目），定义于 `ui/nav/AiNewsHubApp.kt`，全 App 链接都走内置 WebView，不走外部浏览器。
-- 外部入口两组，`MainActivity` 为 `singleTask`，冷/热启动分别在 `onCreate`/`onNewIntent` 解析，旋转重建不重复触发（`savedInstanceState == null` 守卫）：
+- 外部入口三组，`MainActivity` 为 `singleTask`，冷/热启动分别在 `onCreate`/`onNewIntent` 解析，旋转重建不重复触发（`savedInstanceState == null` 守卫）：
   - `EXTRA_OPEN_AI_SERVICE`（系统选中译「去设置」入口，经 `openAiServiceRequest` 消费一次直达 `Page.AiService`）；
+  - **桌面快捷方式（App Shortcuts，`ui/nav/AppShortcuts.kt`）**：`App.onCreate` 与 `AppLocale.select` 经 `ShortcutManagerCompat.setDynamicShortcuts` 动态注册 3 项（稍后读 → `Page.ReadLater` / 收藏 → `Page.Favorites` / AI 总结 → `Page.AiSummaries`），自动适配 debug `.debug` 包名后缀并跟随应用内语言刷新文案；点击后经 `EXTRA_SHORTCUT_TARGET` → `pendingShortcutPage` → `nav.replaceWith(target)` 清空旧栈直达目标页（按一次返回回「今天」）；
   - **系统分享接收（`ACTION_SEND` + `text/plain`）**：`ui/nav/SharedLinkParser.kt` 的 `extractSharedLink` 从 `EXTRA_TEXT`/`EXTRA_SUBJECT` 提取首个合法 `http(s)` 链接与可选标题，经 `pendingSharedLink` 挂起 `SharedLinkConfirmDialog`（`ui/nav/SharedLinkDialog.kt`），由用户确认「打开网页」（走 `openUrl`）、「加入稍后读」（幂等写入 `ReadLaterRepository.add`）或「取消」；提取不到链接时 Toast 提示。不注册 `ainewshub://` 自定义 scheme，也不做 https App Links。

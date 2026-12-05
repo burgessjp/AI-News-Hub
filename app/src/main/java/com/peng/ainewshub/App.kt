@@ -5,6 +5,7 @@ import com.peng.ainewshub.data.diagnostics.CrashMarker
 import com.peng.ainewshub.data.diagnostics.DiagnosticsLog
 import com.peng.ainewshub.data.repo.SearchIndexRepository
 import com.peng.ainewshub.data.source.ArchiveDiskCache
+import com.peng.ainewshub.ui.nav.AppShortcuts
 
 /**
  * 应用入口 —— 初始化无 Activity 依赖的全局组件。
@@ -24,5 +25,6 @@ class App : Application() {
         DiagnosticsLog.init(this)
         ArchiveDiskCache.init(this)
         SearchIndexRepository.init(this)
+        AppShortcuts.register(this)
     }
 }

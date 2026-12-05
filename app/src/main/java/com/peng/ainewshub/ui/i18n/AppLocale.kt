@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import com.peng.ainewshub.data.prefs.AppLanguage
 import com.peng.ainewshub.data.prefs.SettingsStore
+import com.peng.ainewshub.ui.nav.AppShortcuts
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.util.Locale
@@ -53,10 +54,11 @@ object AppLocale {
         return base.createConfigurationContext(config)
     }
 
-    /** 设置页选择语言:持久化 + 更新缓存 + 重建 Activity 生效。 */
+    /** 设置页选择语言:持久化 + 更新缓存 + 刷新桌面快捷方式文案 + 重建 Activity 生效。 */
     suspend fun select(activity: Activity, store: SettingsStore, lang: AppLanguage) {
         store.updateLanguage(lang)
         cached = lang
+        AppShortcuts.register(activity.applicationContext)
         activity.recreate()
     }
 }
