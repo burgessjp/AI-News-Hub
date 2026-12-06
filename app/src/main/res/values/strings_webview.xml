@@ -126,4 +126,12 @@
     <string name="webview_menu_read_later_remove">移出稍后读</string>
     <string name="webview_toast_read_later_added">已加入稍后读</string>
     <string name="webview_toast_read_later_removed">已移出稍后读</string>
+
+    <!-- ===== 流式总结 / 划词 AI 解释 / 长文继续翻译 ===== -->
+    <string name="webview_summary_streaming_writing">正在整理要点…</string>
+    <string name="webview_selection_ai_explain">AI 解释</string>
+    <string name="webview_explain_sheet_title">AI 解释</string>
+    <string name="webview_explain_loading">正在解读…</string>
+    <string name="webview_explain_copied">已复制解释</string>
+    <string name="webview_tr_continue">继续翻译</string>
 </resources>

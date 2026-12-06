@@ -95,7 +95,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.UiToasts
+import com.peng.ainewshub.data.net.AiChatClient
 import com.peng.ainewshub.data.prefs.AiConfig
+import com.peng.ainewshub.data.prefs.AiUsageStore
 import com.peng.ainewshub.data.repo.ArticleSummary
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
@@ -188,6 +190,8 @@ fun WebViewScreen(
     // 无 DI,Repository 就地构造(与项目惯例一致);翻译缓存/用量统计由仓库内部处理
     val translationRepo = remember { TranslationRepository.get(context) }
     val summaryRepo = remember(articleSummaryRepo) { articleSummaryRepo ?: ArticleSummaryRepository(context) }
+    val explainChatClient = remember { AiChatClient() }
+    val explainUsageStore = remember { AiUsageStore(context.applicationContext) }
     // 阅读模式正文磁盘缓存(cacheDir/reader_cache/):已读文章二次打开秒开,自动随缓存清理
     val readerCache = remember { ReaderArticleCache(context) }
 
@@ -216,6 +220,9 @@ fun WebViewScreen(
     var showSummarySheet by remember { mutableStateOf(false) }
     var summaryState by remember { mutableStateOf<AiSummaryUiState?>(null) }
     var hasSummaryCache by remember { mutableStateOf(false) }
+    // 划词 AI 解释弹层状态
+    var explainTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var explainState by remember { mutableStateOf<AiExplainUiState?>(null) }
     val summaryLang = remember(context.resources.configuration) {
         val lang = context.resources.configuration.locales[0]?.language.orEmpty()
         if (lang.equals("en", ignoreCase = true)) "en" else "zh"
@@ -239,6 +246,7 @@ fun WebViewScreen(
     var translating by remember { mutableStateOf(false) }
     var translateProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var translateResults by remember { mutableStateOf<List<String?>?>(null) }
+    var translateRemainingBlocks by remember { mutableIntStateOf(0) }
     var translateMode by remember { mutableStateOf(TranslateDisplayMode.Bilingual) }
     // 「翻译直达」待接续标记:非阅读模式下点翻译 → 先自动进阅读模式(原位译文依赖
     // 阅读模板的干净 DOM),阅读页 onPageFinished 后自动接续 startTranslate。
@@ -261,6 +269,7 @@ fun WebViewScreen(
     val fullscreenCallbackRef = remember { object { var cb: WebChromeClient.CustomViewCallback? = null } }
     val translateJobRef = remember { object { var job: Job? = null } }
     val summaryJobRef = remember { object { var job: Job? = null } }
+    val explainJobRef = remember { object { var job: Job? = null } }
     val autoReaderJobRef = remember { object { var job: Job? = null; var running: Boolean = false } }
     val readabilityRef = remember { object { var js: String? = null } }
     // 本会话已自动处理或用户手动退出阅读模式的 URL 集合:防退回原页时死循环重进
@@ -276,7 +285,13 @@ fun WebViewScreen(
     // ===== 阅读进度(「继续上次阅读」) =====
     // 滚动节流只写 Ref(不发重组、不落库);落库统一在 flushReadingProgress()
     // (onDispose / ON_PAUSE / 站内跳转前)。url 记录进度归属,防站内导航后误写新 URL。
-    val readingProgressRef = remember { object { var percent: Int = 0; var url: String? = null } }
+    val readingProgressRef = remember {
+        object {
+            var percent: Int = 0
+            var maxPercent: Int = 0
+            var url: String? = null
+        }
+    }
     // 恢复提示(非 null 即显示 chip);每个 URL 每次会话只提示一次
     var resumeProgress by remember { mutableStateOf<Int?>(null) }
     val resumeShownUrls = remember { mutableSetOf<String>() }
@@ -296,16 +311,35 @@ fun WebViewScreen(
         val u = readingProgressRef.url
         if (!u.isNullOrEmpty()) browseHistoryRepo.saveProgress(u, readingProgressRef.percent)
         readingProgressRef.percent = 0
+        readingProgressRef.maxPercent = 0
         readingProgressRef.url = null
     }
+
+    val readLaterInQueueRef = remember { object { var inQueue: Boolean = false; var url: String = "" } }
 
     DisposableEffect(Unit) {
         onDispose {
             translateJobRef.job?.cancel()
             summaryJobRef.job?.cancel()
+            explainJobRef.job?.cancel()
             autoReaderJobRef.job?.cancel()
+            // 读完自动消化提示:若文章仍在稍后读队列且本次阅读到达 ≥ 90%,退回上页时弹出轻提示
+            val finishedUrl = readingProgressRef.url ?: readLaterInQueueRef.url
+            val finishedMaxPct = readingProgressRef.maxPercent
+            val shouldPromptRemove = readLaterRepo != null &&
+                readLaterInQueueRef.inQueue &&
+                finishedMaxPct >= 90 &&
+                finishedUrl.isNotBlank()
             // 离开页面:进度落库要在 destroy 前读(scrollY 随 destroy 失效)
             flushReadingProgress()
+            if (shouldPromptRemove && readLaterRepo != null) {
+                UiToasts.show(
+                    context.getString(R.string.read_later_finished_prompt),
+                    context.getString(R.string.read_later_finished_action_remove)
+                ) {
+                    readLaterRepo.removeAsync(finishedUrl)
+                }
+            }
             webViewRef.web?.let { web ->
                 web.removeJavascriptInterface("AndroidBlobSaver")
                 web.removeJavascriptInterface(IMAGE_LIGHTBOX_JS_NAME)
@@ -566,6 +600,7 @@ fun WebViewScreen(
                 )
                 return@launch
             }
+            var lastUiPushMs = 0L
             val result = summaryRepo.summarize(
                 url = targetUrl,
                 title = targetTitle,
@@ -573,7 +608,22 @@ fun WebViewScreen(
                 lang = summaryLang,
                 config = aiConfig,
                 source = source,
-                forceRefresh = forceRefresh
+                forceRefresh = forceRefresh,
+                onStreamProgress = { reasoning, content ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastUiPushMs >= 80L || (content.isNotEmpty() && lastUiPushMs == 0L)) {
+                        lastUiPushMs = now
+                        scope.launch {
+                            if (currentUrl == targetUrl && summaryState is AiSummaryUiState.Loading) {
+                                summaryState = AiSummaryUiState.Loading(
+                                    thinkingEnabled = aiConfig.summaryThinkingEnabled,
+                                    streamingReasoning = reasoning,
+                                    streamingContentChars = content.length
+                                )
+                            }
+                        }
+                    }
+                }
             )
             if (currentUrl != targetUrl) return@launch
             result
@@ -597,6 +647,57 @@ fun WebViewScreen(
         }
     }
 
+    /** 启动或续译阅读页原位双语翻译；[continueRemaining]=true 时复用已有译文从截断点续译。 */
+    fun runTranslate(continueRemaining: Boolean) {
+        if (!aiConfig.isReady) {
+            showAiConfigDialog = true
+            return
+        }
+        if (translating) return
+        val web = webViewRef.web ?: return
+        translateJobRef.job = scope.launch {
+            translating = true
+            translateProgress = null
+            if (!continueRemaining) {
+                translateMode = TranslateDisplayMode.Bilingual
+                translateRemainingBlocks = 0
+            }
+            try {
+                val texts = extractBlockTexts(web)
+                if (texts.isNullOrEmpty() || texts.all { it.isBlank() }) {
+                    toast(context.getString(R.string.webview_toast_nothing_to_translate))
+                    return@launch
+                }
+                val existing = if (continueRemaining) translateResults else null
+                if (!continueRemaining) {
+                    translateResults = List(texts.size) { null }
+                }
+                val runResult = translateReaderBlocksChunk(
+                    repo = translationRepo,
+                    config = aiConfig,
+                    texts = texts,
+                    existingResults = existing
+                ) { partial, done, total ->
+                    translateResults = partial
+                    translateProgress = done to total
+                    applyInlineTranslations(web, partial, translateMode)
+                }
+                if (runResult.results.none { it != null }) {
+                    translateResults = null
+                    translateRemainingBlocks = 0
+                    toast(context.getString(R.string.translate_failed))
+                } else {
+                    translateResults = runResult.results
+                    translateRemainingBlocks = runResult.remainingCount
+                    applyInlineTranslations(web, runResult.results, translateMode)
+                }
+            } finally {
+                translating = false
+                translateProgress = null
+            }
+        }
+    }
+
     /**
      * 原位双语翻译:抽块 → 逐批翻译 → 每批结果直接注入阅读页 DOM 对应段落下方,
      * 完整保留图片/代码块/表格与超链接。已有译文时循环切换双语/译文/原文三态。
@@ -612,34 +713,62 @@ fun WebViewScreen(
             switchTranslateMode(translateMode.next())
             return
         }
-        val web = webViewRef.web ?: return
-        translateJobRef.job = scope.launch {
-            translating = true
-            translateProgress = null
-            translateMode = TranslateDisplayMode.Bilingual
-            try {
-                val texts = extractBlockTexts(web)
-                if (texts.isNullOrEmpty() || texts.all { it.isBlank() }) {
-                    toast(context.getString(R.string.webview_toast_nothing_to_translate))
-                    return@launch
+        runTranslate(continueRemaining = false)
+    }
+
+    /** 划词 AI 解释:流式调用 DeepSeek 结合当前段落解释选中术语/句子。 */
+    fun startAiExplain(selected: String, paragraphContext: String) {
+        if (!aiConfig.isReady) {
+            showAiConfigDialog = true
+            return
+        }
+        explainTarget = selected to paragraphContext
+        explainState = AiExplainUiState.Streaming("")
+        explainJobRef.job?.cancel()
+        explainJobRef.job = scope.launch {
+            val isEnglish = summaryLang == "en"
+            val (sysPrompt, userPrompt) = buildExplainPrompts(
+                selectedText = selected,
+                paragraphContext = paragraphContext,
+                pageTitle = pageTitle,
+                isEnglish = isEnglish
+            )
+            val acc = StringBuilder()
+            var lastPushMs = 0L
+            val result = explainChatClient.chatStream(
+                config = aiConfig,
+                system = sysPrompt,
+                user = userPrompt,
+                temperature = 0.3,
+                longOutput = false,
+                thinking = AiChatClient.ThinkingOption.Disabled
+            ) { contentDelta, _ ->
+                if (contentDelta.isNotEmpty()) {
+                    acc.append(contentDelta)
+                    val now = System.currentTimeMillis()
+                    if (now - lastPushMs >= 60L) {
+                        lastPushMs = now
+                        val snapshot = acc.toString()
+                        scope.launch {
+                            if (explainState is AiExplainUiState.Streaming) {
+                                explainState = AiExplainUiState.Streaming(snapshot)
+                            }
+                        }
+                    }
                 }
-                translateResults = List(texts.size) { null }
-                val finalResults = translateReaderBlocks(translationRepo, aiConfig, texts) { partial, done, total ->
-                    translateResults = partial
-                    translateProgress = done to total
-                    applyInlineTranslations(web, partial, translateMode)
-                }
-                if (finalResults.none { it != null }) {
-                    translateResults = null
-                    toast(context.getString(R.string.translate_failed))
-                } else {
-                    translateResults = finalResults
-                    applyInlineTranslations(web, finalResults, translateMode)
-                }
-            } finally {
-                translating = false
-                translateProgress = null
             }
+            result
+                .onSuccess { chat ->
+                    explainUsageStore.record(
+                        model = aiConfig.model,
+                        promptTokens = chat.promptTokens,
+                        completionTokens = chat.completionTokens
+                    )
+                    explainState = AiExplainUiState.Success(chat.content)
+                }
+                .onFailure { e ->
+                    explainState = AiExplainUiState.Error(e.toUiError(context).message)
+                }
         }
     }
 
@@ -674,6 +803,8 @@ fun WebViewScreen(
         readLaterRepo?.observeByUrl(currentUrl) ?: kotlinx.coroutines.flow.flowOf(null)
     }.collectAsStateWithLifecycle(initialValue = null)
     val inReadLater = readLaterEntity != null
+    readLaterInQueueRef.inQueue = inReadLater
+    readLaterInQueueRef.url = currentUrl
     val haptics = rememberHaptics()
     val hasInlineTranslation = translateResults?.any { it != null } == true
 
@@ -869,6 +1000,9 @@ fun WebViewScreen(
                         appliedVisualRef.surfaceArgb = webSurfaceArgb
                         appliedVisualRef.dark = darkTheme
                         appliedVisualRef.scale = fontScale
+                        onAiExplainSelected = { selected, paragraph ->
+                            startAiExplain(selected, paragraph)
+                        }
                         onQuoteCardSelected = { quote ->
                             shareQuote = quote
                             shareExcerpt = null
@@ -910,6 +1044,7 @@ fun WebViewScreen(
                             if (pct != readingPercent) readingPercent = pct
                             if (currentUrl.isNotBlank()) {
                                 readingProgressRef.percent = pct
+                                if (pct > readingProgressRef.maxPercent) readingProgressRef.maxPercent = pct
                                 readingProgressRef.url = currentUrl
                             }
                         }
@@ -946,6 +1081,7 @@ fun WebViewScreen(
                                     translating = false
                                     translateProgress = null
                                     translateResults = null
+                                    translateRemainingBlocks = 0
                                     translateMode = TranslateDisplayMode.Bilingual
                                 }
                                 readerActive = isReader
@@ -1269,6 +1405,10 @@ fun WebViewScreen(
                     progress = translateProgress,
                     mode = translateMode,
                     hasTranslatedContent = hasInlineTranslation,
+                    remainingBlocks = translateRemainingBlocks,
+                    onContinueTranslate = if (translateRemainingBlocks > 0) {
+                        { runTranslate(continueRemaining = true) }
+                    } else null,
                     onSelectMode = { switchTranslateMode(it) },
                     onCopyTranslated = {
                         val text = joinTranslatedText(translateResults)
@@ -1480,6 +1620,31 @@ fun WebViewScreen(
                 summaryJobRef.job?.cancel()
                 summaryState = null
                 showSummarySheet = false
+            }
+        )
+    }
+
+    // 划词 AI 解释底部弹层
+    val activeExplainTarget = explainTarget
+    val activeExplainState = explainState
+    if (activeExplainTarget != null && activeExplainState != null) {
+        AiExplainSheet(
+            selectedText = activeExplainTarget.first,
+            state = activeExplainState,
+            onDismiss = {
+                explainJobRef.job?.cancel()
+                explainTarget = null
+                explainState = null
+            },
+            onRetry = { startAiExplain(activeExplainTarget.first, activeExplainTarget.second) },
+            onCopy = { text ->
+                copyToClipboard(context, text)
+                toast(context.getString(R.string.webview_explain_copied))
+            },
+            onCancel = {
+                explainJobRef.job?.cancel()
+                explainTarget = null
+                explainState = null
             }
         )
     }

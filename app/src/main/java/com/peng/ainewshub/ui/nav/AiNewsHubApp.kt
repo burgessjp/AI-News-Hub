@@ -486,6 +486,7 @@ internal fun AiNewsHubApp(
                             // 根容器 = 唯一根页「今天」;二级页结构上不含常驻导航件
                             is Screen.RootShell -> TodayRoot(
                                 nav = nav,
+                                readLaterRepo = readLaterRepo,
                                 onOpenUrl = openUrl
                             )
                             is Screen.Secondary -> PageView(

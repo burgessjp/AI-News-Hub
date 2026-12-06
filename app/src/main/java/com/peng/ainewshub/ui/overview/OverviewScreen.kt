@@ -7,8 +7,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -229,11 +231,13 @@ internal fun digestHeadline(context: Context, digest: OverviewDigest): String {
  * 顶部 3dp 报纸红领口线 + 柔红「头条」徽章 + 来源色点/指标 + 大号标题(titleItem) + 推荐理由。
  * 支持已读弱化、新上榜淡红闪现与长按动作菜单。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BreakingHeroCard(
     entry: OverviewEntry,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     isRead: Boolean = false,
     isFresh: Boolean = false,
     // 多条头条横滑时的序号胶囊(如 "1/3"),单条通栏时为 null
@@ -255,9 +259,14 @@ internal fun BreakingHeroCard(
     val isCarousel = positionLabel != null
 
     Box(modifier = modifier.padding(cardPadding)) {
-        AppClickableCard(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth()
+        AppCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.large)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
         ) {
             // 顶部报纸红领口线:建立头版焦点识别
             Box(
@@ -364,12 +373,14 @@ internal fun BreakingHeroCard(
  * 热点行(今日重点 / 过刊共用):[RankBadge] + 标题 + 精简短评 + 来源色点/指标。
  * [isFresh](今天页传入):本批次新上榜的行,闪一次报纸红淡底后褪去。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TopEntryRow(
     rank: Int,
     entry: OverviewEntry,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     // 已读(打开过原文)时标题降透明弱化;推荐理由等强调不受影响
     isRead: Boolean = false,
     // 新上榜(本批次首次出现):触发报纸红淡底闪现
@@ -411,7 +422,10 @@ internal fun TopEntryRow(
                         Modifier.background(cs.primary.copy(alpha = AppAlpha.badgeOverlay * freshAlpha.value))
                     } else Modifier
                 )
-                .clickable(onClick = onClick)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
                 .padding(horizontal = horizontalPadding, vertical = 12.dp)
         ) {
             RankBadge(rank = rank, modifier = Modifier.padding(top = 1.dp))

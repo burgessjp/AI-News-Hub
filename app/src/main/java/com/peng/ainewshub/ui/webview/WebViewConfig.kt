@@ -97,6 +97,7 @@ internal fun WebView.configureWebSettings(darkTheme: Boolean, fontScale: FontSca
  */
 internal class SelectionWebView(context: Context) : WebView(context) {
 
+    var onAiExplainSelected: ((selected: String, context: String) -> Unit)? = null
     var onQuoteCardSelected: ((String) -> Unit)? = null
     var onCopyQuoteSelected: ((String) -> Unit)? = null
 
@@ -126,6 +127,13 @@ internal class SelectionWebView(context: Context) : WebView(context) {
 
             override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                 when (item.itemId) {
+                    MENU_ID_AI_EXPLAIN -> {
+                        readCurrentSelectionWithContext { text, paragraph ->
+                            mode.finish()
+                            if (text != null) onAiExplainSelected?.invoke(text, paragraph)
+                        }
+                        return true
+                    }
                     MENU_ID_QUOTE_CARD -> {
                         // 必须先异步读完选区再 finish ActionMode —— finish 会立刻清空
                         // Chromium 选区,若同步调用会导致 window.getSelection() 返回空串
@@ -160,11 +168,19 @@ internal class SelectionWebView(context: Context) : WebView(context) {
         }
 
     private fun addSelectionItems(menu: Menu) {
+        if (menu.findItem(MENU_ID_AI_EXPLAIN) == null) {
+            menu.add(
+                Menu.NONE,
+                MENU_ID_AI_EXPLAIN,
+                0,
+                context.getString(R.string.webview_selection_ai_explain)
+            )
+        }
         if (menu.findItem(MENU_ID_QUOTE_CARD) == null) {
             menu.add(
                 Menu.NONE,
                 MENU_ID_QUOTE_CARD,
-                0,
+                1,
                 context.getString(R.string.webview_selection_quote_card)
             )
         }
@@ -172,7 +188,7 @@ internal class SelectionWebView(context: Context) : WebView(context) {
             menu.add(
                 Menu.NONE,
                 MENU_ID_COPY_QUOTE,
-                1,
+                2,
                 context.getString(R.string.webview_selection_copy_quote)
             )
         }
@@ -189,7 +205,36 @@ internal class SelectionWebView(context: Context) : WebView(context) {
         }
     }
 
+    /** 读取选区文本及其所在块级元素的上下文（截断至 600 字符），供「AI 解释」结合语境作答。 */
+    private fun readCurrentSelectionWithContext(onReady: (selected: String?, paragraph: String) -> Unit) {
+        val js = """
+            (function(){
+              try {
+                var s = window.getSelection();
+                if (!s || s.rangeCount === 0) return JSON.stringify({text:'',ctx:''});
+                var text = s.toString() || '';
+                var node = s.getRangeAt(0).commonAncestorContainer;
+                var el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+                while (el && el.tagName && !/^(P|LI|BLOCKQUOTE|H1|H2|H3|H4|TD|DIV|ARTICLE)$/i.test(el.tagName)) {
+                  el = el.parentElement;
+                }
+                var ctx = el ? (el.innerText || '') : '';
+                if (ctx.length > 600) ctx = ctx.slice(0, 600);
+                return JSON.stringify({text: text, ctx: ctx});
+              } catch (e) { return JSON.stringify({text:'',ctx:''}); }
+            })();
+        """.trimIndent()
+        evaluateJavascript(js) { raw ->
+            val inner = raw?.let { runCatching { JSONTokener(it).nextValue() as? String }.getOrNull() }
+            val obj = inner?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+            val selected = obj?.optString("text")?.let { normalizeSelectionQuote(it) }
+            val ctx = obj?.optString("ctx").orEmpty().trim()
+            onReady(selected, ctx)
+        }
+    }
+
     private companion object {
+        const val MENU_ID_AI_EXPLAIN = 0x5A1E_0000
         const val MENU_ID_QUOTE_CARD = 0x5A1E_0001
         const val MENU_ID_COPY_QUOTE = 0x5A1E_0002
     }

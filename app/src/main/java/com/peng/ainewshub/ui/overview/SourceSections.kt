@@ -3,6 +3,7 @@ package com.peng.ainewshub.ui.overview
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -175,6 +176,7 @@ internal fun SourceListSheet(
     readUrls: Set<String>,
     onDismiss: () -> Unit,
     onOpenUrl: (url: String, title: String, source: String) -> Unit,
+    onLongClickItem: ((url: String, title: String, source: String) -> Unit)? = null,
     // 直达该源完整榜单二级页(今天页传入;过刊页为 null 隐藏入口)
     onOpenFullList: (() -> Unit)? = null
 ) {
@@ -234,7 +236,10 @@ internal fun SourceListSheet(
                         isRead = item.url.isNotBlank() && item.url in readUrls,
                         onClick = {
                             onOpenUrl(item.url, item.title, SummaryRepository.titleOf(context, source))
-                        }
+                        },
+                        onLongClick = if (onLongClickItem != null && item.url.isNotBlank()) {
+                            { onLongClickItem(item.url, item.title, SummaryRepository.titleOf(context, source)) }
+                        } else null
                     )
                 }
                 is SummaryContent.Plain -> content.text.lines()
@@ -276,6 +281,7 @@ internal fun SourceSectionSkeleton() {
  * v2 结构化条目行(分源区块内):序号(源强调色,24dp 槽与 Top10 成列)+ 富文本行,
  * 已读弱化,可点直达原文。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SourceSummaryItemRow(
     index: Int,
@@ -283,7 +289,8 @@ internal fun SourceSummaryItemRow(
     accent: Color,
     isRead: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
     // desc 降档样式(onSurfaceVariant 灰 + bodySmall 小一号)须在组合上下文取值:
@@ -303,7 +310,11 @@ internal fun SourceSummaryItemRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (item.url.isNotBlank()) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (item.url.isNotBlank()) {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else Modifier
+            )
             .padding(horizontal = 18.dp, vertical = 5.dp)
     ) {
         // 序号列:24dp 固定槽 + 12dp 间距,与 Top10 正文起点成列(54dp);

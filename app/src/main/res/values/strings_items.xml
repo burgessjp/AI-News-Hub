@@ -140,4 +140,14 @@
     <string name="read_later_action_paste">粘贴</string>
     <string name="read_later_add_invalid">未识别到有效的 http/https 链接</string>
     <string name="read_later_clipboard_empty">剪贴板为空</string>
+    <string name="read_later_bucket_today">今天</string>
+    <string name="read_later_bucket_yesterday">昨天</string>
+    <string name="read_later_bucket_last_7_days">近 7 天</string>
+    <string name="read_later_bucket_earlier">更早</string>
+    <string name="read_later_view_summary">查看 AI 总结</string>
+    <string name="read_later_finished_prompt">已读完，移出稍后读？</string>
+    <string name="read_later_finished_action_remove">移出</string>
+    <string name="feed_menu_add_read_later">加入稍后读</string>
+    <string name="feed_menu_copy_link">复制链接</string>
+    <string name="feed_toast_link_copied">已复制链接</string>
 </resources>

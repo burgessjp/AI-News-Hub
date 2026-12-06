@@ -101,6 +101,11 @@ class ReadLaterRepository(
     /** 删除单条（移出稍后读）。 */
     suspend fun delete(url: String) = dao.delete(url)
 
+    /** 异步移出稍后读（供 WebView 退出后的轻提示回调安全调用，脱离页面协程作用域）。 */
+    fun removeAsync(url: String) {
+        bgScope.launch { dao.delete(url) }
+    }
+
     /** 原样恢复一条记录（撤销移出用），保留原 addedAt。 */
     suspend fun restore(entity: ReadLaterEntity) = dao.upsert(entity)
 

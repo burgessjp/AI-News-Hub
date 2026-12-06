@@ -89,6 +89,9 @@ class ArticleSummaryRepository(
     /** 分页总结列表（按生成时间倒序）。 */
     fun observePage(limit: Int): Flow<List<ArticleSummaryEntity>> = dao.observePage(limit)
 
+    /** 全部总结记录流（按生成时间倒序，供稍后读等列表联动展示）。 */
+    fun observeAll(): Flow<List<ArticleSummaryEntity>> = dao.observeAll()
+
     /** 总结总数流。 */
     fun observeCount(): Flow<Int> = dao.observeCount()
 
@@ -133,7 +136,8 @@ class ArticleSummaryRepository(
         lang: String,
         config: AiConfig,
         source: String? = null,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        onStreamProgress: ((reasoning: String, content: String) -> Unit)? = null
     ): Result<ArticleSummary> {
         val clean = cleanShareUrl(url)
         val normLang = normalizeSummaryLang(lang)
@@ -165,15 +169,34 @@ class ArticleSummaryRepository(
                 val systemPrompt = if (isEnglish) SYSTEM_PROMPT_EN else SYSTEM_PROMPT_ZH
                 val userPrompt = buildUserPrompt(title, prepared.text, isEnglish)
 
-                val chatResult = chatClient.chat(
-                    config = summaryConfig,
-                    system = systemPrompt,
-                    user = userPrompt,
-                    temperature = 0.3,
-                    longOutput = true,
-                    thinking = thinking
-                ).getOrElse { e ->
-                    return@withLock Result.failure(e)
+                val chatResult = if (onStreamProgress != null) {
+                    val accReasoning = StringBuilder()
+                    val accContent = StringBuilder()
+                    chatClient.chatStream(
+                        config = summaryConfig,
+                        system = systemPrompt,
+                        user = userPrompt,
+                        temperature = 0.3,
+                        longOutput = true,
+                        thinking = thinking
+                    ) { contentDelta, reasoningDelta ->
+                        if (reasoningDelta.isNotEmpty()) accReasoning.append(reasoningDelta)
+                        if (contentDelta.isNotEmpty()) accContent.append(contentDelta)
+                        onStreamProgress(accReasoning.toString(), accContent.toString())
+                    }.getOrElse { e ->
+                        return@withLock Result.failure(e)
+                    }
+                } else {
+                    chatClient.chat(
+                        config = summaryConfig,
+                        system = systemPrompt,
+                        user = userPrompt,
+                        temperature = 0.3,
+                        longOutput = true,
+                        thinking = thinking
+                    ).getOrElse { e ->
+                        return@withLock Result.failure(e)
+                    }
                 }
 
                 usageStore.record(

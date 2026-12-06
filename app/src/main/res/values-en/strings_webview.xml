@@ -121,4 +121,12 @@
     <string name="webview_menu_read_later_remove">Remove from Read Later</string>
     <string name="webview_toast_read_later_added">Added to Read Later</string>
     <string name="webview_toast_read_later_removed">Removed from Read Later</string>
+
+    <!-- ===== Streaming summary / Selection AI explain / Continue translation ===== -->
+    <string name="webview_summary_streaming_writing">Organizing takeaways…</string>
+    <string name="webview_selection_ai_explain">AI Explain</string>
+    <string name="webview_explain_sheet_title">AI Explain</string>
+    <string name="webview_explain_loading">Explaining…</string>
+    <string name="webview_explain_copied">Explanation copied</string>
+    <string name="webview_tr_continue">Continue</string>
 </resources>

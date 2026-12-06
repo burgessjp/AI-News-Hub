@@ -137,4 +137,64 @@ class AiChatClientTest {
         assertEquals("enabled", firstBody.getJSONObject("thinking").getString("type"))
         assertFalse(firstBody.has("reasoning_effort"))
     }
+
+    @Test
+    fun `parseSseDataLine 解析增量正文思考链用量与结束标记`() {
+        assertEquals(null, parseSseDataLine(""))
+        assertEquals(null, parseSseDataLine(": keep-alive"))
+        assertEquals(null, parseSseDataLine("event: ping"))
+        assertTrue(parseSseDataLine("data: [DONE]")?.isDone == true)
+
+        val delta = parseSseDataLine(
+            """data: {"choices":[{"delta":{"reasoning_content":"思路","content":"正文"}}],"usage":{"prompt_tokens":12,"completion_tokens":8}}"""
+        )
+        assertEquals("正文", delta?.content)
+        assertEquals("思路", delta?.reasoning)
+        assertEquals(12, delta?.promptTokens)
+        assertEquals(8, delta?.completionTokens)
+        assertFalse(delta?.isDone == true)
+    }
+
+    @Test
+    fun `chatStream 流式聚合思维链正文与用量且携带 stream 参数`() = runBlocking {
+        val sse = buildString {
+            appendLine("""data: {"choices":[{"delta":{"reasoning_content":"先看"}}]}""")
+            appendLine()
+            appendLine("""data: {"choices":[{"delta":{"reasoning_content":"标题"}}]}""")
+            appendLine("""data: {"choices":[{"delta":{"content":"核心"}}]}""")
+            appendLine("""data: {"choices":[{"delta":{"content":"结论"}}]}""")
+            appendLine("""data: {"choices":[],"usage":{"prompt_tokens":80,"completion_tokens":30}}""")
+            appendLine("data: [DONE]")
+        }
+        server.enqueue(
+            MockResponse()
+                .addHeader("Content-Type", "text/event-stream")
+                .setBody(sse)
+        )
+
+        val receivedContent = StringBuilder()
+        val receivedReasoning = StringBuilder()
+        val result = AiChatClient().chatStream(
+            config = config(),
+            system = "sys",
+            user = "usr",
+            thinking = AiChatClient.ThinkingOption.Enabled(AiReasoningEffort.LOW)
+        ) { c, r ->
+            receivedContent.append(c)
+            receivedReasoning.append(r)
+        }
+
+        assertTrue(result.isSuccess)
+        val chat = result.getOrThrow()
+        assertEquals("核心结论", chat.content)
+        assertEquals("先看标题", chat.reasoningContent)
+        assertEquals("核心结论", receivedContent.toString())
+        assertEquals("先看标题", receivedReasoning.toString())
+        assertEquals(80, chat.promptTokens)
+        assertEquals(30, chat.completionTokens)
+
+        val reqBody = JSONObject(server.takeRequest().body.readUtf8())
+        assertTrue(reqBody.getBoolean("stream"))
+        assertTrue(reqBody.getJSONObject("stream_options").getBoolean("include_usage"))
+    }
 }

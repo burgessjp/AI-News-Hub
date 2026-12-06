@@ -281,30 +281,62 @@ internal fun joinTranslatedText(results: List<String?>?): String =
         .mapNotNull { it?.trim()?.takeIf { s -> s.isNotEmpty() } }
         .joinToString("\n\n")
 
+/** 本批待翻译索引与执行完本批后仍剩余的未翻译非空块数。 */
+internal data class TranslationBatchPlan(
+    val indices: List<Int>,
+    val remainingAfterBatch: Int
+)
+
 /**
- * 整页翻译:逐块调 [TranslationRepository.translate](自带 sha256 缓存与用量统计),
+ * 计算下一批待翻译的段落索引（跳过空白块与已有译文块），单批字符上限 [maxChars]。
+ * 返回本批索引列表及本批结束后仍剩余的未译块数，供长文「继续翻译」按需续译。
+ */
+internal fun selectTranslationBatch(
+    texts: List<String>,
+    existingResults: List<String?>? = null,
+    maxChars: Int = MAX_TRANSLATE_CHARS
+): TranslationBatchPlan {
+    val indices = mutableListOf<Int>()
+    var chars = 0
+    var remaining = 0
+    texts.forEachIndexed { i, t ->
+        if (t.isBlank()) return@forEachIndexed
+        val alreadyTranslated = existingResults != null && i < existingResults.size && !existingResults[i].isNullOrBlank()
+        if (alreadyTranslated) return@forEachIndexed
+        if (chars < maxChars) {
+            indices += i
+            chars += t.length
+        } else {
+            remaining += 1
+        }
+    }
+    return TranslationBatchPlan(indices = indices, remainingAfterBatch = remaining)
+}
+
+/** 一次分批翻译的执行结果（累计完整译文数组 + 仍剩余未译块数）。 */
+internal data class ReaderTranslateResult(
+    val results: List<String?>,
+    val remainingCount: Int
+)
+
+/**
+ * 整页翻译（支持续译）:逐块调 [TranslationRepository.translate](自带 sha256 缓存与用量统计),
  * 每批 [TRANSLATE_BATCH] 块并发,批间经 [onBatch] 回传当前完整结果数组,
  * 调用方据此原位渐进写入阅读页 DOM,用户能看到逐段出译文。
  */
-suspend fun translateReaderBlocks(
+internal suspend fun translateReaderBlocksChunk(
     repo: TranslationRepository,
     config: AiConfig,
     texts: List<String>,
+    existingResults: List<String?>? = null,
     onBatch: (partial: List<String?>, done: Int, total: Int) -> Unit
-): List<String?> {
-    val results = arrayOfNulls<String>(texts.size)
-    val budget = run {
-        val indices = mutableListOf<Int>()
-        var chars = 0
-        texts.forEachIndexed { i, t ->
-            if (t.isNotBlank() && chars < MAX_TRANSLATE_CHARS) {
-                indices += i
-                chars += t.length
-            }
-        }
-        indices
+): ReaderTranslateResult {
+    val results = Array<String?>(texts.size) { i ->
+        existingResults?.getOrNull(i)
     }
-    if (budget.isEmpty()) return results.toList()
+    val plan = selectTranslationBatch(texts, existingResults)
+    val budget = plan.indices
+    if (budget.isEmpty()) return ReaderTranslateResult(results.toList(), plan.remainingAfterBatch)
 
     var done = 0
     try {
@@ -322,8 +354,18 @@ suspend fun translateReaderBlocks(
     } finally {
         runCatching { repo.flush() }
     }
-    return results.toList()
+    return ReaderTranslateResult(results.toList(), plan.remainingAfterBatch)
 }
+
+/**
+ * 兼容旧签名入口：单批从头翻译。
+ */
+suspend fun translateReaderBlocks(
+    repo: TranslationRepository,
+    config: AiConfig,
+    texts: List<String>,
+    onBatch: (partial: List<String?>, done: Int, total: Int) -> Unit
+): List<String?> = translateReaderBlocksChunk(repo, config, texts, null, onBatch).results
 
 private fun htmlEscape(text: String): String = buildString(text.length) {
     text.forEach { c ->

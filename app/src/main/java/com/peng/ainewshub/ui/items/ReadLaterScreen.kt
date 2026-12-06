@@ -64,26 +64,37 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
+import com.peng.ainewshub.data.db.ArticleSummaryEntity
 import com.peng.ainewshub.data.db.ReadLaterEntity
+import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
 import com.peng.ainewshub.data.repo.ReadLaterRepository
+import com.peng.ainewshub.data.repo.formatSummaryForCopy
 import com.peng.ainewshub.data.repo.hostOf
+import com.peng.ainewshub.data.repo.toArticleSummary
 import com.peng.ainewshub.ui.EmptyState
+import com.peng.ainewshub.ui.ReadLaterTimeBucket
 import com.peng.ainewshub.ui.ReadLaterViewModel
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppDialog
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.TopBarIconButton
+import com.peng.ainewshub.ui.components.copyToClipboard
 import com.peng.ainewshub.ui.components.functionalCardColor
 import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.rememberHaptics
+import com.peng.ainewshub.ui.groupReadLaterByTime
 import com.peng.ainewshub.ui.nav.extractSharedLink
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import com.peng.ainewshub.ui.webview.AiSummarySheet
+import com.peng.ainewshub.ui.webview.AiSummaryUiState
+import com.peng.ainewshub.ui.webview.cleanShareUrl
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -101,24 +112,51 @@ fun ReadLaterScreen(
     readLaterRepo: ReadLaterRepository,
     favoritesRepo: FavoritesRepository,
     browseHistoryRepo: BrowseHistoryRepository,
+    articleSummaryRepo: ArticleSummaryRepository? = null,
     onBack: () -> Unit,
     onOpenUrl: (String, String, String?) -> Unit,
     listState: LazyListState,
     vm: ReadLaterViewModel = viewModel(
         key = "read_later",
-        factory = ReadLaterViewModel.Factory(readLaterRepo, favoritesRepo, browseHistoryRepo)
+        factory = ReadLaterViewModel.Factory(readLaterRepo, favoritesRepo, browseHistoryRepo, articleSummaryRepo)
     )
 ) {
     val items by vm.items.collectAsStateWithLifecycle()
     val count by vm.count.collectAsStateWithLifecycle()
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
     val readProgress by vm.readProgress.collectAsStateWithLifecycle()
+    val summariesByCleanUrl by vm.summariesByCleanUrl.collectAsStateWithLifecycle()
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var activeSummary by remember { mutableStateOf<ArticleSummaryEntity?>(null) }
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val externalSourceLabel = stringResource(R.string.read_later_source_external)
+
+    activeSummary?.let { entity ->
+        val summary = remember(entity) { entity.toArticleSummary(fromCache = true) }
+        AiSummarySheet(
+            title = entity.title,
+            host = entity.host,
+            state = AiSummaryUiState.Success(summary),
+            onDismiss = { activeSummary = null },
+            onCopy = { s ->
+                val text = formatSummaryForCopy(
+                    title = entity.title,
+                    url = entity.url,
+                    summary = s,
+                    isEnglish = entity.lang.startsWith("en", ignoreCase = true)
+                )
+                copyToClipboard(context, text)
+                UiToasts.show(context.getString(R.string.common_copied))
+            },
+            onOpenOriginal = {
+                activeSummary = null
+                onOpenUrl(entity.url, entity.title, entity.source)
+            }
+        )
+    }
 
     if (showAddDialog) {
         AddReadLaterDialog(
@@ -196,9 +234,11 @@ fun ReadLaterScreen(
                 ReadLaterList(
                     items = items,
                     readProgress = readProgress,
+                    summariesByCleanUrl = summariesByCleanUrl,
                     hasMore = hasMore,
                     listState = listState,
                     onClick = { e -> onOpenUrl(e.url, e.title, e.source) },
+                    onOpenSummary = { entity -> activeSummary = entity },
                     onMarkDone = { e ->
                         haptics.confirm()
                         vm.remove(e.url)
@@ -230,9 +270,11 @@ fun ReadLaterScreen(
 private fun ReadLaterList(
     items: List<ReadLaterEntity>,
     readProgress: Map<String, Int>,
+    summariesByCleanUrl: Map<String, ArticleSummaryEntity>,
     hasMore: Boolean,
     listState: LazyListState,
     onClick: (ReadLaterEntity) -> Unit,
+    onOpenSummary: (ArticleSummaryEntity) -> Unit,
     onMarkDone: (ReadLaterEntity) -> Unit,
     onMoveToFavorites: (ReadLaterEntity) -> Unit,
     onLoadMore: () -> Unit
@@ -248,27 +290,40 @@ private fun ReadLaterList(
         if (reachedBottom && hasMore) onLoadMore()
     }
 
+    val grouped = remember(items) { groupReadLaterByTime(items) }
+    val showGroupHeaders = grouped.size > 1
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 8.dp)
     ) {
-        items(items = items, key = { e -> e.url }) { e ->
-            val visited = e.url in readProgress
-            val progress = readProgress[e.url] ?: 0
-            ReadLaterRow(
-                entity = e,
-                visited = visited,
-                progress = progress,
-                onClick = { onClick(e) },
-                onMarkDone = { onMarkDone(e) },
-                onMoveToFavorites = { onMoveToFavorites(e) },
-                modifier = Modifier.animateItem(
-                    fadeInSpec = null,
-                    fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
-                    placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+        grouped.forEach { (bucket, groupItems) ->
+            if (showGroupHeaders) {
+                item(key = "header_${bucket.name}") {
+                    SectionHeader(title = readLaterBucketLabel(bucket))
+                }
+            }
+            items(items = groupItems, key = { e -> e.url }) { e ->
+                val visited = e.url in readProgress
+                val progress = readProgress[e.url] ?: 0
+                val summaryEntity = summariesByCleanUrl[cleanShareUrl(e.url)]
+                ReadLaterRow(
+                    entity = e,
+                    visited = visited,
+                    progress = progress,
+                    hasSummary = summaryEntity != null,
+                    onClick = { onClick(e) },
+                    onOpenSummary = summaryEntity?.let { s -> { onOpenSummary(s) } },
+                    onMarkDone = { onMarkDone(e) },
+                    onMoveToFavorites = { onMoveToFavorites(e) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
+                        placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+                    )
                 )
-            )
+            }
         }
         if (items.isNotEmpty()) {
             item(key = "footer") {
@@ -278,13 +333,23 @@ private fun ReadLaterList(
     }
 }
 
+@Composable
+private fun readLaterBucketLabel(bucket: ReadLaterTimeBucket): String = when (bucket) {
+    ReadLaterTimeBucket.TODAY -> stringResource(R.string.read_later_bucket_today)
+    ReadLaterTimeBucket.YESTERDAY -> stringResource(R.string.read_later_bucket_yesterday)
+    ReadLaterTimeBucket.LAST_7_DAYS -> stringResource(R.string.read_later_bucket_last_7_days)
+    ReadLaterTimeBucket.EARLIER -> stringResource(R.string.read_later_bucket_earlier)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReadLaterRow(
     entity: ReadLaterEntity,
     visited: Boolean,
     progress: Int,
+    hasSummary: Boolean,
     onClick: () -> Unit,
+    onOpenSummary: (() -> Unit)?,
     onMarkDone: () -> Unit,
     onMoveToFavorites: () -> Unit,
     modifier: Modifier = Modifier
@@ -384,8 +449,23 @@ private fun ReadLaterRow(
                 }
             }
 
-            // 快捷操作：转入收藏 + 标为已读并移出
+            // 快捷操作：AI 总结复看（若已有）+ 转入收藏 + 标为已读并移出
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (hasSummary && onOpenSummary != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenSummary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "✦",
+                            style = AppText.titleItem,
+                            color = cs.primary
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .size(34.dp)

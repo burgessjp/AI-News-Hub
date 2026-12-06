@@ -295,6 +295,7 @@ internal fun PageView(
             readLaterRepo = env.readLaterRepo,
             favoritesRepo = env.favoritesRepo,
             browseHistoryRepo = env.browseHistoryRepo,
+            articleSummaryRepo = env.articleSummaryRepo,
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
             listState = rememberLazyListState()

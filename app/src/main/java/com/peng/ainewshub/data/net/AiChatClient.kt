@@ -2,6 +2,9 @@ package com.peng.ainewshub.data.net
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -12,8 +15,42 @@ import com.peng.ainewshub.data.AppException
 import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiReasoningEffort
 
+/** 单条 SSE `data:` 行的解析结果（流式增量 + 可选 usage）。 */
+internal data class SseDelta(
+    val content: String = "",
+    val reasoning: String = "",
+    val promptTokens: Int? = null,
+    val completionTokens: Int? = null,
+    val isDone: Boolean = false
+)
+
 /**
- * OpenAI 兼容 chat 调用统一出口 —— App 内所有端侧 AI 功能(翻译、网页总结等)
+ * 解析一条 OpenAI / DeepSeek 兼容的 SSE 行。
+ * 非 `data:` 行或无效 JSON 返回 null；`data: [DONE]` 返回 `SseDelta(isDone = true)`。
+ */
+internal fun parseSseDataLine(line: String): SseDelta? {
+    val trimmed = line.trim()
+    if (!trimmed.startsWith("data:")) return null
+    val payload = trimmed.removePrefix("data:").trim()
+    if (payload.isEmpty()) return null
+    if (payload == "[DONE]") return SseDelta(isDone = true)
+    val root = runCatching { JSONObject(payload) }.getOrNull() ?: return null
+    val delta = root.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
+    val content = delta?.optString("content")?.takeIf { it != "null" }.orEmpty()
+    val reasoning = delta?.optString("reasoning_content")?.takeIf { it != "null" }.orEmpty()
+    val usage = root.optJSONObject("usage")
+    val promptTokens = if (usage != null && usage.has("prompt_tokens")) usage.optInt("prompt_tokens") else null
+    val completionTokens = if (usage != null && usage.has("completion_tokens")) usage.optInt("completion_tokens") else null
+    return SseDelta(
+        content = content,
+        reasoning = reasoning,
+        promptTokens = promptTokens,
+        completionTokens = completionTokens
+    )
+}
+
+/**
+ * OpenAI 兼容 chat 调用统一出口 —— App 内所有端侧 AI 功能(翻译、网页总结、划词解释等)
  * 都经此访问用户在「设置 → AI 服务」里配置的服务([AiConfig]),不各自实现 HTTP。
  *
  * URL 约定:[AiConfig.effectiveBaseUrl](含版本段,如 `https://api.deepseek.com/v1`)
@@ -47,16 +84,7 @@ class AiChatClient {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     /**
-     * 发起一次 chat completions 请求。
-     *
-     * @param config 用户配置(必须 [AiConfig.isReady] 或 [AiConfig.isSummaryReady],由调用方保证)
-     * @param system system prompt
-     * @param user 用户输入文本
-     * @param temperature 采样温度,默认 0.3(仅 [ThinkingOption.Disabled] 生效)
-     * @param longOutput 是否长输出场景(网页总结/思考模式等)。
-     * true 用 [HttpClients.longRead](read 120s);false 用 [HttpClients.base](read 20s)。
-     * 预建常驻 client 复用连接池,避免每次按超时值 newBuilder 建一次性 client。
-     * @param thinking 思考模式控制,默认关闭(翻译/测试连接保持秒级响应)。
+     * 发起一次非流式 chat completions 请求。
      */
     suspend fun chat(
         config: AiConfig,
@@ -66,9 +94,70 @@ class AiChatClient {
         longOutput: Boolean = false,
         thinking: ThinkingOption = ThinkingOption.Disabled
     ): Result<ChatResult> = runCatching { request(config, system, user, temperature, longOutput, thinking) }
-        // runCatching 会吞 CancellationException:取消须照常抛出(结构化取消),
-        // 否则整页翻译取消时当批请求仍跑完才停
         .onFailure { if (it is CancellationException) throw it }
+
+    /**
+     * 发起一次 SSE 流式 chat completions 请求，增量通过 [onDelta] 回调（IO 线程），
+     * 完成后返回完整聚合的 [ChatResult]。取消协程会立刻取消底层 OkHttp Call。
+     */
+    suspend fun chatStream(
+        config: AiConfig,
+        system: String,
+        user: String,
+        temperature: Double = 0.3,
+        longOutput: Boolean = true,
+        thinking: ThinkingOption = ThinkingOption.Disabled,
+        onDelta: (contentDelta: String, reasoningDelta: String) -> Unit
+    ): Result<ChatResult> = runCatching {
+        requestStream(config, system, user, temperature, longOutput, thinking, onDelta)
+    }.onFailure { if (it is CancellationException) throw it }
+
+    private fun buildRequestBody(
+        config: AiConfig,
+        system: String,
+        user: String,
+        temperature: Double,
+        thinking: ThinkingOption,
+        stream: Boolean
+    ): JSONObject = JSONObject().apply {
+        put("model", config.model)
+        if (stream) {
+            put("stream", true)
+            put("stream_options", JSONObject().apply { put("include_usage", true) })
+        }
+        when (thinking) {
+            ThinkingOption.Disabled -> {
+                put("temperature", temperature)
+                put("thinking", JSONObject().apply { put("type", "disabled") })
+            }
+            is ThinkingOption.Enabled -> {
+                put("thinking", JSONObject().apply { put("type", "enabled") })
+                val effort = thinking.effort.effectiveFor(config.provider).apiValue
+                if (effort != null) {
+                    put("reasoning_effort", effort)
+                }
+            }
+        }
+        put("messages", JSONArray().apply {
+            put(JSONObject().apply {
+                put("role", "system")
+                put("content", system)
+            })
+            put(JSONObject().apply {
+                put("role", "user")
+                put("content", user)
+            })
+        })
+    }
+
+    private fun buildRequest(config: AiConfig, body: JSONObject, stream: Boolean): Request =
+        Request.Builder()
+            .url("${config.effectiveBaseUrl.trimEnd('/')}/chat/completions")
+            .header("Authorization", "Bearer ${config.apiKey}")
+            .header("Content-Type", "application/json")
+            .apply { if (stream) header("Accept", "text/event-stream") }
+            .post(body.toString().toRequestBody(jsonMedia))
+            .build()
 
     private suspend fun request(
         config: AiConfig,
@@ -78,50 +167,11 @@ class AiChatClient {
         longOutput: Boolean,
         thinking: ThinkingOption
     ): ChatResult = withContext(Dispatchers.IO) {
-        val body = JSONObject().apply {
-            put("model", config.model)
-            when (thinking) {
-                ThinkingOption.Disabled -> {
-                    put("temperature", temperature)
-                    // DeepSeek 推理模型(deepseek-v4-flash/pro)默认 thinking=high,
-                    // 单次翻译请求会因思维链耗时 60-100s 撞穿 20s readTimeout。
-                    // 翻译等快场景一律注入 thinking=disabled:对 DeepSeek 关闭推理链回到秒级;
-                    // GLM / 自建 OpenAI 兼容服务按规范忽略未知字段(实测无 400)。
-                    put("thinking", JSONObject().apply { put("type", "disabled") })
-                }
-                is ThinkingOption.Enabled -> {
-                    // 思考模式下不传 temperature(DeepSeek 忽略,部分 OpenAI 推理模型传参会报 400)
-                    put("thinking", JSONObject().apply { put("type", "enabled") })
-                    val effort = thinking.effort.effectiveFor(config.provider).apiValue
-                    if (effort != null) {
-                        put("reasoning_effort", effort)
-                    }
-                }
-            }
-            put("messages", JSONArray().apply {
-                put(JSONObject().apply {
-                    put("role", "system")
-                    put("content", system)
-                })
-                put(JSONObject().apply {
-                    put("role", "user")
-                    put("content", user)
-                })
-            })
-        }
-
-        val req = Request.Builder()
-            .url("${config.effectiveBaseUrl.trimEnd('/')}/chat/completions")
-            .header("Authorization", "Bearer ${config.apiKey}")
-            .header("Content-Type", "application/json")
-            .post(body.toString().toRequestBody(jsonMedia))
-            .build()
-
-        // 长输出或开启思考模式均用预建 longRead(read 120s),其余用 base(read 20s),复用同一连接池。
+        val body = buildRequestBody(config, system, user, temperature, thinking, stream = false)
+        val req = buildRequest(config, body, stream = false)
         val callClient = if (longOutput || thinking is ThinkingOption.Enabled) HttpClients.longRead else client
         callClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
-                // 401/403 单独归因鉴权失败,其余按服务故障;错误文案见 toUiError 的 error_ai_auth
                 if (resp.code == 401 || resp.code == 403) throw AppException.AiAuth()
                 throw AppException.AiService()
             }
@@ -138,6 +188,62 @@ class AiChatClient {
                 completionTokens = usage?.optInt("completion_tokens") ?: 0,
                 reasoningContent = reasoning
             )
+        }
+    }
+
+    private suspend fun requestStream(
+        config: AiConfig,
+        system: String,
+        user: String,
+        temperature: Double,
+        longOutput: Boolean,
+        thinking: ThinkingOption,
+        onDelta: (contentDelta: String, reasoningDelta: String) -> Unit
+    ): ChatResult = withContext(Dispatchers.IO) {
+        val body = buildRequestBody(config, system, user, temperature, thinking, stream = true)
+        val req = buildRequest(config, body, stream = true)
+        val callClient = if (longOutput || thinking is ThinkingOption.Enabled) HttpClients.longRead else client
+        val call = callClient.newCall(req)
+        val completionHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
+            if (cause is CancellationException) call.cancel()
+        }
+        try {
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    if (resp.code == 401 || resp.code == 403) throw AppException.AiAuth()
+                    throw AppException.AiService()
+                }
+                val source = resp.body?.source() ?: throw AppException.AiService()
+                val contentBuf = StringBuilder()
+                val reasoningBuf = StringBuilder()
+                var promptTokens = 0
+                var completionTokens = 0
+
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val line = source.readUtf8Line() ?: break
+                    val parsed = parseSseDataLine(line) ?: continue
+                    if (parsed.isDone) break
+                    if (parsed.promptTokens != null) promptTokens = parsed.promptTokens
+                    if (parsed.completionTokens != null) completionTokens = parsed.completionTokens
+                    if (parsed.content.isNotEmpty() || parsed.reasoning.isNotEmpty()) {
+                        if (parsed.content.isNotEmpty()) contentBuf.append(parsed.content)
+                        if (parsed.reasoning.isNotEmpty()) reasoningBuf.append(parsed.reasoning)
+                        onDelta(parsed.content, parsed.reasoning)
+                    }
+                }
+
+                val finalContent = contentBuf.toString().trim()
+                if (finalContent.isBlank()) throw AppException.AiService()
+                ChatResult(
+                    content = finalContent,
+                    promptTokens = promptTokens,
+                    completionTokens = completionTokens,
+                    reasoningContent = reasoningBuf.toString().trim()
+                )
+            }
+        } finally {
+            completionHandle.dispose()
         }
     }
 }

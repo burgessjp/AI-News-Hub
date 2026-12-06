@@ -199,6 +199,8 @@ internal fun InlineTranslateBar(
     progress: Pair<Int, Int>?,
     mode: TranslateDisplayMode,
     hasTranslatedContent: Boolean,
+    remainingBlocks: Int = 0,
+    onContinueTranslate: (() -> Unit)? = null,
     onSelectMode: (TranslateDisplayMode) -> Unit,
     onCopyTranslated: () -> Unit,
     onCancel: () -> Unit,
@@ -252,6 +254,24 @@ internal fun InlineTranslateBar(
                 selected = mode == TranslateDisplayMode.OriginalOnly,
                 onClick = { onSelectMode(TranslateDisplayMode.OriginalOnly) }
             )
+            if (remainingBlocks > 0 && onContinueTranslate != null) {
+                Spacer(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(14.dp)
+                        .background(cs.outlineVariant)
+                )
+                Text(
+                    text = stringResource(R.string.webview_tr_continue),
+                    style = AppText.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.primary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onContinueTranslate)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
             if (hasTranslatedContent) {
                 Spacer(
                     modifier = Modifier

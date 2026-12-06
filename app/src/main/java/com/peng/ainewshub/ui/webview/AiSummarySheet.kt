@@ -53,7 +53,11 @@ import com.peng.ainewshub.ui.theme.AppText
 
 /** 网页 AI 总结弹层的 UI 状态。 */
 internal sealed interface AiSummaryUiState {
-    data class Loading(val thinkingEnabled: Boolean) : AiSummaryUiState
+    data class Loading(
+        val thinkingEnabled: Boolean,
+        val streamingReasoning: String = "",
+        val streamingContentChars: Int = 0
+    ) : AiSummaryUiState
     data class Success(val summary: ArticleSummary) : AiSummaryUiState
     data class Error(val message: String, val canRetry: Boolean = true) : AiSummaryUiState
 }
@@ -211,6 +215,8 @@ internal fun AiSummarySheet(
                 is AiSummaryUiState.Loading -> {
                     SummaryLoadingBody(
                         thinkingEnabled = state.thinkingEnabled,
+                        streamingReasoning = state.streamingReasoning,
+                        streamingContentChars = state.streamingContentChars,
                         onCancel = onCancelLoading
                     )
                 }
@@ -275,31 +281,87 @@ private fun SummaryMetaChip(
 @Composable
 private fun SummaryLoadingBody(
     thinkingEnabled: Boolean,
+    streamingReasoning: String,
+    streamingContentChars: Int,
     onCancel: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    var reasoningExpanded by rememberSaveable { mutableStateOf(true) }
+    val statusText = when {
+        streamingContentChars > 0 -> stringResource(R.string.webview_summary_streaming_writing)
+        streamingReasoning.isNotBlank() || thinkingEnabled -> stringResource(R.string.webview_summary_loading_thinking)
+        else -> stringResource(R.string.webview_summary_loading)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(26.dp),
-            strokeWidth = 2.5.dp,
-            color = cs.primary
-        )
-        Text(
-            text = stringResource(
-                if (thinkingEnabled) R.string.webview_summary_loading_thinking
-                else R.string.webview_summary_loading
-            ),
-            style = AppText.body,
-            color = cs.onSurfaceVariant
-        )
-        TextButton(onClick = onCancel) {
-            Text(stringResource(R.string.common_cancel))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = cs.primary
+            )
+            Text(
+                text = statusText,
+                style = AppText.body,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onCancel) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        }
+        if (streamingReasoning.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .background(cs.surfaceContainerLow)
+                    .border(0.5.dp, cs.outlineVariant, MaterialTheme.shapes.small)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { reasoningExpanded = !reasoningExpanded }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (reasoningExpanded) R.string.webview_summary_thinking_hide
+                            else R.string.webview_summary_thinking_show
+                        ),
+                        style = AppText.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = if (reasoningExpanded) "▲" else "▼",
+                        style = AppText.caption,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+                AnimatedVisibility(visible = reasoningExpanded) {
+                    Text(
+                        text = streamingReasoning,
+                        style = AppText.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                    )
+                }
+            }
         }
     }
 }
