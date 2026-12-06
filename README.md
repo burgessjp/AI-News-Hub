@@ -2,7 +2,7 @@
 
 > **English** | [简体中文](README.zh-CN.md)
 
-> An Android app that answers "what happened in AI today" in a single feed.
+> A quiet, paper-ink Android client for daily AI news, Read Later triage, and distraction-free deep reading with restrained AI — zero accounts, zero telemetry.
 
 [![Build](https://github.com/burgessjp/AI-News-Hub/actions/workflows/build.yml/badge.svg)](https://github.com/burgessjp/AI-News-Hub/actions/workflows/build.yml)
 [![Release](https://github.com/burgessjp/AI-News-Hub/actions/workflows/release.yml/badge.svg)](https://github.com/burgessjp/AI-News-Hub/releases)
@@ -20,19 +20,23 @@
 
 Download the latest APK from the [Releases](https://github.com/burgessjp/AI-News-Hub/releases/latest) page.
 
-## Why use it
+## Philosophy & Why use it
 
-- **Read the whole AI world in one screen** — Aggregates 8 high-quality sources (HackerNews, GitHub Trending, HuggingFace Papers, Product Hunt, and more) so you can catch up on the day in one app.
-- **AI does the heavy lifting** — A companion pipeline pre-generates Chinese bullet points for every source, a cross-source "Today's Top 10", and a keyword-trends leaderboard every day. Open and read instantly, zero waiting. Breaking items are flagged.
-- **You control the sources** — long-press and drag the source tiles to customize the order.
-- **Your AI key stays yours** — Runtime AI features like full-page translation ship with no built-in key. You bring your own provider (DeepSeek / Zhipu GLM / any OpenAI-compatible service), stored only in app-private storage.
-- **Read everything in-app** — Every link in the app opens in the built-in WebView with Reader Mode and full-page translation. No jumping out to an external browser.
+AI News Hub is a developer-built personal Android client designed around one low-noise loop: **skim today's AI news → triage to Read Later → deep-read in-app with restrained AI**.
+
+- **Paper-ink calm, zero clutter** — A modern serif magazine aesthetic with a single root page (**Today**) and a single navigation stack. Everyday actions live in natural gestures (long-press, text selection, auto-hiding chrome, lightweight prompts) instead of noisy toolbars or floating buttons.
+- **Pipeline-first news, ready on open** — A modular companion pipeline fetches 8 high-signal sources daily and pre-generates Chinese summaries, a cross-source "Today's Top 10", keyword trends, and AI Weekly. Open and read immediately with zero waiting — and deploy or customize your own pipeline scripts when needed.
+- **In-app deep reading with restrained AI** — Every link opens in the built-in WebView with Reader Mode, per-domain auto-reader, 14-day article caching, and auto-resume. Runtime AI (streaming page summaries, in-place bilingual translation, and selection AI Explain) stays invisible until you actually need it — powered by your own DeepSeek API key stored only in app-private storage.
+- **Read Later vs. Favorites, cleanly separated** — **Read Later** is a consumable triage queue for articles you'll clear once finished; **Favorites** is your permanent archive with lightweight single-level groups and flat `#tags`; generated **AI Summaries** are persisted locally for instant recall.
+- **Zero accounts, zero telemetry, zero nagging** — No sign-in, no social feeds, no third-party analytics/crash SDKs, and no background keep-alive or push notifications.
+
+> See [`docs/product-positioning.md`](docs/product-positioning.md) for the full product positioning, three core pillars, and anti-scope-creep rules.
 
 ---
 
 ## 📖 Overview
 
-**AI News Hub** aggregates 8 high-quality AI sources — HackerNews, GitHub Trending, HuggingFace Papers, Product Hunt, stormzhang AI, The Rundown AI, OpenAI × Anthropic updates, and AIHot Picks — and layers on top of them "Today's Top 10", "keyword trends", "Chinese summaries", "AI page summary", and "full-page translation" so you can finish the day's AI news in a single app.
+**AI News Hub** brings together 8 curated AI sources — HackerNews, GitHub Trending, HuggingFace Papers, Product Hunt, stormzhang AI, The Rundown AI, OpenAI × Anthropic updates, and AIHot Picks — with a built-in WebView reader, a dedicated Read Later queue, organized Favorites, and restrained AI reading aids so you can read, triage, and digest the day's AI developments without ever leaving the app.
 
 - Tech stack: Kotlin + Jetpack Compose + Material 3
 - Single-module project, package name `com.peng.ainewshub`
@@ -44,15 +48,43 @@ Download the latest APK from the [Releases](https://github.com/burgessjp/AI-News
 
 ### A single root page: Today
 
-**Today** is the only root page — a modern magazine-style daily paper. The left-aligned masthead shows the wordmark and edition subtitle (date · data as of), with **Search** and **More** icon actions on the right. Below the masthead comes the collapsible AI daily digest card, followed by dedicated hero cards for AI-flagged **Breaking** stories and a grouped card for the rest of "Today's Top 10" — all pre-generated by the pipeline. Next is a horizontal swipeable preview deck of AI summaries across all 8 archived sources, with an "All 8 sources" link to the Sources hub, a "View all" sheet for each source's full summary list, and a "new content" dot until viewed. At the bottom sits the **AI Weekly** magazine banner card (shown only when the latest issue is ready). After scrolling past the first screen, a floating back-to-top button fades in at the bottom right. Tap any entry to open the original in the built-in WebView, instantly.
+**Today** is the only root page — a modern magazine-style daily paper. The left-aligned masthead shows the wordmark and edition subtitle (date · data as of), with **Search**, **Read Later** (with an unread indicator dot), and **More** icon actions on the right. Below the masthead comes the collapsible AI daily digest card, followed by dedicated hero cards for AI-flagged **Breaking** stories and a grouped card for the rest of "Today's Top 10" — all pre-generated by the pipeline. Next is a horizontal swipeable preview deck of AI summaries across all 8 archived sources, with an "All 8 sources" link to the Sources hub, a "View all" sheet for each source's full summary list, and a "new content" dot until viewed. Long-press any feed item to queue it straight into Read Later. At the bottom sits the **AI Weekly** magazine banner card (shown only when the latest issue is ready). After scrolling past the first screen, a floating back-to-top button fades in at the bottom right. Tap any entry to open the original in the built-in WebView, instantly.
 
-**Search page** (secondary page opened from the Search icon in the masthead): the top eight trending keywords come first — tap one to search it, or open "Full list" for the Hotwords page — followed by your search history. **Hotwords page** (also accessible from More): the cross-source keyword leaderboard — window hit counts, a mini trend line, and up/down / rank-change markers, computed from the last 14 days of snapshots with at most one AI-refinement pass per batch (falling back to pure statistics on failure). Tap a keyword to expand its representative articles and search all its hits; the word cloud and keyword history by date live here too.
+**Search page** (secondary page opened from the Search icon in the masthead with a shared-container transition): the top eight trending keywords come first — tap one to search it, or open "Full list" for the Hotwords page — followed by your search history. **Hotwords page** (also accessible from More): the cross-source keyword leaderboard — window hit counts, a mini trend line, and up/down / rank-change markers, computed from the last 14 days of snapshots with at most one AI-refinement pass per batch (falling back to pure statistics on failure). Tap a keyword to expand its representative articles and search all its hits; the word cloud and keyword history by date live here too.
 
 The Today page supports **pull-to-refresh**, which bypasses the archive cache to pick up the pipeline's latest batch right away.
 
-### Browse area (More → Sources)
+### Built-in WebView & restrained AI
 
-8 source tiles, each with its own detail page:
+Every link in the app opens in-app, never in an external browser, keeping long English tech posts and papers smooth and distraction-free:
+
+- **Reader Mode & offline cache**: injects Mozilla Readability with paper-ink light/dark typography, supports per-domain auto-Reader Mode, and caches extracted articles on disk for 14 days (`ReaderArticleCache`) so revisits open instantly
+- **Distraction-free chrome & auto-resume**: top/bottom toolbars auto-hide on scroll with a quiet reading progress hairline; long articles remember exact scroll progress (8%–92%) and auto-resume where you left off
+- **Streaming AI page summary** (runtime, user-supplied key): SSE streaming summary with expandable live thinking progress, persisted locally in Room (`article_summaries`) with shareable insight cards
+- **In-place bilingual translation** (runtime, user-supplied key): preserves images, code blocks, and tables with bilingual / translation-only / original switching; articles beyond the 12,000-character cap offer a "Continue translating" bar on demand so tokens aren't wasted and text isn't silently truncated
+- **Selection AI Explain & excerpt cards**: an "AI Explain" action lives inside the system text-selection `ActionMode` to stream contextual explanations of jargon or dense sentences (with paragraph context), plus shareable excerpt cards and the system-wide "译" text-selection translation entry
+- **Full web essentials**: image lightbox, bottom-bar star to save to Favorites (with a quick-organize prompt), Read Later action in the overflow menu, web downloads, HTML5 video fullscreen, long-press image/link actions, automatic dark theme, and system font scaling
+
+### Read Later, Favorites & personal library
+
+- **Read Later (consumable triage queue)**: strictly separated from Favorites for articles you want to read soon and clear afterward
+  - **Capture from anywhere**: Android share sheet (`ACTION_SEND`), opt-in foreground clipboard link detection, manual URL paste (with background HTML title fetching), dynamic App Shortcuts, Today masthead entry, long-press on Today items, and WebView overflow menu
+  - **Smart triage**: grouped by **Today / Yesterday / Past 7 days / Earlier** (headers auto-hide when all items fall into one bucket), showing unread dots, reading progress percentages, and an inline `✦` button to preview an article's saved AI summary without reopening the page
+  - **Clean closure**: one-tap mark-as-read & remove (with undo) or move to Favorites; leaving WebView at ≥ 90% progress prompts once to remove the article from Read Later
+- **Favorites (permanent archive)**: star any page from WebView, organize with **single-level groups** and **flat `#tags`** in a lightweight bottom sheet, and filter across the entire database by group + tag + keyword
+- **AI Summaries history**: every generated web AI summary is persisted in Room and browsable from its own list — tap to reopen the summary sheet or jump straight to the original article
+- **Dynamic App Shortcuts**: long-press the app icon to jump directly to Read Later, Favorites, or AI Summaries (labels sync with the in-app language)
+
+### Pipeline-generated AI digests
+
+- **AI Chinese summaries**: daily bullet points for every archived source, ready on open
+- **Today's Top 10**: cross-source synthesis with Breaking badges and a second-pass daily overview aligned to the final Top 10
+- **AI Weekly**: magazine-style weekly digest covering the past week (Mon–Sun, Beijing time) — overview essay, themed sections with editorial notes and picks, plus a "Past issues" switcher
+- **Usage tracking**: runtime AI tokens aggregated by "model × month" (including off-peak breakdown) with estimated cost
+
+### Sources (More → Sources)
+
+8 source tiles, long-press and drag to reorder, each with its own detail page:
 
 - **HackerNews** — Top Stories leaderboard + expandable comment trees (comments fetched live from the Firebase API)
 - **GitHub Trending** — filter by repo language / time window
@@ -64,40 +96,15 @@ The Today page supports **pull-to-refresh**, which bypasses the archive cache to
 
 All 8 source lists read from the companion data pipeline's archived snapshots (only HackerNews comments are fetched live from Firebase).
 
-### AI capabilities
-
-- **AI Chinese summaries** (pipeline pre-generated): the day's bullet points for every archived source, instant on open
-- **Today's Top 10** (pipeline pre-generated): cross-source comprehensive analysis; breaking items get a Breaking badge
-- **AI Weekly** (pipeline pre-generated): a magazine-style weekly digest of the whole past week (Mon–Sun, Beijing time) — AI overview essay + themed sections with short commentary and picked items; the "Past issues" sheet switches issues
-- **AI page summary & full-page translation** (runtime, user-supplied key): on-demand AI page summary with shareable insight cards, "Translate this page" in the built-in WebView, and the "译" entry in the system text-selection menu
-- **Usage tracking**: tokens aggregated by "model × month", with cost estimates from list prices
-
-### Built-in WebView
-
-Every link in the app opens in-app, never in an external browser:
-
-- Reader Mode (injects Mozilla Readability to extract the article body)
-- AI page summary (on-demand structured insights with shareable summary cards)
-- Full-page translation (side-by-side with the original, draggable half/full-screen panel)
-- Star any page from the top bar to save it to Favorites (read-later)
-- Resume reading: the scroll position of every long article is remembered per URL — reopen one and a chip offers to jump back to where you left off (progress also shows as a badge on history rows)
-- The bottom toolbar auto-hides while scrolling down and comes back on scroll up
-- Web downloads, HTML5 video fullscreen, long-press image/link actions
-- Web content follows the app's dark theme automatically
-- Font size follows the system setting
-
 ### More
 
-Opened from the More icon in the Today masthead, grouping Sources, Hotwords, AI Weekly, Past Issues (pick a date to read that day's full paper on one page), Browsing History, Favorites, AI Service, Settings, and About:
+Opened from the More icon in the Today masthead, organized into three clear groups — **Explore** (Sources, Hotwords, AI Weekly, Daily Archive), **My Library** (Read Later, Favorites, AI Summaries, Browsing History), and **Preferences** (AI Service, Settings, About):
 
-- **On-device search**: a dedicated page (opened from the Search icon in the Today masthead) querying a local index built automatically as you browse the 8 sources — search titles and summaries, read items dim, results open the original page; the Hotwords "see all hits" action and word-cloud taps hand a keyword straight to this search
-- **Read state**: opened items dim across every feed (delete a history entry to un-read)
-- **Offline fallback**: archive data is written through to a disk cache, so a cold start without network still shows the last fetched content
-- **Browsing history & Favorites** (stored locally in Room; star any page from the built-in WebView to read it later)
-- **In-app update check & install** (About page) against GitHub Releases — the "new version" bottom sheet downloads the APK with live progress (cancellable) and hands off to the system installer, falling back to the Release page on failure
-- **Receive shared web links**: share any URL or text containing a link from other apps (browsers, messaging apps, etc.) via the Android share sheet — shows a confirmation dialog with the domain and full URL to **Open** in the built-in WebView or **Save for later** directly to Favorites
-- **Theme**: dark mode and font size presets (the whole app is set in a serif "paper-ink" typographic style)
-- **Languages**: switch between Simplified Chinese and English
+- **On-device search**: opened from the Today masthead, querying a local Room index built automatically as you browse the 8 sources — read items dim, and Hotwords / word-cloud taps hand keywords straight into search
+- **Read state & offline fallback**: opened items dim across every feed (delete a history entry to un-read); archive snapshots write through to a disk cache so cold starts offline still render the last fetched edition
+- **In-app update check & install** (About page) against GitHub Releases — downloads the APK with live progress (cancellable) and hands off to the system installer, falling back to the Release page on failure
+- **Receive shared web links**: share any URL or text containing a link from other apps via the Android share sheet — confirms the domain and full URL to **Open** in the built-in WebView or **Add to Read Later**
+- **Theme & languages**: paper-ink serif typography with dark mode and font size presets; switch between Simplified Chinese and English in-app
 
 ---
 
@@ -147,13 +154,12 @@ CI (GitHub Actions) restores the keystore from repository secrets; tagging `v*` 
 
 ## 🔑 Configure the AI service
 
-AI News Hub's runtime AI features such as full-page translation **ship with no built-in key** — you provide one in-app (pre-generated content like summaries and Today's Hot needs no key and is instant):
+Runtime AI features (streaming page summary, in-place translation, selection AI Explain, and system text-selection translation) **ship with no built-in key** — pre-generated digests such as Today's Top 10, source summaries, and AI Weekly need no key and open instantly.
 
-Open the app → **More → AI Service**, pick a provider preset (DeepSeek / Zhipu GLM / custom OpenAI-compatible service) → fill in the API key and model name → save.
+To enable runtime AI: open the app → **More → AI Service** → enter your **DeepSeek API key** (`deepseek-flash`) → toggle translation / page summary options as needed → save.
 
 - The key lives only in app-private storage (DataStore) — never uploaded, never logged.
-- The "Custom" option works with any service that speaks the OpenAI API protocol; just fill in `baseUrl` (including the `/v1` segment).
-- Usage and cost estimates are visible on the AI Service page.
+- Monthly token usage (including off-peak breakdown) and cost estimates are visible on the AI Service page.
 
 ---
 
@@ -163,7 +169,7 @@ Open the app → **More → AI Service**, pick a provider preset (DeepSeek / Zhi
 |------|------|------|
 | Third-party · archive | Companion data pipeline | All 8 sources fetched daily at 07:30 Beijing time (CI cron `30 23 * * *` UTC) + AI-summarized + pushed to the [gitcode data repo](https://gitcode.com/peng1818/AI-News-Hub-Data) |
 | Third-party · live (partial) | HackerNews comments | Fetched live from the Firebase API inside the app; all 8 source lists read archived snapshots |
-| Runtime AI (user-supplied key) | User-provided | AI page summary, web full-page translation, system text-selection translation |
+| Runtime AI (user-supplied key) | User-provided DeepSeek key | Streaming AI page summary, in-place bilingual translation, selection AI Explain, system text-selection translation |
 
 The data-repo format is documented in [`docs/news-hub-data-usage.md`](docs/news-hub-data-usage.md).
 
@@ -174,25 +180,28 @@ The data-repo format is documented in [`docs/news-hub-data-usage.md`](docs/news-
 ```
 app/                       the single Android module
   src/main/java/com/peng/ainewshub/
-    MainActivity.kt        Activity shell (receives shared web links via ACTION_SEND); custom single-stack navigation in ui/nav/ (no Navigation Compose)
-    data/                  Repository, data models, Room, DataStore, archived sources
+    MainActivity.kt        Activity shell (ACTION_SEND shared links + dynamic App Shortcuts); custom single-stack navigation in ui/nav/
+    data/                  Repository, data models, Room (history, favorites + groups/tags, read_later, article_summaries, local search), DataStore, archived sources
     ui/                    ViewModel + Compose Screen, split by feature
-      nav/                 custom single-stack navigation (pages, nav state, app shell)
+      nav/                 custom single-stack navigation (pages, nav state, app shortcuts, app shell)
       overview/            the Today paper: digest hero + breaking cards + Top 10 + horizontal source preview deck
       summary/             rich-text summary rendering
       trends/              hotwords page + word cloud + trends history
       weekly/              AI weekly digest magazine page
-      items/               per-source detail screens (HackerNews, GitHub Trending, AIHot Picks, ...) + local search + browsing history + favorites
-      more/                More page / Sources / Past Issues / Settings / AI Service / About / in-app changelog
-      webview/             built-in WebView + Reader Mode + AI page summary + full-page translation
+      items/               per-source detail screens + local search + Read Later + Favorites (groups & tags) + AI Summaries + browsing history
+      more/                More page / Sources / Daily Archive / Settings / AI Service / About / in-app changelog
+      webview/             built-in WebView + Reader Mode + 14-day cache + streaming AI summary + in-place translation + selection AI Explain
       translate/           system text-selection translation entry
       i18n/                in-app language switching
       components/          reusable components (cards, badges, skeletons, SectionHeader)
       theme/               Material 3 two-tier theme (spec + semantic)
       anim/                transition-animation specs
   src/main/assets/readability.js   WebView Reader Mode body extraction
-scripts/                   Python data pipeline + icon generation
-docs/news-hub-data-usage.md   data-repo format and consumption
+scripts/                   Python data pipeline (modular per-source scrapers under scripts/sources/) + icon generation
+docs/
+  product-positioning.md   core product positioning, three pillars, and anti-scope-creep rules
+  news-hub-data-usage.md   data-repo format and consumption
+  agents/                  domain-specific engineering guidelines
 .github/workflows/         CI (build) / release / data pipeline
 gradle/libs.versions.toml  all dependency versions centralized
 ```
@@ -244,7 +253,7 @@ No Retrofit / Gson / Moshi — networking goes through `OkHttp` uniformly, JSON 
 ## ⚠️ Known limitations
 
 - **Product Hunt is archive-only** — its Developer Token is a server-side secret that never enters the APK, so it always reads the pipeline's archived snapshots.
-- **Translation needs a user-supplied key** — without an AI service configured, full-page and text-selection translation are unavailable (pre-generated content like summaries and Today's Hot is unaffected).
+- **Runtime AI needs a user-supplied DeepSeek key** — without an API key configured, streaming page summaries, in-place translation, selection AI Explain, and system text-selection translation are unavailable (pre-generated digests like Today's Top 10 and source summaries are unaffected).
 - **Archive-only source lists** — source lists read from the companion pipeline's archived snapshots (falling back to the local disk cache on network errors or rate limits, and showing an Error state otherwise); only HackerNews comments are fetched live.
 
 ---
@@ -267,7 +276,7 @@ This project is built on these excellent open-source components:
 | [Activity-Compose](https://developer.android.com/jetpack/androidx/releases/activity) | Compose integration (incl. predictive back gesture) | Apache-2.0 |
 | [Lifecycle](https://developer.android.com/jetpack/androidx/releases/lifecycle) + [ViewModel](https://developer.android.com/topic/libraries/architecture/viewmodel) | Lifecycle and state management | Apache-2.0 |
 | [DataStore](https://developer.android.com/topic/libraries/architecture/datastore) | Preference persistence | Apache-2.0 |
-| [Room](https://developer.android.com/jetpack/androidx/releases/room) | SQLite abstraction (browsing history, favorites, local search index) | Apache-2.0 |
+| [Room](https://developer.android.com/jetpack/androidx/releases/room) | SQLite abstraction (browsing history, Read Later, Favorites + groups/tags, AI summaries, local search index) | Apache-2.0 |
 | [WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) | Built-in WebView enhancements | Apache-2.0 |
 | [Core KTX](https://developer.android.com/kotlin/ktx/extensions) | Kotlin extensions | Apache-2.0 |
 

@@ -68,7 +68,7 @@
 
     <!-- ===== About screen (AboutScreen + AboutSourcesScreen + AboutOssScreen) ===== -->
     <string name="about_title">About</string>
-    <string name="about_slogan">A curated daily AI news aggregator</string>
+    <string name="about_slogan">Daily AI news aggregator &amp; distraction-free reader</string>
     <string name="about_license">© 2026 peng · Licensed under the MIT License</string>
     <string name="about_section_resources">Resources</string>
     <string name="about_section_data_sources">Data Sources</string>

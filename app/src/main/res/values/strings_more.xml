@@ -72,7 +72,7 @@
 
     <!-- ===== 关于页(AboutScreen + AboutSourcesScreen + AboutOssScreen) ===== -->
     <string name="about_title">关于</string>
-    <string name="about_slogan">精选每日 AI 资讯聚合客户端</string>
+    <string name="about_slogan">每日 AI 资讯聚合与沉浸精读客户端</string>
     <string name="about_license">© 2026 peng · 基于 MIT 协议开源</string>
     <string name="about_section_resources">资源</string>
     <string name="about_section_data_sources">数据来源</string>
