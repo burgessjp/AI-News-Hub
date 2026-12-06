@@ -140,7 +140,9 @@
     <string name="read_later_action_move_favorite">Move to Favorites</string>
     <string name="read_later_removed">Removed from Read Later</string>
     <string name="read_later_moved_to_favorites">Moved to Favorites</string>
+    <string name="read_later_progress_zero">0%</string>
     <string name="read_later_progress">%1$d%% read</string>
+    <string name="read_later_progress_finished">Finished</string>
     <string name="read_later_clear_dialog_title">Clear Read Later</string>
     <plurals name="read_later_clear_dialog_message">
         <item quantity="one">This will remove %1$d item. This cannot be undone.</item>

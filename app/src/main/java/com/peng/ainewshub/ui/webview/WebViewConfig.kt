@@ -7,7 +7,9 @@ import android.view.ActionMode
 import android.view.ContextThemeWrapper
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.webkit.WebSettingsCompat
@@ -15,6 +17,7 @@ import androidx.webkit.WebViewFeature
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.prefs.FontScale
 import org.json.JSONTokener
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -100,6 +103,54 @@ internal class SelectionWebView(context: Context) : WebView(context) {
     var onAiExplainSelected: ((selected: String, context: String) -> Unit)? = null
     var onQuoteCardSelected: ((String) -> Unit)? = null
     var onCopyQuoteSelected: ((String) -> Unit)? = null
+
+    /** 本页是否发生过用户主动垂直滑动（或主动点击恢复跳转），过滤加载期/布局重排触发的系统滚动。 */
+    var hasUserScrolled: Boolean = false
+        private set
+
+    private var touchDownY: Float = 0f
+    private var trackingVerticalDrag: Boolean = false
+    private val touchSlop: Int = ViewConfiguration.get(context).scaledTouchSlop
+
+    fun resetUserScrollFlag() {
+        hasUserScrolled = false
+        trackingVerticalDrag = false
+    }
+
+    fun markUserScrolled() {
+        hasUserScrolled = true
+    }
+
+    /** 暴露 Chromium 真实垂直滚动指标（物理像素，已计入 viewport 与真实缩放比例）。 */
+    fun verticalScrollRange(): Int = computeVerticalScrollRange()
+    fun verticalScrollExtent(): Int = computeVerticalScrollExtent()
+    fun verticalScrollOffset(): Int = computeVerticalScrollOffset()
+    fun maxVerticalScroll(): Int = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchDownY = event.y
+                trackingVerticalDrag = true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // 双指缩放不视为阅读滑动
+                trackingVerticalDrag = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (trackingVerticalDrag && !hasUserScrolled &&
+                    abs(event.y - touchDownY) >= touchSlop
+                ) {
+                    hasUserScrolled = true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                trackingVerticalDrag = false
+            }
+        }
+        return super.onTouchEvent(event)
+    }
 
     override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
         if (callback == null) return super.startActionMode(null, type)

@@ -85,6 +85,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONTokener
@@ -266,13 +267,14 @@ fun WebViewScreen(
     // 注意:必须用普通 Ref(非 mutableStateOf)捕获 —— 若用 State 作 DisposableEffect 的 key,
     // factory 里赋值会触发 key 变化 → dispose 循环 → WebView 被提前 destroy → 页面加载中断。
     // 这里 key 用 Unit,仅在离开 composition 时执行一次 onDispose。
-    val webViewRef = remember { object { var web: WebView? = null } }
+    val webViewRef = remember { object { var web: SelectionWebView? = null } }
     // 视频全屏回调 / 翻译协程 / 自动阅读延迟协程 / readability.js 文本缓存,同样用 Ref 避免触发重组
     val fullscreenCallbackRef = remember { object { var cb: WebChromeClient.CustomViewCallback? = null } }
     val translateJobRef = remember { object { var job: Job? = null } }
     val summaryJobRef = remember { object { var job: Job? = null } }
     val explainJobRef = remember { object { var job: Job? = null } }
     val autoReaderJobRef = remember { object { var job: Job? = null; var running: Boolean = false } }
+    val resumeScrollJobRef = remember { object { var job: Job? = null } }
     val readabilityRef = remember { object { var js: String? = null } }
     // 本会话已自动处理或用户手动退出阅读模式的 URL 集合:防退回原页时死循环重进
     val autoReaderHandledUrls = remember { mutableSetOf<String>() }
@@ -285,36 +287,42 @@ fun WebViewScreen(
     val themeContextRef = remember { object { var ctx: ContextThemeWrapper? = null } }
 
     // ===== 阅读进度(「继续上次阅读」) =====
-    // 滚动节流只写 Ref(不发重组、不落库);落库统一在 flushReadingProgress()
-    // (onDispose / ON_PAUSE / 站内跳转前)。url 记录进度归属,防站内导航后误写新 URL。
+    // 仅在用户主动垂直滑动(或点击恢复跳转)后才写 Ref(不发重组、不落库);
+    // 落库统一在 flushReadingProgress()(onDispose / ON_PAUSE / 站内跳转前)。
+    // url 记录进度归属,syncEntryUrl 标记是否属于入口文章(含重定向与阅读模式),
+    // 避免重定向后只写新 URL 导致稍后读按原始 URL 查不到进度。
     val readingProgressRef = remember {
         object {
             var percent: Int = 0
             var maxPercent: Int = 0
             var url: String? = null
+            var syncEntryUrl: Boolean = false
         }
     }
-    // 恢复提示(非 null 即显示 chip);每个 URL 每次会话只提示一次
+    // 标记用户是否已通过点击页内链接离开入口文章(重定向 / 切阅读模式不算离开)
+    val entryUrl = url
+    val entryNavRef = remember { object { var navigatedAway: Boolean = false } }
+    // 自动恢复轻提示(非 null 即显示 chip,点击可一键回顶部);每个 URL×模式 每次会话只自动恢复一次
     var resumeProgress by remember { mutableStateOf<Int?>(null) }
-    val resumeShownUrls = remember { mutableSetOf<String>() }
-
-    /** 滚动位置 → 0-100 百分比(contentHeight 为 density 无关单位,需换算)。 */
-    fun computeReadingPercent(web: WebView): Int {
-        val maxScroll = (web.contentHeight * web.resources.displayMetrics.density).toInt() - web.height
-        if (maxScroll <= 0) return 0
-        return (web.scrollY * 100 / maxScroll).coerceIn(0, 100)
-    }
+    val resumeAppliedUrls = remember { mutableSetOf<String>() }
 
     /**
      * 进度落库并清空 Ref。仓库内部 fire-and-forget(独立作用域),页面销毁同帧写入
-     * 也能完成。url 为空 = 本页未滚过,不动库(保留旧进度供恢复)。
+     * 也能完成。url 为空 = 本页未主动滑过,不动库(新文章保持 0%,已读文章保留旧进度)。
      */
     fun flushReadingProgress() {
         val u = readingProgressRef.url
-        if (!u.isNullOrEmpty()) browseHistoryRepo.saveProgress(u, readingProgressRef.percent)
+        if (!u.isNullOrEmpty()) {
+            val pct = readingProgressRef.percent
+            browseHistoryRepo.saveProgress(u, pct)
+            if (readingProgressRef.syncEntryUrl && entryUrl.isNotBlank() && u != entryUrl) {
+                browseHistoryRepo.saveProgress(entryUrl, pct)
+            }
+        }
         readingProgressRef.percent = 0
         readingProgressRef.maxPercent = 0
         readingProgressRef.url = null
+        readingProgressRef.syncEntryUrl = false
     }
 
     val readLaterInQueueRef = remember { object { var inQueue: Boolean = false; var url: String = "" } }
@@ -325,8 +333,13 @@ fun WebViewScreen(
             summaryJobRef.job?.cancel()
             explainJobRef.job?.cancel()
             autoReaderJobRef.job?.cancel()
+            resumeScrollJobRef.job?.cancel()
             // 读完自动消化提示:若文章仍在稍后读队列且本次阅读到达 ≥ 90%,退回上页时弹出轻提示
-            val finishedUrl = readingProgressRef.url ?: readLaterInQueueRef.url
+            val finishedUrl = if (!entryNavRef.navigatedAway && entryUrl.isNotBlank()) {
+                entryUrl
+            } else {
+                readingProgressRef.url ?: readLaterInQueueRef.url
+            }
             val finishedMaxPct = readingProgressRef.maxPercent
             val shouldPromptRemove = readLaterRepo != null &&
                 readLaterInQueueRef.inQueue &&
@@ -1052,13 +1065,20 @@ fun WebViewScreen(
                                     scrollAccum = 0
                                 }
                             }
-                            // 阅读进度(普通页与阅读模式均记录):同时驱动顶部静默进度线与落库
-                            val pct = computeReadingPercent(this)
-                            if (pct != readingPercent) readingPercent = pct
-                            if (currentUrl.isNotBlank()) {
+                            // 阅读进度(普通页与阅读模式均记录):仅在用户主动滑动后才记录与落库,
+                            // 过滤加载期/布局重排/锚点复位触发的系统滚动
+                            if (hasUserScrolled && currentUrl.isNotBlank()) {
+                                if (resumeProgress != null) resumeProgress = null
+                                val pct = computeReadingPercent(
+                                    scrollOffset = verticalScrollOffset(),
+                                    scrollRange = verticalScrollRange(),
+                                    scrollExtent = verticalScrollExtent()
+                                )
+                                if (pct != readingPercent) readingPercent = pct
                                 readingProgressRef.percent = pct
                                 if (pct > readingProgressRef.maxPercent) readingProgressRef.maxPercent = pct
                                 readingProgressRef.url = currentUrl
+                                readingProgressRef.syncEntryUrl = !entryNavRef.navigatedAway
                             }
                         }
                         webViewClient = object : WebViewClient() {
@@ -1069,7 +1089,11 @@ fun WebViewScreen(
                                 if (!request.isForMainFrame) return false
                                 val uri = request.url
                                 when (uri.scheme?.lowercase()) {
-                                    "http", "https", "about", "data" -> return false
+                                    "http", "https" -> {
+                                        if (request.hasGesture()) entryNavRef.navigatedAway = true
+                                        return false
+                                    }
+                                    "about", "data" -> return false
                                     "blob", "javascript" -> return true
                                 }
                                 handleExternalUri(view.context, uri)
@@ -1080,12 +1104,14 @@ fun WebViewScreen(
                                 loading = true
                                 loadError = null
                                 autoReaderJobRef.job?.cancel()
+                                resumeScrollJobRef.job?.cancel()
                                 // 新页面起始:顶/底栏复位为可见,静默进度归零
                                 chromeBarsVisible = true
                                 readingPercent = 0
                                 // 离开当前页(站内跳转/进出阅读模式):旧页进度先落库再清空,
-                                // 防止归到新 URL 头上;恢复提示同时隐藏
+                                // 防止归到新 URL 头上;重置用户滑动标记,恢复提示同时隐藏
                                 flushReadingProgress()
+                                (view as? SelectionWebView)?.resetUserScrollFlag()
                                 resumeProgress = null
                                 val isReader = url?.endsWith(READER_SENTINEL) == true
                                 if (!isReader) {
@@ -1117,15 +1143,18 @@ fun WebViewScreen(
                                 injectImageLightboxScript(view)
                                 // 回写真实标题到浏览历史(用最终落地 URL,跟随重定向)
                                 val resolvedUrl = finishedUrl ?: currentUrl
+                                if (resolvedUrl == entryUrl) entryNavRef.navigatedAway = false
                                 val resolvedTitle = view.title?.takeIf { it.isNotBlank() }
                                 if (resolvedTitle != null) onTitleResolved(resolvedUrl, resolvedTitle)
                                 // 按域名自动进入阅读模式:每个 URL 本会话只自动尝试一次,静默降级不打扰
+                                var willAutoEnterReader = false
                                 if (!readerActive &&
                                     resolvedUrl.isNotBlank() &&
                                     resolvedUrl !in autoReaderHandledUrls
                                 ) {
                                     val normalizedHost = normalizeReaderHost(resolvedUrl)
                                     if (normalizedHost != null && normalizedHost in currentAutoReaderHosts) {
+                                        willAutoEnterReader = true
                                         autoReaderHandledUrls += resolvedUrl
                                         autoReaderJobRef.job?.cancel()
                                         autoReaderJobRef.job = scope.launch {
@@ -1136,15 +1165,35 @@ fun WebViewScreen(
                                         }
                                     }
                                 }
-                                // 「继续上次阅读」:查上次进度,深浅适中才提示;每 URL 每会话一次
-                                if (resolvedUrl.isNotBlank()) {
-                                    scope.launch {
-                                        val saved = browseHistoryRepo.progressOf(resolvedUrl)
-                                        if (saved in RESUME_PROGRESS_MIN..RESUME_PROGRESS_MAX &&
-                                            resolvedUrl !in resumeShownUrls
-                                        ) {
-                                            resumeShownUrls += resolvedUrl
-                                            resumeProgress = saved
+                                // 自动恢复上次阅读位置(兼容重定向回查入口 URL):
+                                // 若即将自动切入阅读模式,则跳过原页、等阅读页就绪后再恢复;
+                                // 若用户已先手动滑动,绝不抢夺滚动位置;自动滚动不标记 hasUserScrolled,
+                                // 避免仅浏览一眼就退出时覆写原进度。
+                                val resumeKey = "$resolvedUrl#$readerActive"
+                                if (!willAutoEnterReader &&
+                                    resolvedUrl.isNotBlank() &&
+                                    resumeKey !in resumeAppliedUrls
+                                ) {
+                                    resumeScrollJobRef.job?.cancel()
+                                    resumeScrollJobRef.job = scope.launch {
+                                        val saved = browseHistoryRepo.progressOf(resolvedUrl).let { direct ->
+                                            if (direct > 0 || entryNavRef.navigatedAway || resolvedUrl == entryUrl) direct
+                                            else browseHistoryRepo.progressOf(entryUrl)
+                                        }
+                                        if (saved !in RESUME_PROGRESS_MIN..RESUME_PROGRESS_MAX) return@launch
+                                        // 部分页面在 onPageFinished 首帧尚未排版完,最多轻等 3 帧
+                                        repeat(RESUME_SCROLL_RETRY_COUNT) { attempt ->
+                                            if (attempt > 0) delay(RESUME_SCROLL_RETRY_DELAY_MS)
+                                            val web = webViewRef.web ?: return@launch
+                                            if (web.hasUserScrolled || currentUrl != resolvedUrl) return@launch
+                                            val maxScroll = web.maxVerticalScroll()
+                                            if (maxScroll > 0) {
+                                                resumeAppliedUrls += resumeKey
+                                                web.scrollTo(0, computeResumeScrollY(saved, maxScroll))
+                                                readingPercent = saved
+                                                resumeProgress = saved
+                                                return@launch
+                                            }
                                         }
                                     }
                                 }
@@ -1350,7 +1399,7 @@ fun WebViewScreen(
             }
         }
 
-        // 「继续上次阅读」提示:6 秒无操作自动消失;视频全屏时隐藏
+        // 自动恢复轻提示:3.5 秒无操作或用户手动滑动即自动消失;视频全屏时隐藏
         LaunchedEffect(resumeProgress) {
             if (resumeProgress != null) {
                 delay(RESUME_HINT_DISMISS_MS)
@@ -1370,21 +1419,22 @@ fun WebViewScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .clip(CircleShape)
                         // inverse 系在浅色/深色网页内容上都足够醒目,不依赖主题
                         .background(MaterialTheme.colorScheme.inverseSurface)
                         .clickable {
-                            val percent = resumeProgress
                             val web = webViewRef.web
                             resumeProgress = null
-                            if (percent != null && web != null) {
-                                // 内容高度就绪前 scrollTo 会被吞,post 到下一帧执行
-                                web.post {
-                                    val maxScroll = (web.contentHeight *
-                                        web.resources.displayMetrics.density).toInt() - web.height
-                                    if (maxScroll > 0) web.scrollTo(0, percent * maxScroll / 100)
+                            if (web != null) {
+                                web.markUserScrolled()
+                                web.scrollTo(0, 0)
+                                readingPercent = 0
+                                if (currentUrl.isNotBlank()) {
+                                    readingProgressRef.percent = 0
+                                    readingProgressRef.url = currentUrl
+                                    readingProgressRef.syncEntryUrl = !entryNavRef.navigatedAway
                                 }
                             }
                         }
@@ -1394,6 +1444,12 @@ fun WebViewScreen(
                         text = stringResource(R.string.webview_resume_reading, resumeProgress ?: 0),
                         style = AppText.bodySmall,
                         color = MaterialTheme.colorScheme.inverseOnSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.webview_resume_back_to_top),
+                        style = AppText.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.inversePrimary
                     )
                 }
             }
@@ -1737,11 +1793,42 @@ private suspend fun extractPagePlainText(web: WebView): String? =
         }
     }
 
-// ===== 阅读进度(「继续上次阅读」)常量 =====
+// ===== 阅读进度(「继续上次阅读」)常量与纯计算 =====
+// 到达底端阈值:≥ 98% 统一归为 100%,避免滑到底部因 1–2px 误差卡在 98%/99%
+internal const val READING_COMPLETE_THRESHOLD = 98
 // 提示区间:太浅不值得恢复(<8),读完了不提示(>92)
 private const val RESUME_PROGRESS_MIN = 8
 private const val RESUME_PROGRESS_MAX = 92
-// 恢复提示自动消失时长(毫秒)
-private const val RESUME_HINT_DISMISS_MS = 6_000L
+// 自动恢复轻提示自动消失时长(毫秒)
+private const val RESUME_HINT_DISMISS_MS = 3_500L
+// onPageFinished 首帧尚未排版完时的轻等重试次数与间隔
+private const val RESUME_SCROLL_RETRY_COUNT = 3
+private const val RESUME_SCROLL_RETRY_DELAY_MS = 150L
 // 按域名自动进入阅读模式前的短暂等待(给 SPA/动态博客留出首屏挂载窗口)
 private const val AUTO_READER_DELAY_MS = 300L
+
+/**
+ * 滚动位置 → 0–100 精确百分比。
+ *
+ * 基于 Chromium 真实垂直滚动指标(已计入 viewport 与真实缩放):
+ *  - 不可滚动或位于顶部返回 0;
+ *  - 四舍五入减少整数截断误差;
+ *  - 到达底端(≥ [READING_COMPLETE_THRESHOLD])归为 100。
+ */
+internal fun computeReadingPercent(
+    scrollOffset: Int,
+    scrollRange: Int,
+    scrollExtent: Int
+): Int {
+    val maxScroll = scrollRange - scrollExtent
+    if (maxScroll <= 0 || scrollOffset <= 0) return 0
+    if (scrollOffset >= maxScroll) return 100
+    val pct = (scrollOffset.toFloat() * 100f / maxScroll).roundToInt().coerceIn(0, 100)
+    return if (pct >= READING_COMPLETE_THRESHOLD) 100 else pct
+}
+
+/** 恢复阅读进度时的目标 scrollY(与 [computeReadingPercent] 共用同一 maxScroll 口径)。 */
+internal fun computeResumeScrollY(percent: Int, maxScroll: Int): Int {
+    if (maxScroll <= 0 || percent <= 0) return 0
+    return (percent.coerceIn(0, 100) * maxScroll / 100f).roundToInt().coerceIn(0, maxScroll)
+}

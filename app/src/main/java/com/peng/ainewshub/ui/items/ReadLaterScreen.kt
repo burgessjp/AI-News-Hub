@@ -94,6 +94,7 @@ import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.ui.webview.AiSummarySheet
 import com.peng.ainewshub.ui.webview.AiSummaryUiState
+import com.peng.ainewshub.ui.webview.READING_COMPLETE_THRESHOLD
 import com.peng.ainewshub.ui.webview.cleanShareUrl
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -436,15 +437,38 @@ private fun ReadLaterRow(
                         ReadLaterMetaDot()
                     }
                     ReadLaterMetaText(formatReadLaterTime(context, entity.addedAt))
-                    if (progress in 8..92) {
-                        ReadLaterMetaDot()
-                        Text(
-                            text = stringResource(R.string.read_later_progress, progress),
-                            style = AppText.caption,
-                            fontWeight = FontWeight.Medium,
-                            color = cs.primary,
-                            maxLines = 1
-                        )
+                    when (val display = resolveReadLaterProgress(visited, progress)) {
+                        ReadLaterProgressDisplay.Unread -> Unit
+                        ReadLaterProgressDisplay.Zero -> {
+                            ReadLaterMetaDot()
+                            Text(
+                                text = stringResource(R.string.read_later_progress_zero),
+                                style = AppText.caption,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                        is ReadLaterProgressDisplay.InProgress -> {
+                            ReadLaterMetaDot()
+                            Text(
+                                text = stringResource(R.string.read_later_progress, display.percent),
+                                style = AppText.caption,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.primary,
+                                maxLines = 1
+                            )
+                        }
+                        ReadLaterProgressDisplay.Finished -> {
+                            ReadLaterMetaDot()
+                            Text(
+                                text = stringResource(R.string.read_later_progress_finished),
+                                style = AppText.caption,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.primary,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -542,6 +566,24 @@ private fun ReadLaterMetaDot() {
         style = AppText.caption,
         color = MaterialTheme.colorScheme.outlineVariant
     )
+}
+
+/** 稍后读条目进度展示态：未读不标 / 已打开未滑动标 0% / 阅读中标百分比 / 到达底端标「已读完」。 */
+internal sealed interface ReadLaterProgressDisplay {
+    data object Unread : ReadLaterProgressDisplay
+    data object Zero : ReadLaterProgressDisplay
+    data class InProgress(val percent: Int) : ReadLaterProgressDisplay
+    data object Finished : ReadLaterProgressDisplay
+}
+
+internal fun resolveReadLaterProgress(visited: Boolean, progress: Int): ReadLaterProgressDisplay {
+    if (!visited) return ReadLaterProgressDisplay.Unread
+    val clamped = progress.coerceIn(0, 100)
+    return when {
+        clamped <= 0 -> ReadLaterProgressDisplay.Zero
+        clamped >= READING_COMPLETE_THRESHOLD -> ReadLaterProgressDisplay.Finished
+        else -> ReadLaterProgressDisplay.InProgress(clamped)
+    }
 }
 
 private fun formatReadLaterTime(context: Context, addedAtMillis: Long): String {

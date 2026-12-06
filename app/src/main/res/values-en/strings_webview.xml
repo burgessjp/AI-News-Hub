@@ -112,7 +112,8 @@
 
     <!-- ===== Reading progress ("Resume reading") ===== -->
     <!-- In-page resume chip: %1$d = last progress percent (0-100) -->
-    <string name="webview_resume_reading">Resume reading · %1$d%%</string>
+    <string name="webview_resume_reading">Resumed at %1$d%%</string>
+    <string name="webview_resume_back_to_top">Top</string>
     <!-- Progress badge on browse-history rows: %1$d = percent -->
     <string name="webview_progress_badge">%1$d%%</string>
 
