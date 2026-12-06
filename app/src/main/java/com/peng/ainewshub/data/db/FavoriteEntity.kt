@@ -21,7 +21,10 @@ import androidx.room.PrimaryKey
  */
 @Entity(
     tableName = "favorites",
-    indices = [Index(value = ["savedAt"])]
+    indices = [
+        Index(value = ["savedAt"]),
+        Index(value = ["groupId"])
+    ]
 )
 data class FavoriteEntity(
     @PrimaryKey
@@ -29,5 +32,6 @@ data class FavoriteEntity(
     val title: String,
     val host: String,
     val source: String?,
-    val savedAt: Long
+    val savedAt: Long,
+    val groupId: String? = null
 )

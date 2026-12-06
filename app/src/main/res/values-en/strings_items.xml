@@ -64,7 +64,7 @@
         <item quantity="other">%1$d results</item>
     </plurals>
     <!-- Favorites in-page filter placeholder -->
-    <string name="favorites_filter_hint">Filter favorites…</string>
+    <string name="favorites_filter_hint">Filter titles, sources, or #tags…</string>
 
     <!-- ===== Browsing history ===== -->
     <string name="history_title">History</string>
@@ -87,9 +87,37 @@
     <string name="favorites_empty_subtitle">Tap “Save” in a page\'s bottom bar to keep it here</string>
     <string name="favorites_clear_dialog_title">Clear favorites</string>
     <plurals name="favorites_clear_dialog_message">
-        <item quantity="one">This will delete %1$d favorite. This cannot be undone.</item>
-        <item quantity="other">This will delete all %1$d favorites. This cannot be undone.</item>
+        <item quantity="one">This will delete %1$d favorite and its tags (custom groups are kept). This cannot be undone.</item>
+        <item quantity="other">This will delete all %1$d favorites and their tags (custom groups are kept). This cannot be undone.</item>
     </plurals>
+    <string name="favorites_filter_empty_subtitle">Try another keyword, group, or tag</string>
+    <string name="favorites_organize_title">Group &amp; Tags</string>
+    <string name="favorites_organize_done">Done</string>
+    <string name="favorites_organize_action">Organize</string>
+    <string name="favorites_section_group">Group</string>
+    <string name="favorites_single_select_hint">Single</string>
+    <string name="favorites_group_all">All</string>
+    <string name="favorites_group_ungrouped">Ungrouped</string>
+    <string name="favorites_group_new_short">New group</string>
+    <string name="favorites_group_add_chip">Group</string>
+    <string name="favorites_group_create_title">New group</string>
+    <string name="favorites_group_create_confirm">Create</string>
+    <string name="favorites_group_rename_title">Rename group</string>
+    <string name="favorites_group_rename_action">Rename group</string>
+    <string name="favorites_group_delete_action">Delete group</string>
+    <string name="favorites_group_delete_title">Delete group “%1$s”?</string>
+    <string name="favorites_group_delete_message">Favorites in this group will be kept and moved to Ungrouped.</string>
+    <string name="favorites_group_deleted">Deleted group “%1$s”</string>
+    <string name="favorites_group_duplicate">A group with this name already exists</string>
+    <string name="favorites_group_name_hint">Enter group name, e.g. AI Engineering</string>
+    <string name="favorites_section_tags">Tags</string>
+    <string name="favorites_multi_select_hint">Multi · Enter to add</string>
+    <string name="favorites_tag_input_hint">Enter tag, e.g. compose</string>
+    <string name="favorites_tag_add">Add</string>
+    <string name="favorites_tag_exists">Tag already added</string>
+    <string name="favorites_tag_remove_cd">Remove tag</string>
+    <string name="favorites_tags_empty_hint">No tags yet</string>
+    <string name="favorites_tags_recommend_hint">Frequent tags (tap to reuse)</string>
 
     <!-- ===== AI summaries history ===== -->
     <string name="ai_summaries_title">AI Summaries</string>

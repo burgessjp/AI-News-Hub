@@ -1,13 +1,20 @@
 package com.peng.ainewshub.ui.items
 
+import android.content.Context
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,32 +29,34 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Search
-import com.peng.ainewshub.ui.components.AppDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,14 +71,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import android.content.Context
 import com.peng.ainewshub.R
-import com.peng.ainewshub.data.db.FavoriteEntity
+import com.peng.ainewshub.data.db.FavoriteGroupWithCount
+import com.peng.ainewshub.data.db.FavoriteTagCount
+import com.peng.ainewshub.data.repo.FavoriteGroupFilter
 import com.peng.ainewshub.data.repo.FavoritesRepository
 import com.peng.ainewshub.ui.EmptyState
+import com.peng.ainewshub.ui.FavoriteItemUi
 import com.peng.ainewshub.ui.FavoritesViewModel
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.components.AppDialog
+import com.peng.ainewshub.ui.components.AppDropdownMenu
+import com.peng.ainewshub.ui.components.AppDropdownMenuItem
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.TopBarBackButton
@@ -79,24 +93,22 @@ import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val MAX_VISIBLE_ROW_TAGS = 3
+
 /**
- * 收藏(稍后读)屏 —— 用户在 WebView 顶栏点星收藏的文章。
+ * 收藏屏 —— 永久留存的高价值文章，支持单层分组与扁平标签轻量归类。
  *
- * 数据来自 [FavoritesRepository](Room),按收藏时间倒序分页展示。
- *
- * 交互:
- *  - 顶栏右上:清空全部(确认弹窗)
- *  - 列表项:字母占位块 + 标题 + host·来源·相对时间,点击重新打开
- *  - 左滑单条删除,行淡出、下方行平滑上移;撤销走全局轻提示胶囊(顶部)
- *  - 空态:复用 [EmptyState]
- *
- * @param repo 由 MainActivity 注入的进程级仓库单例
- * @param onBack 返回
- * @param onOpenUrl (url, title, source) —— 重打开时 source 透传实体上的旧值
+ * 交互：
+ *  - 顶栏右上：清空全部收藏（保留自定义分组）
+ *  - 页内搜索条：全库匹配标题 / 域名 / 来源 / 标签
+ *  - 分组 Chip 条：有自定义分组时按需显隐；长按自定义分组可重命名或删除
+ *  - 标签筛选条：当前分组存在标签时按需显隐，单选与分组做交集筛选
+ *  - 列表项：点击打开原文；长按拉起 [FavoriteOrganizeSheet] 归类；左滑删除并支持撤销
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,7 +116,7 @@ fun FavoritesScreen(
     repo: FavoritesRepository,
     onBack: () -> Unit,
     onOpenUrl: (String, String, String?) -> Unit,
-    // 滚动状态由 MainActivity 按 Page 持有:进 WebView 返回后保持位置
+    // 滚动状态由 MainActivity 按 Page 持有：进 WebView 返回后保持位置
     listState: LazyListState,
     vm: FavoritesViewModel = viewModel(
         key = "favorites",
@@ -112,21 +124,24 @@ fun FavoritesScreen(
     )
 ) {
     val favorites by vm.favorites.collectAsStateWithLifecycle()
-    val count by vm.count.collectAsStateWithLifecycle()
+    val totalCount by vm.totalCount.collectAsStateWithLifecycle()
+    val ungroupedCount by vm.ungroupedCount.collectAsStateWithLifecycle()
+    val groups by vm.groups.collectAsStateWithLifecycle()
+    val availableTags by vm.availableTags.collectAsStateWithLifecycle()
+    val selectedGroup by vm.selectedGroup.collectAsStateWithLifecycle()
+    val selectedTag by vm.selectedTag.collectAsStateWithLifecycle()
+    val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
-    var filterQuery by rememberSaveable { mutableStateOf("") }
-    val filteredFavorites = remember(favorites, filterQuery) {
-        val q = filterQuery.trim().lowercase()
-        if (q.isEmpty()) favorites
-        else favorites.filter { e ->
-            e.title.lowercase().contains(q) ||
-                e.host.lowercase().contains(q) ||
-                (e.source?.lowercase()?.contains(q) == true)
-        }
-    }
+    var showCreateGroupDialog by rememberSaveable { mutableStateOf(false) }
+    var renamingGroup by remember { mutableStateOf<FavoriteGroupWithCount?>(null) }
+    var deletingGroup by remember { mutableStateOf<FavoriteGroupWithCount?>(null) }
+    var organizingItem by remember { mutableStateOf<Pair<String, String>?>(null) }
+
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
 
     if (showClearDialog) {
         AppDialog(
@@ -142,11 +157,78 @@ fun FavoritesScreen(
             destructive = true
         ) {
             Text(
-                text = pluralStringResource(R.plurals.favorites_clear_dialog_message, count, count),
+                text = pluralStringResource(R.plurals.favorites_clear_dialog_message, totalCount, totalCount),
                 style = AppText.body,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    if (showCreateGroupDialog) {
+        FavoriteGroupNameDialog(
+            title = stringResource(R.string.favorites_group_create_title),
+            initialName = "",
+            confirmText = stringResource(R.string.favorites_group_create_confirm),
+            onDismiss = { showCreateGroupDialog = false },
+            onConfirm = { name ->
+                scope.launch {
+                    if (vm.createGroup(name)) {
+                        showCreateGroupDialog = false
+                    } else {
+                        UiToasts.show(context.getString(R.string.favorites_group_duplicate))
+                    }
+                }
+            }
+        )
+    }
+
+    renamingGroup?.let { group ->
+        FavoriteGroupNameDialog(
+            title = stringResource(R.string.favorites_group_rename_title),
+            initialName = group.name,
+            confirmText = stringResource(R.string.common_save),
+            onDismiss = { renamingGroup = null },
+            onConfirm = { newName ->
+                scope.launch {
+                    if (vm.renameGroup(group.id, newName)) {
+                        renamingGroup = null
+                    } else {
+                        UiToasts.show(context.getString(R.string.favorites_group_duplicate))
+                    }
+                }
+            }
+        )
+    }
+
+    deletingGroup?.let { group ->
+        AppDialog(
+            onDismissRequest = { deletingGroup = null },
+            title = stringResource(R.string.favorites_group_delete_title, group.name),
+            confirmText = stringResource(R.string.history_delete),
+            onConfirm = {
+                vm.deleteGroup(group.id)
+                deletingGroup = null
+                UiToasts.show(context.getString(R.string.favorites_group_deleted, group.name))
+            },
+            dismissText = stringResource(R.string.common_cancel),
+            onDismiss = { deletingGroup = null },
+            destructive = true
+        ) {
+            Text(
+                text = stringResource(R.string.favorites_group_delete_message),
+                style = AppText.body,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    organizingItem?.let { (url, title) ->
+        FavoriteOrganizeSheet(
+            url = url,
+            fallbackTitle = title,
+            repo = repo,
+            onDismiss = { organizingItem = null }
+        )
     }
 
     Scaffold(
@@ -157,8 +239,7 @@ fun FavoritesScreen(
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
                 navigationIcon = { TopBarBackButton(onClick = onBack) },
                 actions = {
-                    // 清空(有数据时才显示):中性圆形垃圾桶图标,与左侧返回键镜像对称
-                    if (favorites.isNotEmpty()) {
+                    if (totalCount > 0) {
                         TopBarIconButton(
                             onClick = { showClearDialog = true },
                             icon = Icons.Outlined.DeleteOutline,
@@ -170,35 +251,66 @@ fun FavoritesScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).imePadding()) {
-            if (favorites.isEmpty()) {
+            if (totalCount == 0) {
                 EmptyState(
                     title = stringResource(R.string.favorites_empty_title),
                     subtitle = stringResource(R.string.favorites_empty_subtitle),
                 )
             } else {
-                // 页内轻量关键词筛选条
+                // 页内关键词筛选条（全库匹配标题 / 域名 / 来源 / 标签）
                 FavoritesFilterBar(
-                    query = filterQuery,
-                    onQueryChange = { filterQuery = it }
+                    query = searchQuery,
+                    onQueryChange = vm::setSearchQuery
                 )
-                if (filteredFavorites.isEmpty()) {
+
+                // 分组筛选条：仅在存在自定义分组时显示，0 分组时零占用
+                if (groups.isNotEmpty()) {
+                    FavoritesGroupStrip(
+                        totalCount = totalCount,
+                        ungroupedCount = ungroupedCount,
+                        groups = groups,
+                        selectedGroup = selectedGroup,
+                        onSelectGroup = vm::selectGroup,
+                        onCreateGroupClick = { showCreateGroupDialog = true },
+                        onRenameGroup = { renamingGroup = it },
+                        onDeleteGroup = { deletingGroup = it }
+                    )
+                }
+
+                // 标签筛选条：仅在当前分组视图存在标签时显示
+                if (availableTags.isNotEmpty()) {
+                    FavoritesTagStrip(
+                        tags = availableTags,
+                        selectedTag = selectedTag,
+                        onToggleTag = vm::toggleTag
+                    )
+                }
+
+                if (favorites.isEmpty()) {
                     EmptyState(
                         title = stringResource(R.string.search_no_result_title),
-                        subtitle = stringResource(R.string.items_try_other_keyword)
+                        subtitle = stringResource(R.string.favorites_filter_empty_subtitle)
                     )
                 } else {
                     FavoritesList(
-                        items = filteredFavorites,
-                        hasMore = hasMore && filterQuery.isBlank(),
+                        items = favorites,
+                        showGroupBadge = selectedGroup == FavoriteGroupFilter.All,
+                        hasMore = hasMore,
                         listState = listState,
-                        onClick = { e -> onOpenUrl(e.url, e.title, e.source) },
-                        onSwipeDelete = { e ->
-                            vm.delete(e.url)
+                        onClick = { item ->
+                            onOpenUrl(item.entity.url, item.entity.title, item.entity.source)
+                        },
+                        onLongClick = { item ->
+                            haptics.tick()
+                            organizingItem = item.entity.url to item.entity.title
+                        },
+                        onSwipeDelete = { item ->
+                            vm.delete(item.entity.url)
                             UiToasts.show(
                                 context.getString(R.string.history_deleted),
                                 context.getString(R.string.history_undo)
                             ) {
-                                vm.restore(e)
+                                vm.restore(item)
                             }
                         },
                         onLoadMore = vm::loadMore
@@ -209,7 +321,7 @@ fun FavoritesScreen(
     }
 }
 
-/** 收藏页内轻量关键词筛选条 —— 与本地搜索页胶囊输入框对齐。 */
+/** 收藏页内关键词筛选条 —— 与本地搜索页胶囊输入框对齐。 */
 @Composable
 private fun FavoritesFilterBar(
     query: String,
@@ -281,7 +393,192 @@ private fun FavoritesFilterBar(
     }
 }
 
-/** 列表底部状态:还有更多时转圈加载,已到末页显示"没有更多了"。 */
+/** 横向分组筛选条：全部 / 未分组 / 自定义分组（长按管理） / + 分组。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FavoritesGroupStrip(
+    totalCount: Int,
+    ungroupedCount: Int,
+    groups: List<FavoriteGroupWithCount>,
+    selectedGroup: FavoriteGroupFilter,
+    onSelectGroup: (FavoriteGroupFilter) -> Unit,
+    onCreateGroupClick: () -> Unit,
+    onRenameGroup: (FavoriteGroupWithCount) -> Unit,
+    onDeleteGroup: (FavoriteGroupWithCount) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val haptics = rememberHaptics()
+
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        item(key = "all") {
+            GroupFilterChip(
+                label = stringResource(R.string.favorites_group_all),
+                count = totalCount,
+                selected = selectedGroup == FavoriteGroupFilter.All,
+                onClick = { onSelectGroup(FavoriteGroupFilter.All) }
+            )
+        }
+        if (ungroupedCount > 0) {
+            item(key = "ungrouped") {
+                GroupFilterChip(
+                    label = stringResource(R.string.favorites_group_ungrouped),
+                    count = ungroupedCount,
+                    selected = selectedGroup == FavoriteGroupFilter.Ungrouped,
+                    onClick = { onSelectGroup(FavoriteGroupFilter.Ungrouped) }
+                )
+            }
+        }
+        items(items = groups, key = { it.id }) { group ->
+            var menuExpanded by remember { mutableStateOf(false) }
+            Box {
+                GroupFilterChip(
+                    label = group.name,
+                    count = group.count,
+                    selected = selectedGroup == FavoriteGroupFilter.Group(group.id),
+                    onClick = { onSelectGroup(FavoriteGroupFilter.Group(group.id)) },
+                    onLongClick = {
+                        haptics.tick()
+                        menuExpanded = true
+                    }
+                )
+                AppDropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    AppDropdownMenuItem(
+                        text = stringResource(R.string.favorites_group_rename_action),
+                        icon = Icons.Outlined.Edit,
+                        onClick = {
+                            menuExpanded = false
+                            onRenameGroup(group)
+                        }
+                    )
+                    AppDropdownMenuItem(
+                        text = stringResource(R.string.favorites_group_delete_action),
+                        icon = Icons.Outlined.DeleteOutline,
+                        destructive = true,
+                        onClick = {
+                            menuExpanded = false
+                            onDeleteGroup(group)
+                        }
+                    )
+                }
+            }
+        }
+        item(key = "add_group") {
+            Surface(
+                onClick = onCreateGroupClick,
+                shape = CircleShape,
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, cs.outlineVariant),
+                tonalElevation = 0.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = null,
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.favorites_group_add_chip),
+                        style = AppText.caption,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GroupFilterChip(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    val cs = MaterialTheme.colorScheme
+    val bg = if (selected) cs.onSurface else functionalCardColor()
+    val fg = if (selected) cs.surface else cs.onSurfaceVariant
+    val borderColor = if (selected) cs.onSurface else cs.outlineVariant
+
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, borderColor, CircleShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(
+            text = label,
+            style = AppText.bodySmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = count.toString(),
+            style = AppText.caption,
+            color = fg.copy(alpha = AppAlpha.primaryEmphasis)
+        )
+    }
+}
+
+/** 横向标签筛选条：紧凑 `#tag` 胶囊，单选与当前分组做交集筛选。 */
+@Composable
+private fun FavoritesTagStrip(
+    tags: List<FavoriteTagCount>,
+    selectedTag: String?,
+    onToggleTag: (String) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items(items = tags, key = { it.tag }) { item ->
+            val selected = selectedTag == item.tag
+            Surface(
+                onClick = { onToggleTag(item.tag) },
+                shape = MaterialTheme.shapes.extraSmall,
+                color = if (selected) cs.primary.copy(alpha = AppAlpha.badgeOverlay) else cs.surfaceContainer,
+                border = if (selected) BorderStroke(1.dp, cs.primary.copy(alpha = AppAlpha.badgeOutline)) else null,
+                tonalElevation = 0.dp
+            ) {
+                Text(
+                    text = "#${item.tag}",
+                    style = AppText.caption,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) cs.primary else cs.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+/** 列表底部状态：还有更多时转圈加载，已到末页显示"没有更多了"。 */
 @Composable
 private fun LoadMoreFooter(hasMore: Boolean) {
     Box(
@@ -308,14 +605,15 @@ private fun LoadMoreFooter(hasMore: Boolean) {
 
 @Composable
 private fun FavoritesList(
-    items: List<FavoriteEntity>,
+    items: List<FavoriteItemUi>,
+    showGroupBadge: Boolean,
     hasMore: Boolean,
     listState: LazyListState,
-    onClick: (FavoriteEntity) -> Unit,
-    onSwipeDelete: (FavoriteEntity) -> Unit,
+    onClick: (FavoriteItemUi) -> Unit,
+    onLongClick: (FavoriteItemUi) -> Unit,
+    onSwipeDelete: (FavoriteItemUi) -> Unit,
     onLoadMore: () -> Unit
 ) {
-    // 滚动接近底部时加载下一页:最后一个可见项索引 >= 总数 - 阈值,且还有更多
     val reachedBottom by remember {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -332,13 +630,13 @@ private fun FavoritesList(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 8.dp)
     ) {
-        items(items = items, key = { e -> e.url }) { e ->
+        items(items = items, key = { item -> item.entity.url }) { item ->
             FavoriteRow(
-                entity = e,
-                onClick = { onClick(e) },
-                onSwipeDelete = { onSwipeDelete(e) },
-                // 删除淡出 + 下方行 spring 上移;分页追加的行不播入场(与
-                // ItemsScreen 的 animateItem 决策同因:批量追加动画拖慢测量)
+                item = item,
+                showGroupBadge = showGroupBadge,
+                onClick = { onClick(item) },
+                onLongClick = { onLongClick(item) },
+                onSwipeDelete = { onSwipeDelete(item) },
                 modifier = Modifier.animateItem(
                     fadeInSpec = null,
                     fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
@@ -347,7 +645,6 @@ private fun FavoritesList(
             )
         }
 
-        // 底部加载指示:还有更多时显示转圈,已到末页显示"没有更多了"
         if (items.isNotEmpty()) {
             item(key = "footer") {
                 LoadMoreFooter(hasMore = hasMore)
@@ -357,28 +654,25 @@ private fun FavoritesList(
 }
 
 /**
- * 单条收藏行 —— 可左滑删除。
- *
- * 视觉与浏览历史行一致:
- *  - 左:40dp 圆角块,底色按 host 哈希取三档强调色之一(12% alpha),中央 host 首字母大写
- *  - 标题(titleSmall/SemiBold,2 行省略)
- *  - 副行:host · 来源 · 相对时间,弱色
+ * 单条收藏行 —— 点击打开原文，长按归类，左滑删除。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun FavoriteRow(
-    entity: FavoriteEntity,
+    item: FavoriteItemUi,
+    showGroupBadge: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onSwipeDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val entity = item.entity
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = {
             if (it == SwipeToDismissBoxValue.EndToStart) {
-                // 删除真正提交的那一刻给确认触感(半程回弹不震)
                 haptics.confirm()
                 onSwipeDelete()
                 true
@@ -415,16 +709,16 @@ private fun FavoriteRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(functionalCardColor())
-                .clickable(
+                .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = androidx.compose.material3.ripple(),
-                    onClick = onClick
+                    onClick = onClick,
+                    onLongClick = onLongClick
                 )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 字母占位块:host 首字母大写 + 按 host 哈希选色
             val (tileBg, tileFg) = hostAccent(host = entity.host, cs = cs)
             Box(
                 modifier = Modifier
@@ -451,7 +745,6 @@ private fun FavoriteRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
-                // 副行:host · 来源 · 相对时间,弱色
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -465,6 +758,65 @@ private fun FavoriteRow(
                         MetaDot()
                     }
                     MetaText(formatRelativeAgo(context, entity.savedAt))
+                }
+
+                val badgeGroupName = if (showGroupBadge) item.groupName else null
+                if (badgeGroupName != null || item.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(7.dp))
+                    val visibleTags = item.tags.take(MAX_VISIBLE_ROW_TAGS)
+                    val extraCount = item.tags.size - visibleTags.size
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (badgeGroupName != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.extraSmall)
+                                    .background(cs.secondary.copy(alpha = AppAlpha.badgeOverlay))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = badgeGroupName,
+                                    style = AppText.caption,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        visibleTags.forEach { tag ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.extraSmall)
+                                    .border(0.8.dp, cs.outlineVariant, MaterialTheme.shapes.extraSmall)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "#$tag",
+                                    style = AppText.caption,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (extraCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.extraSmall)
+                                    .border(0.8.dp, cs.outlineVariant, MaterialTheme.shapes.extraSmall)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "+$extraCount",
+                                    style = AppText.caption,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -492,15 +844,11 @@ private fun MetaDot() {
     )
 }
 
-/**
- * 按 host 字符串哈希选三档强调色之一(与浏览历史行配色档一致)。
- * 同一站点始终同色,视觉上形成隐式分组。
- */
 private fun hostAccent(
     host: String,
     cs: androidx.compose.material3.ColorScheme
 ): Pair<Color, Color> {
-    val bucket = (host.hashCode().toInt() and 0x7fffffff) % 3
+    val bucket = (host.hashCode() and 0x7fffffff) % 3
     return when (bucket) {
         0 -> cs.primary to cs.primary
         1 -> cs.secondary to cs.secondary
@@ -508,10 +856,6 @@ private fun hostAccent(
     }
 }
 
-/**
- * 相对时间格式化(与浏览历史行同源,语义一致)。
- * <1 分「刚刚」;<60 分「N 分钟前」;<24h「N 小时前」;<7d「N 天前」;更早显示日期。
- */
 private fun formatRelativeAgo(context: Context, savedAtMillis: Long): String {
     val res = context.resources
     val diff = System.currentTimeMillis() - savedAtMillis

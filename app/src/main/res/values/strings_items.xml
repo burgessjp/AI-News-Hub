@@ -79,7 +79,7 @@
         <item quantity="other">共 %1$d 条结果</item>
     </plurals>
     <!-- 收藏页内关键词筛选占位 -->
-    <string name="favorites_filter_hint">筛选收藏标题或来源…</string>
+    <string name="favorites_filter_hint">筛选标题、来源或 #标签…</string>
 
     <!-- ===== 浏览历史 ===== -->
     <string name="history_title">浏览历史</string>
@@ -106,8 +106,36 @@
     <!-- 清空确认对话框 -->
     <string name="favorites_clear_dialog_title">清空收藏</string>
     <plurals name="favorites_clear_dialog_message">
-        <item quantity="other">将删除全部 %1$d 条收藏,此操作不可撤销。</item>
+        <item quantity="other">将删除全部 %1$d 条收藏与标签关联（已创建的分组会保留），此操作不可撤销。</item>
     </plurals>
+    <string name="favorites_filter_empty_subtitle">换个关键词或切换分组、标签试试</string>
+    <string name="favorites_organize_title">归类与标签</string>
+    <string name="favorites_organize_done">完成</string>
+    <string name="favorites_organize_action">归类</string>
+    <string name="favorites_section_group">分组</string>
+    <string name="favorites_single_select_hint">单选</string>
+    <string name="favorites_group_all">全部</string>
+    <string name="favorites_group_ungrouped">未分组</string>
+    <string name="favorites_group_new_short">新建分组</string>
+    <string name="favorites_group_add_chip">分组</string>
+    <string name="favorites_group_create_title">新建分组</string>
+    <string name="favorites_group_create_confirm">创建</string>
+    <string name="favorites_group_rename_title">重命名分组</string>
+    <string name="favorites_group_rename_action">重命名分组</string>
+    <string name="favorites_group_delete_action">删除分组</string>
+    <string name="favorites_group_delete_title">删除分组「%1$s」？</string>
+    <string name="favorites_group_delete_message">删除后该分组下的收藏不会丢失，会自动退回「未分组」。</string>
+    <string name="favorites_group_deleted">已删除分组「%1$s」</string>
+    <string name="favorites_group_duplicate">已存在同名分组</string>
+    <string name="favorites_group_name_hint">输入分组名，例如 AI 工程</string>
+    <string name="favorites_section_tags">标签</string>
+    <string name="favorites_multi_select_hint">多选 · 回车即添</string>
+    <string name="favorites_tag_input_hint">输入标签名，例如 compose</string>
+    <string name="favorites_tag_add">添加</string>
+    <string name="favorites_tag_exists">该标签已存在</string>
+    <string name="favorites_tag_remove_cd">移除标签</string>
+    <string name="favorites_tags_empty_hint">尚未添加标签</string>
+    <string name="favorites_tags_recommend_hint">常用标签（点击复用）</string>
 
     <!-- ===== AI 总结历史 ===== -->
     <string name="ai_summaries_title">AI 总结</string>

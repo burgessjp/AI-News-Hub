@@ -23,6 +23,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *    旧数据默认 0 = 无进度,行为不变,见 [MIGRATION_4_5])。
  *  - v6:新增 article_summaries（AI 总结历史）与 read_later（稍后读待读队列）两张表，
  *    仅 CREATE TABLE + CREATE INDEX，不动旧表（见 [MIGRATION_5_6]）。
+ *  - v7:收藏模块支持单层分组与扁平标签 —— `favorites` 新增 `groupId` 列及索引，
+ *    新增 `favorite_groups` 与 `favorite_tags` 两张表（见 [MIGRATION_6_7]）。
  *
  * 自 v5 起:迁移链 1→6 完整,**移除 fallbackToDestructiveMigration**(用户
  * 浏览历史/收藏是真实数据,不允许任何未覆盖路径静默清库;命中未迁移路径会
@@ -35,11 +37,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         BrowseHistoryEntity::class,
         FavoriteEntity::class,
+        FavoriteGroupEntity::class,
+        FavoriteTagEntity::class,
         SearchItemEntity::class,
         ArticleSummaryEntity::class,
         ReadLaterEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -152,6 +156,39 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v6 → v7:收藏模块新增单层分组与扁平标签。
+         *  - `favorites` 新增可空 `groupId` 列及索引（既有收藏默认 NULL = 未分组）；
+         *  - 新增 `favorite_groups` 分组表与 `favorite_tags` 标签关联表。
+         */
+        internal val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `favorites` ADD COLUMN `groupId` TEXT")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_favorites_groupId` ON `favorites` (`groupId`)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favorite_groups` (" +
+                        "`id` TEXT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_favorite_groups_name` ON `favorite_groups` (`name`)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favorite_tags` (" +
+                        "`favoriteUrl` TEXT NOT NULL, " +
+                        "`tag` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`favoriteUrl`, `tag`))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_favorite_tags_tag` ON `favorite_tags` (`tag`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -167,7 +204,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                         MIGRATION_4_5,
-                        MIGRATION_5_6
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
                     )
                     .build()
                     .also { instance = it }

@@ -4,50 +4,169 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.peng.ainewshub.data.db.FavoriteEntity
+import com.peng.ainewshub.data.db.FavoriteGroupWithCount
+import com.peng.ainewshub.data.db.FavoriteTagCount
+import com.peng.ainewshub.data.repo.FavoriteGroupFilter
 import com.peng.ainewshub.data.repo.FavoritesRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** 收藏列表展示项 —— 拼装收藏本体、所属分组名与标签列表。 */
+data class FavoriteItemUi(
+    val entity: FavoriteEntity,
+    val groupName: String?,
+    val tags: List<String>
+)
+
 /**
- * 收藏(稍后读)ViewModel。
+ * 收藏屏 ViewModel —— 负责分组、标签、关键词的全库联合筛选与分页加载。
  *
- * 分页加载:默认展示前 [PAGE_SIZE] 条,滚动到底部时 [loadMore] 把 [visibleLimit]
- * 增加 [PAGE_SIZE],DB Flow 自动重发新的更大窗口。删除/清空时 Flow 自动刷新当前窗口。
- *
- * @param repo 由 [FavoritesRepository] 单例注入(MainActivity 构造)
+ * 所有筛选条件（分组 / 标签 / 关键词）统一沉入 Room 查询，确保收藏超过首页条数时
+ * 搜索与筛选结果依然准确，分页 `hasMore` 与当前筛选条件严格一致。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class FavoritesViewModel(
     private val repo: FavoritesRepository
 ) : ViewModel() {
 
-    /** 当前请求展示的条数上限(随 loadMore 递增)。 */
+    private val _selectedGroup = MutableStateFlow<FavoriteGroupFilter>(FavoriteGroupFilter.All)
+    val selectedGroup: StateFlow<FavoriteGroupFilter> = _selectedGroup.asStateFlow()
+
+    private val _selectedTag = MutableStateFlow<String?>(null)
+    val selectedTag: StateFlow<String?> = _selectedTag.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    /** 当前请求展示的条数上限（随 loadMore 递增，筛选条件变化时重置）。 */
     private val _visibleLimit = MutableStateFlow(PAGE_SIZE)
 
-    /** 收藏总数(用于 hasMore 判断 + 清空按钮显隐)。 */
-    val count: StateFlow<Int> = repo.observeCount()
+    /** 收藏总数（用于空态判定、清空按钮显隐与「全部」Chip 计数）。 */
+    val totalCount: StateFlow<Int> = repo.observeCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    /**
-     * 当前窗口的收藏:订阅 [FavoritesRepository.observePage]。
-     * flatMapLatest —— visibleLimit 变化时自动切到新的 limit 查询。
-     */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val favorites: StateFlow<List<FavoriteEntity>> =
-        _visibleLimit.flatMapLatest { limit -> repo.observePage(limit) }
+    /** 未分组收藏总数（用于「未分组」Chip 显隐与计数）。 */
+    val ungroupedCount: StateFlow<Int> = repo.observeUngroupedCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    /** 全部分组及其条数。 */
+    val groups: StateFlow<List<FavoriteGroupWithCount>> = repo.observeGroupsWithCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** 当前分组视图下可用的标签（按使用频次倒序）。 */
+    val availableTags: StateFlow<List<FavoriteTagCount>> =
+        _selectedGroup
+            .flatMapLatest { groupFilter -> repo.observeTagCountsForGroup(groupFilter) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** 是否还有更多未加载(count > 当前窗口条数)。 */
+    private val tagsByUrl: StateFlow<Map<String, List<String>>> = repo.observeTagsByUrl()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    private data class QueryParams(
+        val group: FavoriteGroupFilter,
+        val tag: String?,
+        val query: String,
+        val limit: Int
+    )
+
+    private val queryParams = combine(_selectedGroup, _selectedTag, _searchQuery, _visibleLimit) { g, t, q, l ->
+        QueryParams(group = g, tag = t, query = q, limit = l)
+    }
+
+    private val filteredEntities: StateFlow<List<FavoriteEntity>> =
+        queryParams
+            .flatMapLatest { p ->
+                repo.observeFilteredPage(
+                    groupFilter = p.group,
+                    tag = p.tag,
+                    query = p.query,
+                    limit = p.limit
+                )
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val filteredCount: StateFlow<Int> =
+        combine(_selectedGroup, _selectedTag, _searchQuery) { g, t, q -> Triple(g, t, q) }
+            .flatMapLatest { (g, t, q) ->
+                repo.observeFilteredCount(groupFilter = g, tag = t, query = q)
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    /** 当前窗口的收藏展示列表（拼装分组名与标签）。 */
+    val favorites: StateFlow<List<FavoriteItemUi>> =
+        combine(filteredEntities, groups, tagsByUrl) { entities, groupList, tagMap ->
+            val groupNameMap = groupList.associate { it.id to it.name }
+            entities.map { entity ->
+                FavoriteItemUi(
+                    entity = entity,
+                    groupName = entity.groupId?.let { groupNameMap[it] },
+                    tags = tagMap[entity.url].orEmpty()
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** 当前筛选条件下是否还有更多未加载。 */
     val hasMore: StateFlow<Boolean> =
-        combine(favorites, count) { list, total -> list.size < total }
+        combine(filteredEntities, filteredCount) { list, total -> list.size < total }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    /** 加载下一页。 */
+    init {
+        // 分组被删或未分组归零时自动退回「全部」，避免停留在无效筛选态
+        viewModelScope.launch {
+            combine(groups, ungroupedCount) { g, u -> g to u }.collect { (groupList, ungrouped) ->
+                when (val cur = _selectedGroup.value) {
+                    FavoriteGroupFilter.All -> Unit
+                    FavoriteGroupFilter.Ungrouped -> {
+                        if (ungrouped == 0 || groupList.isEmpty()) {
+                            _selectedGroup.value = FavoriteGroupFilter.All
+                            _selectedTag.value = null
+                        }
+                    }
+                    is FavoriteGroupFilter.Group -> {
+                        if (groupList.none { it.id == cur.groupId }) {
+                            _selectedGroup.value = FavoriteGroupFilter.All
+                            _selectedTag.value = null
+                        }
+                    }
+                }
+            }
+        }
+        // 当前选中的标签被全部移除时自动清除选中态
+        viewModelScope.launch {
+            availableTags.collect { tagCounts ->
+                val curTag = _selectedTag.value ?: return@collect
+                if (tagCounts.none { it.tag == curTag }) {
+                    _selectedTag.value = null
+                }
+            }
+        }
+    }
+
+    fun selectGroup(filter: FavoriteGroupFilter) {
+        if (_selectedGroup.value == filter) return
+        _selectedGroup.value = filter
+        _selectedTag.value = null
+        _visibleLimit.value = PAGE_SIZE
+    }
+
+    fun toggleTag(tag: String) {
+        _selectedTag.value = if (_selectedTag.value == tag) null else tag
+        _visibleLimit.value = PAGE_SIZE
+    }
+
+    fun setSearchQuery(query: String) {
+        if (_searchQuery.value == query) return
+        _searchQuery.value = query
+        _visibleLimit.value = PAGE_SIZE
+    }
+
     fun loadMore() {
         _visibleLimit.value += PAGE_SIZE
     }
@@ -56,14 +175,26 @@ class FavoritesViewModel(
         viewModelScope.launch { repo.delete(url) }
     }
 
-    /** 撤销删除:原样恢复实体(保留原 savedAt)。 */
-    fun restore(entity: FavoriteEntity) {
-        viewModelScope.launch { repo.restore(entity) }
+    /** 撤销删除：原样恢复实体（含原 groupId / savedAt）与原标签。 */
+    fun restore(item: FavoriteItemUi) {
+        viewModelScope.launch { repo.restore(item.entity, item.tags) }
     }
 
     fun clearAll() {
-        _visibleLimit.value = PAGE_SIZE // 清空后重置回首页
+        _selectedGroup.value = FavoriteGroupFilter.All
+        _selectedTag.value = null
+        _searchQuery.value = ""
+        _visibleLimit.value = PAGE_SIZE
         viewModelScope.launch { repo.clearAll() }
+    }
+
+    suspend fun createGroup(rawName: String): Boolean = repo.createGroup(rawName) != null
+
+    suspend fun renameGroup(groupId: String, rawName: String): Boolean =
+        repo.renameGroup(groupId, rawName)
+
+    fun deleteGroup(groupId: String) {
+        viewModelScope.launch { repo.deleteGroup(groupId) }
     }
 
     /** Factory:把 MainActivity 构造的 Repository 注入 VM。 */

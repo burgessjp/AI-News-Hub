@@ -47,6 +47,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.peng.ainewshub.ui.components.AppBottomSheet
 import com.peng.ainewshub.ui.components.AppDialog
+import androidx.compose.material.icons.automirrored.outlined.Label
+import com.peng.ainewshub.ui.items.FavoriteOrganizeSheet
 import com.peng.ainewshub.ui.components.AppDropdownMenu
 import com.peng.ainewshub.ui.components.AppDropdownMenuItem
 import com.peng.ainewshub.ui.components.HairlineDivider
@@ -798,6 +800,7 @@ fun WebViewScreen(
     val favoriteEntity by remember(currentUrl) { favoritesRepo.observeByUrl(currentUrl) }
         .collectAsStateWithLifecycle(initialValue = null)
     val isFavorited = favoriteEntity != null
+    var showFavoriteOrganizeSheet by remember { mutableStateOf(false) }
     // 稍后读状态:跟随当前真实 URL（供顶栏「更多」菜单切换）
     val readLaterEntity by remember(currentUrl, readLaterRepo) {
         readLaterRepo?.observeByUrl(currentUrl) ?: kotlinx.coroutines.flow.flowOf(null)
@@ -874,6 +877,16 @@ fun WebViewScreen(
                                 }
                                 if (webCanGoForward || !readerActive) {
                                     HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                                }
+                                if (isFavorited) {
+                                    AppDropdownMenuItem(
+                                        text = stringResource(R.string.favorites_organize_title),
+                                        icon = Icons.AutoMirrored.Outlined.Label,
+                                        onClick = {
+                                            menuExpanded = false
+                                            showFavoriteOrganizeSheet = true
+                                        }
+                                    )
                                 }
                                 if (readLaterRepo != null) {
                                     AppDropdownMenuItem(
@@ -1456,12 +1469,16 @@ fun WebViewScreen(
                         haptics.tick()
                         scope.launch {
                             val favorited = favoritesRepo.toggle(currentUrl, pageTitle, source)
-                            toast(
-                                context.getString(
-                                    if (favorited) R.string.webview_toast_favorited
-                                    else R.string.webview_toast_unfavorited
-                                )
-                            )
+                            if (favorited) {
+                                UiToasts.show(
+                                    context.getString(R.string.webview_toast_favorited),
+                                    context.getString(R.string.favorites_organize_action)
+                                ) {
+                                    showFavoriteOrganizeSheet = true
+                                }
+                            } else {
+                                toast(context.getString(R.string.webview_toast_unfavorited))
+                            }
                         }
                     },
                     onShare = {
@@ -1668,6 +1685,15 @@ fun WebViewScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    if (showFavoriteOrganizeSheet) {
+        FavoriteOrganizeSheet(
+            url = currentUrl,
+            fallbackTitle = pageTitle.ifBlank { currentUrl },
+            repo = favoritesRepo,
+            onDismiss = { showFavoriteOrganizeSheet = false }
+        )
     }
 }
 

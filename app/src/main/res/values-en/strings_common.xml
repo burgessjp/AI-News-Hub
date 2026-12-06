@@ -5,6 +5,7 @@
     <string name="common_back">Back</string>
     <string name="common_retry">Retry</string>
     <string name="common_cancel">Cancel</string>
+    <string name="common_save">Save</string>
     <string name="common_ignore">Ignore</string>
     <string name="common_loading">Loading…</string>
     <string name="common_load_failed">Failed to load</string>
