@@ -11,7 +11,7 @@
 [![minSdk](https://img.shields.io/badge/minSDK-24%20(Android%207.0)-green.svg)](https://developer.android.com/about/versions/nougat)
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84.svg)](https://www.android.com)
 
-[![AI News Hub 宣传片](docs/promo/demo_loop.webp)](https://github.com/burgessjp/AI-News-Hub/blob/main/docs/promo/ai_news_hub_promo_creative_169.mp4)
+![AI News Hub 视觉主图](docs/promo/readme_hero.webp)
 
 ## 下载
 
@@ -45,6 +45,8 @@ AI News Hub 是一款面向个人自用（开发者视角）的 Android 资讯�
 ---
 
 ## ✨ 核心功能
+
+![AI News Hub 核心界面一览](docs/promo/readme_gallery.webp)
 
 ### 单根页：今天
 

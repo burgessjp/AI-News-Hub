@@ -11,7 +11,7 @@
 [![minSdk](https://img.shields.io/badge/minSDK-24%20(Android%207.0)-green.svg)](https://developer.android.com/about/versions/nougat)
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84.svg)](https://www.android.com)
 
-[![AI News Hub promo](docs/promo/demo_loop.webp)](https://github.com/burgessjp/AI-News-Hub/blob/main/docs/promo/ai_news_hub_promo_creative_169.mp4)
+![AI News Hub Hero](docs/promo/readme_hero.webp)
 
 ## Download
 
@@ -45,6 +45,8 @@ AI News Hub is a developer-built personal Android client designed around one low
 ---
 
 ## ✨ Core features
+
+![AI News Hub Core Screens](docs/promo/readme_gallery.webp)
 
 ### A single root page: Today
 
