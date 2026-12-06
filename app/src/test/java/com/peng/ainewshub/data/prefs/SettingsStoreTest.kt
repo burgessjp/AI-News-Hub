@@ -36,5 +36,12 @@ class SettingsStoreTest {
         val disabled = runBlocking { store.toggleAutoReaderHost("medium.com") }
         assertEquals(false, disabled)
         assertEquals(emptySet<String>(), runBlocking { store.autoReaderHostsFlow.first() })
+
+        // 剪贴板上次已处理链接:默认 null → 写入后持久化(冷启动不重复弹窗) → 忽略空白写入
+        assertEquals(null, runBlocking { store.getLastClipboardUrl() })
+        runBlocking { store.setLastClipboardUrl("https://example.com/article") }
+        assertEquals("https://example.com/article", runBlocking { store.getLastClipboardUrl() })
+        runBlocking { store.setLastClipboardUrl("   ") }
+        assertEquals("https://example.com/article", runBlocking { store.getLastClipboardUrl() })
     }
 }

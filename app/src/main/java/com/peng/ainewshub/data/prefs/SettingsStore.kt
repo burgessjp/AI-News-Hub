@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.peng.ainewshub.data.prefs.AppLanguage
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import com.peng.ainewshub.data.source.DEFAULT_SOURCE_ORDER
 
@@ -91,6 +92,16 @@ class SettingsStore(context: Context) {
 
     suspend fun setClipboardLinkDetect(enabled: Boolean) {
         dataStore.edit { it[KEY_CLIPBOARD_LINK_DETECT] = enabled }
+    }
+
+    /** 上次已提示/已跳过的剪贴板链接（持久化，冷启动后不重复弹窗）。 */
+    suspend fun getLastClipboardUrl(): String? =
+        dataStore.data.first()[KEY_LAST_CLIPBOARD_URL]
+
+    suspend fun setLastClipboardUrl(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return
+        dataStore.edit { it[KEY_LAST_CLIPBOARD_URL] = trimmed }
     }
 
     // ===== 搜索历史 =====
@@ -243,6 +254,7 @@ class SettingsStore(context: Context) {
         val KEY_SUMMARY_SEEN = stringPreferencesKey("summary_seen")
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val KEY_CLIPBOARD_LINK_DETECT = booleanPreferencesKey("clipboard_link_detect")
+        val KEY_LAST_CLIPBOARD_URL = stringPreferencesKey("last_clipboard_url")
         val KEY_AUTO_READER_HOSTS = stringSetPreferencesKey("auto_reader_hosts")
         const val MAX_SEARCH_HISTORY = 10
         const val MAX_AUTO_READER_HOSTS = 200

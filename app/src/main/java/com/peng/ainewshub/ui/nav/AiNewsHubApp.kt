@@ -258,7 +258,7 @@ internal fun AiNewsHubApp(
     }
 
     // 剪贴板链接检测（设置页显式开启，默认关闭）：窗口获焦后检测一次，
-    // 同一 URL 仅提示一次，已在稍后读队列中的链接自动跳过不打扰。
+    // 同一 URL 仅提示一次（持久化到 DataStore，避免冷启动重复提示），已在稍后读队列中的链接自动跳过不打扰。
     val clipboardLinkDetect by settingsStore.clipboardLinkDetectFlow
         .collectAsStateWithLifecycle(initialValue = false)
     var lastDetectedClipboardUrl by remember { mutableStateOf<String?>(null) }
@@ -272,11 +272,15 @@ internal fun AiNewsHubApp(
         }.getOrNull()
         val link = extractSharedLink(text) ?: return@LaunchedEffect
         if (link.url == lastDetectedClipboardUrl) return@LaunchedEffect
-        if (readLaterRepo.contains(link.url)) {
+        if (link.url == settingsStore.getLastClipboardUrl()) {
             lastDetectedClipboardUrl = link.url
             return@LaunchedEffect
         }
         lastDetectedClipboardUrl = link.url
+        settingsStore.setLastClipboardUrl(link.url)
+        if (readLaterRepo.contains(link.url)) {
+            return@LaunchedEffect
+        }
         pendingClipboardLink = link
     }
 
