@@ -29,6 +29,7 @@ scripts/.venv/bin/python -m pytest scripts    # 流水线单测（改 scripts/ �
 
 | 任务领域 | 文档 | 内含关键强约束 |
 |---|---|---|
+| 产品定位 / 需求评审 / 防偏航 | [docs/product-positioning.md](docs/product-positioning.md) | 三大核心支柱（自定义源 / Web 精读与克制 AI / 稍后读）、明确不做什么清单、新需求准入三问 |
 | 导航 / 新增二级页 / WebView / 深链 | [docs/agents/navigation.md](docs/agents/navigation.md) | 新页三处同步、列表状态上提、`openUrl` 唯一入口、二级页统一 PUSH 转场 |
 | 文案 / 双语资源 / 语言切换 | [docs/agents/i18n.md](docs/agents/i18n.md) | 双语同步、`AppLocale.kt` 单点机制、流水线内容恒中文 |
 | 数据源 / Repository | [docs/agents/data-layer.md](docs/agents/data-layer.md) | 恒定归档、归档禁 raw 直链（WAF）、批次表经数据仓库 `app_config.json` 远程覆盖、`SourceKeys.kt` 唯一真相源 |
