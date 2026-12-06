@@ -94,10 +94,12 @@ SOURCE_TOP_N = {k: m["top_n"] for k, m in SOURCE_META.items()}
 # 摘要继承要求上一期快照记录的版本与当前相同(fetch_data 比对快照顶层
 # summary_prompt_version 字段,patch_ai_summary_v2 写入)—— prompt 升级后旧摘要不再被
 # 继承,避免新旧写作风格在同批快照间混排。字段对 App 是纯增量,可忽略。
+# v5 = 2026-12 放宽聚合源照抄闸(COPY_MIN_KEEP=6/COPY_MIN_ADDED_CHARS=15)+ 全局 10 条硬上限 + rundown 精简近一周刊物;
 # v4 = 2026-12 聚合源照抄闸防误杀(允许事实保留+增量分析,并设保底保留条数防 20 条砍剩 1 条);
 # v3 = 2026-11 聚合源改口径 + 防旁白 + rundown 去副标题带日期(见模块头 prompt v3);
 # v2 = 2026-09-30 防幻觉与答案前置规则(借鉴 AIHOT);v1 = titleEcho 轮的隐式版本。
-PROMPT_VERSION = 4
+PROMPT_VERSION = 5
+MAX_SUMMARY_ITEMS = 10  # 分源摘要输出条数硬上限(防模型偶发返回 14-15 条撑爆卡片区)
 
 # 摘要继承的快照年龄上限(分钟):上一期快照 fetched_at_ms 距本次运行超过它即不继承。
 # 指纹刻意不含指标,而 desc 常引用「今日新增 star」「得分」这类随时段涨落的数字,
@@ -150,11 +152,11 @@ _ANTI_HALLUCINATION_RULE = (
 # 口径都在 0.7 以下。
 COPY_CHECK_SOURCES = ("stormzhang-ai", "aihot-featured")
 COPY_MAX_RATIO = 0.9
-# 聚合源补充增量下限:若 desc 包含了原摘要核心事实,但额外补充了 >=25 字的跨条目关联/
-# 影响分析(且整体相似度 < COPY_MAX_RATIO),视为有效改写而非纯照抄;同时单源照抄闸
-# 最多砍到保留 COPY_MIN_KEEP 条(避免 20 条原始素材被砍剩 1 条空心摘要)。
-COPY_MIN_ADDED_CHARS = 25
-COPY_MIN_KEEP = 3
+# 聚合源补充增量下限:若 desc 几乎逐字照搬原摘要(covered >= 0.95)且额外补充不足 15 字,
+# 或整体相似度 >= COPY_MAX_RATIO,判为照抄;同时单源照抄闸最多砍到保留 COPY_MIN_KEEP 条
+# (与 prompt 的 6-10 条规格对齐,避免 20 条原始素材每次被砍剩 3 条空心摘要)。
+COPY_MIN_ADDED_CHARS = 15
+COPY_MIN_KEEP = 6
 
 
 # 「谈论素材本身」的小句:主语是输入 / 标题 / 原文这类素材指称,后面跟否定。必须成对出现 ——
@@ -235,8 +237,8 @@ def _copy_similarity(desc, summary):
 
 
 def _is_copied(source, desc, item):
-    """聚合源照抄闸:整体相似度 >= COPY_MAX_RATIO、近乎逐字搬运(covered >= 0.95),
-    或高度搬运(covered >= COPY_MAX_RATIO)且增量不足 COPY_MIN_ADDED_CHARS。"""
+    """聚合源照抄闸:整体相似度 >= COPY_MAX_RATIO,或近乎逐字搬运(covered >= 0.95)
+    且补充增量不足 COPY_MIN_ADDED_CHARS 才判照抄。"""
     summary = str(item.get("summary") or "").strip()
     if not summary:
         return False
@@ -245,9 +247,7 @@ def _is_copied(source, desc, item):
     if ratio >= COPY_MAX_RATIO:
         return True
     covered = sum(block.size for block in sm.get_matching_blocks()) / len(summary)
-    if covered >= 0.95:
-        return True
-    return covered >= COPY_MAX_RATIO and (len(desc) - len(summary)) < COPY_MIN_ADDED_CHARS
+    return covered >= 0.95 and (len(desc) - len(summary)) < COPY_MIN_ADDED_CHARS
 
 
 def _compose_prompt(intro, language, output_fields_spec, content_rules, prohibitions,
@@ -330,7 +330,7 @@ def _spec_rundown_ai():
         background="The Rundown AI 是头部英文日更 AI newsletter。输入只有每期的标题和发布日期，没有正文，请基于标题本身的事实信息归纳，不要臆测细节。",
         language="必须输出简体中文。公司名、产品名、模型名、人名等专有名词保留原文，不要音译。",
         output_fields_spec='{"title": "事件标题", "desc": "第一句 30-70 字直接交代事件核心事实（谁做了什么）；标题之外确有可补充的事实时后补 1 句，没有就只写第一句", "ref": 对应输入条目的编号, "titleEcho": "该条输入行标题部分的前10个字符原文"}',
-        content_rules="- 每行方括号里是这一期的发布日期：近 1-2 天的排在前面，更早的刊只有事件本身明显更重要时才排前；\n- 日期不是今天的条目是旧刊，不要写成「今日」「刚刚」发生的事；\n- 抓住标题里的事实（谁做了什么），不要展开没有依据的推测，也不要为了凑句数评价它「值得关注」；\n- 同一主题的多期 newsletter 可合并成一条。",
+        content_rules="- 每行方括号里是这一期的发布日期：近 1-2 天的排在前面，更早的刊只有事件本身明显更重要时才排前；\n- 只精选 5-8 条信息量最足的近期刊物，不硬凑 10 条；同一主题的多期 newsletter 合并成一条；\n- 日期不是今天的条目是旧刊，不要写成「今日」「刚刚」发生的事；\n- 抓住标题里的事实（谁做了什么 + 所属赛道/主题），不要展开没有依据的推测，也不要为了凑句数评价它「值得关注」。",
         prohibitions="不要输出英文正文；不要逐字翻译标题；不要输出 markdown 代码块标记或解释性文字；不要「以上是…」「希望对你有帮助」等套话；不要输出前后缀（如「以下是今日…简报」这类引导句）。直接给出 JSON 数组。",
     )
 
@@ -696,7 +696,7 @@ def _clean_entries(parsed, source, sliced, stats=None):
     if not cleaned:
         raise RuntimeError("AI 响应解析后无有效条目(无 title/desc 非空项、全部错绑、"
                            "旁白剥空或全部照抄)")
-    return cleaned, echo_present, echo_drop
+    return cleaned[:MAX_SUMMARY_ITEMS], echo_present, echo_drop
 
 
 def summarize_source(source, items, stats=None):

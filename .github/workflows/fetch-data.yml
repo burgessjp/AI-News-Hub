@@ -24,6 +24,11 @@ on:
   schedule:
     - cron: '30 23 * * *'  # UTC 23:30 = 北京 07:30
   workflow_dispatch:       # 支持手动触发,便于首次验证 / 临时补抓
+    inputs:
+      force:
+        description: 'Force rerun even if today already has a snapshot'
+        type: boolean
+        default: false
 
 # 定时与手动撞车时排队而非双双失败(push 非快进会报错丢本轮)
 concurrency:
@@ -33,16 +38,9 @@ concurrency:
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 50   # 25(抓取+AI+推送)+ 语音速报硬上限 20 分钟(阶段墙钟预算,超时告警跳过)+ 冷缓存自举/推送余量
+    timeout-minutes: 30   # 抓取 + AI 摘要/总览 + 趋势/周刊/聚合包 + 推送
     env:
       TZ: Asia/Shanghai    # 脚本据此把文件名日期/时间统一成北京时间
-      # 语音速报临时禁产(v1.4.0 移除 App 端语音播放):tts_broadcast.py 整阶段跳过,
-      # 恢复时删掉此行即可;引擎/缓存链路原样保留
-      AI_NEWS_HUB_TTS_DISABLE: "1"
-      # qwentts.cpp 代码 pin(语音速报):与 scripts/tts_broadcast.py 的
-      # DEFAULT_QWENTTS_REF 同源;actions/cache 的 key 绑定它,升级引擎改这里 +
-      # 脚本常量两处同步(缓存自动换 key 重新拉取/构建)
-      QWENTTS_REF: a8a7716b530e49fed537c57711247c12fbbb903c
 
     steps:
       - uses: actions/checkout@v4
@@ -57,19 +55,6 @@ jobs:
       - name: Install dependencies
         run: pip install -r scripts/requirements.txt
 
-      # 语音速报引擎(qwentts.cpp / Qwen3-TTS GGUF)零 Python 依赖:代码克隆 +
-      # cmake 构建 + GGUF 下载全部由 scripts/tts_broadcast.py 按需自举。这里只
-      # 缓存整个 third_party/tts-engine(源码 + build 二进制 + ≈1.2GB GGUF),
-      # key 绑 pin SHA:同 SHA 秒回,升 SHA 换 key 全量重建;脚本按「二进制 /
-      # GGUF 文件级判在位」补齐缓存缺失部分,不存在 MOSS 方案的目录级陷阱。
-      # 构建需 cmake + g++(ubuntu runner 预装);GGUF 从 huggingface.co 直连
-      # (runner 在境外,主源即成功;脚本内置 hf-mirror 兜底供本地中国网络用)。
-      - name: Cache TTS engine (qwentts.cpp + GGUF models)
-        uses: actions/cache@v4
-        with:
-          path: third_party/tts-engine
-          key: qwentts-${{ env.QWENTTS_REF }}
-
       - name: Run pipeline (fetch + AI summary + push)
         env:
           AI_NEWS_HUB_AI_BASE_URL: ${{ secrets.AI_NEWS_HUB_AI_BASE_URL }}
@@ -79,4 +64,9 @@ jobs:
           # Product Hunt Developer Token(可选源:缺失时 producthunt 源失败跳过,
           # 其余 5 源照常)。去 https://api.producthunt.com/v2/dashboard 拿。
           PRODUCT_HUNT_KEY: ${{ secrets.PRODUCT_HUNT_KEY }}
-        run: bash scripts/pipeline.sh
+        run: |
+          if [ "${{ inputs.force }}" = "true" ]; then
+            bash scripts/pipeline.sh --force
+          else
+            bash scripts/pipeline.sh
+          fi

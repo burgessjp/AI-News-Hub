@@ -146,9 +146,26 @@ DEFAULT_MAX_PER_SOURCE = 3
 SOURCE_MAX_ITEMS = {
     "producthunt": 2,
 }
+# 模型自选条目的单源防极端上限(breaking 豁免):不强压高质量聚合源 aihot-featured,
+# 仅防止单期 7-8 条挤占掉全部一手源;PH 无论自选还是回填均严格 <=2
+MODEL_SOURCE_MAX_ITEMS = {
+    "aihot-featured": 5,
+    "producthunt": 2,
+}
+# 热度时效衰减系数(相对 data_today 的发布天数):当天/昨天 1.0,前天 0.9,3~7 天 0.75
+AGE_DECAY_2D = 0.90
+AGE_DECAY_3D_PLUS = 0.75
 # GitHub 老仓库存量阻尼门槛:累计 star 超过此值的常青项目热度乘以阻尼系数
 GITHUB_VETERAN_STARS = 50000
 GITHUB_VETERAN_DAMPING = 0.85
+
+DIGEST_SYSTEM_PROMPT = """你是 AI 行业日报的主编，负责为已经最终定稿的「今日焦点」Top10 撰写一段 220~320 字的综述。
+
+【硬性要求】
+1. 严禁提及下方 Top10 列表之外的任何新闻、模型、公司、论文或项目——每一处事实和主体都必须能在下方列表中找到对应条目。
+2. 结论先行，首句直接点出今天分量最重的 1 条事件或主线，随后挑最具代表性的 4~6 条自然串联成 2~3 条横向脉络（如模型发布、开源/工程化、算力/资本/安全等），不要 10 条逐一点名写成流水账，严格控制在 320 字以内。
+3. 克制直白，不用「今天AI圈精彩纷呈」「值得关注」「引发热议」「综上所述」等模板套话，不写「列表显示」「以上条目」等旁白。
+4. 只输出一个 JSON 对象，不要输出任何其它内容：{"digest": "..."}"""
 
 # 天然 AI 垂直源(回填池默认放行;其余通用源须过 AI 相关性检查才允许回填)
 AI_NATIVE_SOURCES = {
@@ -477,6 +494,19 @@ def _extract_items(source, snapshot, limit=ITEMS_PER_SOURCE, data_today=""):
             # 无指标源:按列表序号从 cap 线性递减到 floor(官方一手源 40~90,聚合源 20~70)
             floor = max(10, cap - 50)
             pct = cap if len(raws) == 1 else max(floor, min(cap, int(cap - pos * (cap - floor) / (len(raws) - 1))))
+        # 轻度时效衰减:当天/昨天 100%,前天 90%,3~7 天 75%(防聚合源 3-6 天前高权重旧闻霸榜)
+        if data_today and date_key and len(data_today) >= 10 and len(date_key) >= 10:
+            try:
+                age_days = (
+                    datetime.strptime(data_today[:10], "%Y-%m-%d").date()
+                    - datetime.strptime(date_key[:10], "%Y-%m-%d").date()
+                ).days
+                if age_days == 2:
+                    pct = max(10, int(pct * AGE_DECAY_2D))
+                elif age_days >= 3:
+                    pct = max(10, int(pct * AGE_DECAY_3D_PLUS))
+            except ValueError:
+                pass
         result.append((index, title, url, metrics, blurb, date_key, pct))
     return result
 
@@ -1008,8 +1038,9 @@ def _parse_result(ai_data, snapshots, breaking_dates, data_today="", previous_it
         urls_seen.add(entry["url"])
         return True
 
-    # breaking 截断到 MAX_BREAKING
+    # breaking 截断到 MAX_BREAKING,并施加模型自选单源防极端上限(breaking 豁免)
     breaking_left = MAX_BREAKING
+    model_src_counts = {}
     result = []
     for e in entries:
         if e["breaking"] and breaking_left > 0:
@@ -1017,8 +1048,12 @@ def _parse_result(ai_data, snapshots, breaking_dates, data_today="", previous_it
         else:
             e["breaking"] = False
             e["breakingReason"] = ""
+        src_cap = MODEL_SOURCE_MAX_ITEMS.get(e["source"])
+        if not e["breaking"] and src_cap is not None and model_src_counts.get(e["source"], 0) >= src_cap:
+            continue
         if _admit(e):
             result.append(e)
+            model_src_counts[e["source"]] = model_src_counts.get(e["source"], 0) + 1
 
     # 去重后不足 MAX_TOP:从输入池按热度回填(仅收 AI 相关新鲜条目,无点评强制垫底)
     if len(result) < MAX_TOP:
@@ -1105,6 +1140,35 @@ def _collect_prior_overviews(out_dir, data_today, previous_overview, recent_over
 
 # ===== 入口 =====
 
+def _generate_aligned_digest(items, data_today, base_url, model, api_key, fallback_digest=""):
+    """基于最终定稿的 Top10 做一次极轻量 LLM 调用生成严格一致的综述 digest。
+
+    任何异常或空响应降级沿用 fallback_digest(第一次调用的综述),不阻断主流程。
+    """
+    lines = [f"数据日期(北京):{data_today}", "", "以下为今日已定稿的 Top10 焦点列表:"]
+    for i, it in enumerate(items, 1):
+        tag = "[突发重磅] " if it.get("breaking") else ""
+        src = SOURCE_TITLES.get(it.get("source", ""), it.get("source", ""))
+        metrics = f" ({it['metrics']})" if it.get("metrics") else ""
+        lines.append(f"{i}. {tag}[{src}] {it.get('title', '')}{metrics}")
+        detail = (it.get("breakingReason") if it.get("breaking") else "") or it.get("comment") or ""
+        if detail:
+            lines.append(f"   要点: {detail}")
+    try:
+        resp = ai_client.call_llm(
+            DIGEST_SYSTEM_PROMPT, "\n".join(lines), base_url, model, api_key,
+            timeout=60, temperature=0.3, expect="object",
+        )
+        digest = strip_meta_sentences(str(resp.get("digest") or "").strip())
+        if len(digest) >= 40:
+            return digest
+        print(f"[OVERVIEW] 二次综述过短({len(digest)}字),回退首次综述", file=sys.stderr)
+    except Exception as e:
+        print(f"[OVERVIEW] 二次综述生成失败(回退首次综述):{type(e).__name__}: {e}",
+              file=sys.stderr)
+    return fallback_digest
+
+
 def generate_overview(out_dir, now, previous_overview=None, batch_ms=None, stats=None,
                       recent_overviews=None):
     """
@@ -1189,7 +1253,10 @@ def generate_overview(out_dir, now, previous_overview=None, batch_ms=None, stats
                                   previous_items=previous_items, stats=parse_stats)
             if not items:
                 raise RuntimeError("解析后无有效条目")
-            digest = (ai_data.get("digest") or "").strip()
+            first_digest = (ai_data.get("digest") or "").strip()
+            digest = _generate_aligned_digest(
+                items, data_today, base_url, model, api_key, fallback_digest=first_digest
+            )
             missing_sources = [k for k in SOURCE_KEYS if k not in snapshots]
             overview = {
                 "generatedAt": int(now.timestamp() * 1000),

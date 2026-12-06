@@ -597,6 +597,42 @@ def write_json_file(path, payload):
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
 
+EXIT_SKIP_TODAY = 10  # --check-today 命中「今日已跑过」时的专用退出码
+
+
+def is_already_run_today(index_data, now=None):
+    """判断远端 index.json 的 updated_at 是否已是今天(北京时间)。"""
+    if not isinstance(index_data, dict):
+        return False, ""
+    updated_at = str(index_data.get("updated_at") or "").strip()
+    today = (now or now_cst()).strftime("%Y-%m-%d")
+    return updated_at.startswith(today), updated_at
+
+
+def check_already_run_today(index_url, now=None):
+    """拉取远端 index.json 检查今日是否已有批次产出。
+
+    命中返回 EXIT_SKIP_TODAY(10);未命中或拉取失败返回 0(拉取失败不在此静默退出,
+    交由正式 fetch 阶段按 fail-closed 策略处理)。
+    """
+    if not index_url:
+        return 0
+    try:
+        raw = fetch_text(index_url, timeout=15)
+        data = json.loads(raw)
+    except Exception as e:
+        print(f"[WARN] --check-today 拉取 index.json 失败(放行交下游处理):{type(e).__name__}: {e}",
+              file=sys.stderr)
+        return 0
+    already, updated_at = is_already_run_today(data, now=now)
+    if already:
+        today = (now or now_cst()).strftime("%Y-%m-%d")
+        print(f"[SKIP] 今日 ({today}) 已有批次产出 (updated_at={updated_at}),"
+              f"跳过执行(如需重跑请传 --force)")
+        return EXIT_SKIP_TODAY
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="AIHot Hub 浏览区域数据抓取")
     parser.add_argument("--out-dir", default="out", help="输出根目录(默认 ./out)")
@@ -622,10 +658,17 @@ def main():
         "--no-previous-index", action="store_true",
         help="不拉上一次 index.json(失败源在本次 index 中直接缺省)",
     )
+    parser.add_argument(
+        "--check-today", action="store_true",
+        help="仅检查远端 index.json 今日(北京日期)是否已有批次产出:已跑退出码 10,未跑退出码 0",
+    )
     args = parser.parse_args()
 
-    os.makedirs(args.out_dir, exist_ok=True)
     now = now_cst()
+    if args.check_today:
+        return check_already_run_today(args.previous_index_url, now=now)
+
+    os.makedirs(args.out_dir, exist_ok=True)
     # 本批运行时刻(毫秒):同一批所有快照的 fetched_at_ms 都是它(write_snapshot 用同一个
     # now),总览据此只认本批落盘的快照
     run_ms = int(now.timestamp() * 1000)

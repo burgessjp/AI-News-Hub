@@ -88,7 +88,7 @@ EVERGREEN_TERMS = {
     "agent", "open-source", "openai", "anthropic", "google", "nvidia",
     "claude", "microsoft", "meta", "apple", "chatgpt",
 }
-EVERGREEN_DAMPING = 0.55
+EVERGREEN_DAMPING = 0.35
 
 # 趋势历史索引(trends_history.json)的指针保留天数。对齐总览归档
 # (fetch_data.OVERVIEW_RETENTION_DAYS)的 90 天档位:趋势归档每份仅十几 KB,
@@ -134,6 +134,11 @@ STOPWORDS = {
     "scale", "based", "framework", "benchmark", "benchmarks", "training",
     "novel", "learning", "real", "native", "generation", "world", "self",
     "frontier", "building", "end", "platform",
+    # 词云三期噪声(2026-12 审计实锤:Joint statement / public servants /
+    # Tesla near / Single Pass / Pass Mobile / Benchmarking Agentic / 4T merger /
+    # every / access)
+    "joint", "statement", "public", "servants", "near", "pass", "single",
+    "benchmarking", "general", "merger", "every", "access",
 }
 
 # AI 领域实体别名表:canonical key → (display, 变体集合)。
@@ -353,7 +358,7 @@ def _momentum_score(hits, canon=""):
     if recent7 <= 0:
         return 0.0
     momentum = (sum(hits[-3:]) + 1) / (sum(hits[-6:-3]) + 1)
-    score = (recent7 ** 0.7) * min(momentum, MOMENTUM_CAP)
+    score = (recent7 ** 0.6) * min(momentum, MOMENTUM_CAP)
     if canon in EVERGREEN_TERMS and _trend_of(hits) != "up":
         score *= EVERGREEN_DAMPING
     return score
@@ -564,7 +569,7 @@ _REFINE_SYSTEM_PROMPT = (
 )
 
 
-def _refine_user_prompt(pool):
+def _refine_user_prompt(pool, prev_keywords=None):
     """把候选池序列化成 AI 输入(带示例标题,帮模型判断词条的话题归属)。"""
     cands = [{
         "term": k["term"],
@@ -574,14 +579,24 @@ def _refine_user_prompt(pool):
         "trend": k["trend"],
         "samples": [it["title"] for it in k["items"][:2]],
     } for k in pool]
+    anchor_block = ""
+    if prev_keywords:
+        anchors = [{"term": k["term"], "display": k["display"]}
+                   for k in prev_keywords if isinstance(k, dict) and k.get("term")]
+        if anchors:
+            anchor_block = (
+                "\n\n昨日榜单锚点(同一话题如今日仍在榜，优先沿用昨日的 term 和 display，避免无故换名导致假「新上榜」):\n"
+                + json.dumps(anchors, ensure_ascii=False)
+            )
     return (
         "候选热词列表(JSON):\n"
         + json.dumps(cands, ensure_ascii=False)
+        + anchor_block
         + "\n\n要求:\n"
           "1. 从候选中选出 10 个最终热词(候选确实不足时可少选),优先突出近期有上升势头(trend=up)的具体新模型、新工具与新技术事件,不要让常青大厂名或泛概念(如 Agent/开源/OpenAI/Google/Anthropic)占满榜单(纯公司或泛生态词全榜最多 3~4 个);\n"
           "2. 语义相同、同属一个话题或同一厂商及其主打产品(如 Anthropic 与 Claude、OpenAI 与 ChatGPT 无各自独立热点时)合并为一个词条:主词放 term,被合并词列进 absorb;\n"
           "3. 剔除泛词:形容词/动词/无区分度的常用词不要入选;\n"
-          "4. 每个入选词给 display:行业惯用名,不超过 16 个字符,可用中文;\n"
+          "4. 每个入选词给 display:行业惯用名,不超过 16 个字符;命名风格保持稳定——品牌/模型/产品名保留英文(如 Claude/OpenAI/MiniMax/Cursor),通用技术概念统一用中文(如记忆机制/视频生成/后量子密码/3D 重建),不要输出裸英文 Memory/Video/3D;\n"
           '5. 只输出 JSON 对象:{"selected": [{"term": "...", "display": "...", '
           '"absorb": ["..."]}]},absorb 可为空数组;不要输出任何解释。\n'
     )
@@ -629,7 +644,7 @@ def _alias_candidate_line(pool):
     return f"[TRENDS] 别名表候选(未登记的含数字词组,滚动补词参考):{joined}"
 
 
-def refine_keywords_with_ai(trends, pool):
+def refine_keywords_with_ai(trends, pool, prev_keywords=None):
     """
     用 AI 对候选池做一次精修,成功时就地替换 trends["keywords"] 并返回 True。
 
@@ -649,7 +664,7 @@ def refine_keywords_with_ai(trends, pool):
     for attempt in range(2):  # 业务层重试 1 次(传输层 429/503 重试在 ai_client 内)
         try:
             parsed = ai_client.call_llm(
-                _REFINE_SYSTEM_PROMPT, _refine_user_prompt(pool),
+                _REFINE_SYSTEM_PROMPT, _refine_user_prompt(pool, prev_keywords=prev_keywords),
                 base_url, model, api_key,
                 timeout=60, temperature=0.2, expect="object",
             )
@@ -670,8 +685,15 @@ def refine_keywords_with_ai(trends, pool):
         if not 5 <= len(selected) <= TOP_KEYWORDS:
             raise RuntimeError(f"selected 数量异常:{len(selected)}")
         pool_by_term = {k["term"]: k for k in pool}
+        # 预收全部合法主 term:防止前面词条的 absorb 误写后面词条的主 term(或自身)
+        # 导致整批校验失败回退统计榜
+        selected_terms = {
+            item.get("term") for item in selected
+            if isinstance(item, dict) and isinstance(item.get("term"), str)
+        }
         used = set()
         entries = []
+        skipped_absorbs = []
         for item in selected:
             if not isinstance(item, dict):
                 raise RuntimeError("selected 元素非对象")
@@ -686,12 +708,17 @@ def refine_keywords_with_ai(trends, pool):
                 raise RuntimeError("absorb 非数组")
             absorbed = []
             for a in absorb:
-                if a not in pool_by_term or a in used:
-                    raise RuntimeError(f"absorb 词条不在候选池或重复:{a!r}")
+                if (not isinstance(a, str) or a not in pool_by_term
+                        or a in used or a in selected_terms):
+                    skipped_absorbs.append(a)
+                    continue
                 absorbed.append(pool_by_term[a])
                 used.add(a)
             used.add(term)
             entries.append(_merge_pool_entries(pool_by_term[term], absorbed, display))
+        if skipped_absorbs:
+            print(f"[TRENDS] AI 精修跳过无效/重复 absorb 词条:{skipped_absorbs}",
+                  file=sys.stderr)
         absorbed_count = len(used) - len(entries)
         # AI 未选满 TOP_KEYWORDS 时按分值序用统计候选补齐(榜单长度恒定,
         # 避免用户以为缺数据);候选池耗尽时才允许少于 10 个
@@ -729,6 +756,22 @@ def _load_trends_history(repo_dir):
     if not isinstance(data, dict):
         return {}
     return {d: p for d, p in data.items() if isinstance(d, str) and isinstance(p, str)}
+
+
+def _load_baseline_keywords(repo_dir, today):
+    """读日期早于 today 的最近一期归档 keywords,供 AI 精修作跨日命名锚点。"""
+    history = _load_trends_history(repo_dir)
+    baseline_date = max((d for d in history if d < today), default=None)
+    if baseline_date is None:
+        return None
+    try:
+        with open(os.path.join(repo_dir, "trends", history[baseline_date]),
+                  "r", encoding="utf-8") as f:
+            baseline = json.load(f)
+        kws = baseline.get("keywords")
+        return kws if isinstance(kws, list) else None
+    except Exception:
+        return None
 
 
 def attach_rank_changes(trends, repo_dir, today):
@@ -816,14 +859,15 @@ def write_trends(repo_dir):
         if generated is None:
             return False
         trends, cloud, pool = generated
+        now = now_cst()
+        today = now.strftime("%Y-%m-%d")
+        prev_keywords = _load_baseline_keywords(repo_dir, today)
         # AI 精修(可选增强):成功则替换为精修榜,失败保留统计回退榜
-        refine_keywords_with_ai(trends, pool)
+        refine_keywords_with_ai(trends, pool, prev_keywords=prev_keywords)
         # 别名表候选报告(见 _alias_candidate_line:登记滞后是榜单漏词的结构性原因)
         candidate_line = _alias_candidate_line(pool)
         if candidate_line:
             print(candidate_line, file=sys.stderr)
-        now = now_cst()
-        today = now.strftime("%Y-%m-%d")
         # 排名变化:先算基准,再写今日归档(否则会把今日早批当成基准)
         baseline = attach_rank_changes(trends, repo_dir, today)
         if baseline:

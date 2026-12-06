@@ -91,17 +91,17 @@ def test_extract_所有格先剥掉避免s残片():
 # ===== _momentum_score / _trend_of =====
 
 def test_momentum_平稳序列比值为1():
-    assert tk._momentum_score([1] * 14) == pytest.approx(7 ** 0.7 * 1.0)
+    assert tk._momentum_score([1] * 14) == pytest.approx(7 ** 0.6 * 1.0)
 
 
 def test_momentum_尾部尖峰被封顶():
-    # 动量比 (9+1)/(0+1)=10,封顶 2.5 → (9 ** 0.7) × 2.5
-    assert tk._momentum_score([0] * 11 + [3, 3, 3]) == pytest.approx((9 ** 0.7) * 2.5)
+    # 动量比 (9+1)/(0+1)=10,封顶 2.5 → (9 ** 0.6) × 2.5
+    assert tk._momentum_score([0] * 11 + [3, 3, 3]) == pytest.approx((9 ** 0.6) * 2.5)
 
 
 def test_momentum_衰减词动量比压低分值():
-    # 近 3 日熄火:动量比 (0+1)/(9+1)=0.1,(9 ** 0.7) × 0.1,稳定泛词自然沉底
-    assert tk._momentum_score([0] * 8 + [3, 3, 3, 0, 0, 0]) == pytest.approx((9 ** 0.7) * 0.1)
+    # 近 3 日熄火:动量比 (0+1)/(9+1)=0.1,(9 ** 0.6) × 0.1,稳定泛词自然沉底
+    assert tk._momentum_score([0] * 8 + [3, 3, 3, 0, 0, 0]) == pytest.approx((9 ** 0.6) * 0.1)
 
 
 def test_momentum_常青大词平稳期阻尼_飙升期不阻尼():
@@ -118,6 +118,20 @@ def test_momentum_常青大词平稳期阻尼_飙升期不阻尼():
 def test_ancient_item_过滤跨年老论文():
     assert tk._item_is_ancient({"publishedAt": "2025-03-15"}, "2026-10-19")
     assert not tk._item_is_ancient({"publishedAt": "2026-11-20"}, "2026-10-19")
+
+
+def test_stopwords_拦截词云三期噪声():
+    terms = tk._extract_terms("Joint statement for public servants on Single Pass and 4T merger")
+    for noise in ("joint statement", "public servants", "single pass", "4t merger"):
+        assert noise not in terms
+
+
+def test_refine_user_prompt_注入昨日锚点():
+    pool = [{"term": "post quantum", "display": "post quantum", "total": 20,
+             "daysActive": 3, "trend": "up", "items": [{"title": "NIST PQC"}]}]
+    prev = [{"term": "post quantum", "display": "后量子密码"}]
+    prompt = tk._refine_user_prompt(pool, prev_keywords=prev)
+    assert "昨日榜单锚点" in prompt and "后量子密码" in prompt
     assert not tk._item_is_ancient({"title": "no date"}, "2026-10-19")
 
 

@@ -74,7 +74,6 @@ def test_refine_结果校验矩阵任一不过整批回退(monkeypatch):
         _selected(5, lambda s: [{**s[0], "display": ""}] + s[1:]),    # display 空
         _selected(5, lambda s: [{**s[0], "display": "x" * 25}] + s[1:]),  # display 超 24 字
         _selected(5, lambda s: [{**s[0], "absorb": "no"}] + s[1:]),   # absorb 非数组
-        _selected(5, lambda s: [{**s[0], "absorb": ["ghost"]}] + s[1:]),  # absorb 不在池
     ]
     for payload in bad_payloads:
         monkeypatch.setattr(tk.ai_client, "call_llm", lambda *a, **k: payload)
@@ -82,6 +81,24 @@ def test_refine_结果校验矩阵任一不过整批回退(monkeypatch):
         trends = {"keywords": fallback}
         assert tk.refine_keywords_with_ai(trends, pool) is False, f"该载荷应回退:{payload}"
         assert trends["keywords"] == [{"term": "fallback"}]
+
+
+def test_refine_无效或重复absorb单个跳过不炸整批(monkeypatch, capsys):
+    monkeypatch.setattr(tk, "config_ready", lambda: True)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    pool = _pool([f"t{i}" for i in range(12)])
+    # absorb 含不存在词、自身 term、以及后面词条的主 term:单个跳过并记告警,整批精修仍成功
+    payload = _selected(5, lambda s: [
+        {**s[0], "absorb": ["ghost", "t0", "t1", "t10"]},
+        {**s[1], "absorb": ["t10"]},  # t10 已被 s[0] 吸收,重复跳过
+    ] + s[2:])
+    monkeypatch.setattr(tk.ai_client, "call_llm", lambda *a, **k: payload)
+    trends = {"keywords": []}
+    assert tk.refine_keywords_with_ai(trends, pool) is True
+    assert len(trends["keywords"]) == tk.TOP_KEYWORDS
+    assert [k["term"] for k in trends["keywords"][:5]] == ["t0", "t1", "t2", "t3", "t4"]
+    err = capsys.readouterr().err
+    assert "跳过无效/重复 absorb 词条" in err
 
 
 def test_refine_成功路径合并吸收与池序补齐(monkeypatch, capsys):

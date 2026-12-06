@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# AI News Hub 数据流水线(需求 b):抓数据 → AI 总结 → 语音速报 → 推仓库。
+# AI News Hub 数据流水线(需求 b):抓数据 → AI 总结 → 推仓库。
 #
 # 这是 CI 的唯一入口(.github/workflows/fetch-data.yml 只调本脚本),
 # 也可在本地手工跑:`bash scripts/pipeline.sh`。
@@ -15,9 +15,10 @@
 #   - 任一环境变量缺失 → exit 1(执行前检测,根本不跑抓取)
 #   - 抓取全失败(fetch_data.py exit 1)→ set -e 让脚本停下,不推空数据
 #   - 抓取部分成功 → 照常推送(单源失败不影响其余,对齐 fetch_data.py 策略)
-#   - 语音速报(tts_broadcast.py)当前暂时禁用,恢复时取消下方注释即可
 #   - 支持 `--dry-run`:输出落盘到独立临时目录 /tmp/aihot-dry-run/out,跑完抓取/AI/
 #     趋势/周刊/today.json 后跳过 git commit 与 push,不污染本地 out/ 与 repo/
+#   - 每日防重跑:默认检查远端 index.json 今日(北京日期)是否已有批次产出,若已跑过则直接
+#     exit 0 跳过(避免手动触发后 CI schedule 再跑一次);传 `--force` 可强制同日重跑
 set -euo pipefail
 
 # 切到仓库根(脚本可从任意目录调用)
@@ -26,6 +27,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
 DRY_RUN=0
+FORCE=0
 OUT_DIR="out"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -34,12 +36,16 @@ while [ $# -gt 0 ]; do
       OUT_DIR="/tmp/aihot-dry-run/out"
       shift
       ;;
+    --force)
+      FORCE=1
+      shift
+      ;;
     --out-dir)
       OUT_DIR="$2"
       shift 2
       ;;
     *)
-      echo "[FATAL] 未知参数: $1 (支持 --dry-run / --out-dir <dir>)" >&2
+      echo "[FATAL] 未知参数: $1 (支持 --dry-run / --force / --out-dir <dir>)" >&2
       exit 2
       ;;
   esac
@@ -75,14 +81,18 @@ if [ "$DRY_RUN" -eq 1 ]; then
   rm -rf "$OUT_DIR"
   mkdir -p "$OUT_DIR"
   echo "=== [DRY-RUN] 输出目录: $OUT_DIR (将跳过 git commit 与 push) ==="
+elif [ "$FORCE" -eq 0 ]; then
+  set +e
+  "$PYTHON" scripts/fetch_data.py --check-today
+  check_rc=$?
+  set -e
+  if [ "$check_rc" -eq 10 ]; then
+    exit 0
+  fi
 fi
 
 echo "=== [1/2] 抓取数据 + AI 总结 ==="
 "$PYTHON" scripts/fetch_data.py --out-dir "$OUT_DIR"
-
-# 语音速报(Qwen3-TTS)暂时禁用;恢复时取消下面两行注释:
-# echo "=== 语音速报预合成(Qwen3-TTS,失败只告警) ==="
-# "$PYTHON" scripts/tts_broadcast.py --out-dir "$OUT_DIR"
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "=== [2/2] 本地模拟 overlay + 趋势/周刊/聚合包 (--dry-run) ==="

@@ -387,18 +387,20 @@ def _sz(summary=_SZ_SUMMARY):
              "english": "e", "time": "2026-11-25 10:00"}]
 
 
-def test_clean_聚合源照抄闸_整段照搬加一句评语也丢弃():
-    # 输入短、评语长时整体相似度被稀释到 0.7~0.8,只看整体相似度会漏掉;照搬程度取
-    # 「整体相似度」与「输入被原样搬进 desc 的比例」的大者
-    copied = _SZ_SUMMARY + "该消息凸显晶圆级方案在大模型推理场景的进展。（来源：Hacker News）"
-    assert asm._copy_similarity(copied, _SZ_SUMMARY) == 1.0
-    assert asm._is_copied("stormzhang-ai", copied, {"summary": _SZ_SUMMARY})
-    # 压缩成一句 / 换个说法组织过的:照搬程度在门槛下,保留
+def test_clean_聚合源照抄闸_纯照搬丢弃_有增量分析放行():
+    # 纯逐字照搬或仅补几字标签(增量 < COPY_MIN_ADDED_CHARS=15)被判照抄丢弃
+    copied_short_add = _SZ_SUMMARY + "（来源：HN）"
+    assert asm._copy_similarity(copied_short_add, _SZ_SUMMARY) >= 0.9
+    assert asm._is_copied("stormzhang-ai", copied_short_add, {"summary": _SZ_SUMMARY})
+    # 在原事实基础上补充 >=15 字增量分析且整体相似度 < 0.9:放行(避免 20 条素材被砍剩 3 条)
+    with_analysis = _SZ_SUMMARY + "该消息凸显晶圆级方案在大模型推理场景的进展，对推理硬件格局构成直接挑战。"
+    assert not asm._is_copied("stormzhang-ai", with_analysis, {"summary": _SZ_SUMMARY})
+    # 压缩成一句 / 换个说法组织过的:保留
     compressed = "Cerebras 宣布部署万亿参数级模型，由其晶圆级系统承载推理。（来源：Hacker News）"
     assert not asm._is_copied("stormzhang-ai", compressed, {"summary": _SZ_SUMMARY})
     stats = {}
     cleaned, _, dropped = asm._clean_entries(
-        [{"title": "照搬", "desc": copied, "ref": 0, "titleEcho": "Cerebras 宣"},
+        [{"title": "照搬", "desc": copied_short_add, "ref": 0, "titleEcho": "Cerebras 宣"},
          {"title": "压缩", "desc": compressed, "ref": 0, "titleEcho": "Cerebras 宣"}],
         "stormzhang-ai", _sz(), stats=stats)
     assert [c["title"] for c in cleaned] == ["压缩"] and dropped == 0
@@ -438,8 +440,8 @@ def test_builder_rundown_每行带发布日期_不再带副标题():
     assert len(cleaned) == 1 and dropped == 0
 
 
-def test_prompt_v4_口径落到位():
-    assert asm.PROMPT_VERSION == 4
+def test_prompt_v5_口径落到位():
+    assert asm.PROMPT_VERSION == 5
     # 防旁白规则进共享段(八份 prompt 都带)
     for text in asm.SYSTEM_PROMPTS.values():
         assert "不要写「输入未提及」「标题里没有」" in text
@@ -456,19 +458,20 @@ def test_prompt_v4_口径落到位():
 
 
 def test_clean_聚合源照抄闸_保底保留避免20条砍剩1条():
-    # 真实批里模型输出 >=3 条,1 条合规 + 3 条被照抄闸拦下时,保底按相似度低到高补足到 COPY_MIN_KEEP
+    # 真实批里模型输出 >=6 条,1 条合规 + 6 条被照抄闸拦下时,保底按相似度低到高补足到 COPY_MIN_KEEP(6)
     items = [
         {"summary": _SZ_SUMMARY, "url": f"https://x.dev/s{i}", "source": "HN"}
-        for i in range(4)
+        for i in range(7)
     ]
     compressed = "Cerebras 宣布部署万亿参数级模型，由其晶圆级系统承载推理。（来源：HN）"
-    copied_light = _SZ_SUMMARY + "这表明晶圆级芯片在大规模推理场景具备了商用潜力，对推理硬件格局构成直接挑战。"
+    copied_light = _SZ_SUMMARY + "（来源：HN）"
     copied_heavy = _SZ_SUMMARY
     parsed = [
         {"title": "合规", "desc": compressed, "ref": 0, "titleEcho": "Cerebras 宣"},
         {"title": "轻度照搬", "desc": copied_light, "ref": 1, "titleEcho": "Cerebras 宣"},
-        {"title": "完全照搬A", "desc": copied_heavy, "ref": 2, "titleEcho": "Cerebras 宣"},
-        {"title": "完全照搬B", "desc": copied_heavy, "ref": 3, "titleEcho": "Cerebras 宣"},
+    ] + [
+        {"title": f"完全照搬{i}", "desc": copied_heavy, "ref": i, "titleEcho": "Cerebras 宣"}
+        for i in range(2, 7)
     ]
     stats = {}
     cleaned, _, _ = asm._clean_entries(parsed, "stormzhang-ai", items, stats=stats)
@@ -476,3 +479,11 @@ def test_clean_聚合源照抄闸_保底保留避免20条砍剩1条():
     assert cleaned[0]["title"] == "合规"
     assert cleaned[1]["title"] == "轻度照搬"
     assert stats["copy_dropped"] == 1
+
+
+def test_clean_全局硬截断10条():
+    items = [{"title": f"Item {i}", "url": f"https://x.dev/{i}"} for i in range(15)]
+    parsed = [{"title": f"标题{i}", "desc": f"正文内容足够长{i}", "ref": i, "titleEcho": f"Item {i}"}
+              for i in range(15)]
+    cleaned, _, _ = asm._clean_entries(parsed, "hackernews", items)
+    assert len(cleaned) == asm.MAX_SUMMARY_ITEMS == 10

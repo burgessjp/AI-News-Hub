@@ -226,14 +226,16 @@ def test_解析端到端_同事件去重后按热度回填保满10条():
     # 契约二:同事件只留一档位更高的英文原报道,中文转载被去掉
     shopify = [e for e in result if "shopify" in e["title"].lower()]
     assert len(shopify) == 1 and shopify[0]["source"] == "hackernews"
-    # 契约三:回填条目无 AI 点评、恒非 breaking,来自单源未满 3 条的源
+    # 契约三:回填条目无 AI 点评、恒非 breaking,来自单源未满上限的源
+    # (PH 模型自选上限 2 条裁掉第 3 条 + aihot:0 与 hn:0 同事件去重,共缺 2 条由 aihot 备选回填)
     backfilled = [e for e in result if e["comment"] == ""]
-    assert len(backfilled) == 1
+    assert len(backfilled) == 2
     assert backfilled[0]["title"] == "Anthropic 裁决与治理观察"
     assert backfilled[0]["breaking"] is False
-    # 契约四:单源 ≤3(hn 备选热度全网最高,若闸失守回填会先取 hn 备选)
+    # 契约四:PH <=2、其余单源 <=3(hn 备选热度全网最高,若闸失守回填会先取 hn 备选)
     counts = Counter(e["source"] for e in result)
-    assert all(c <= 3 for c in counts.values()) and counts["aihot-featured"] == 1
+    assert counts["producthunt"] == 2
+    assert all(c <= 3 for c in counts.values()) and counts["aihot-featured"] == 2
     # 契约五:URL 全唯一 + breaking 排最前
     assert len({e["url"] for e in result}) == 10
     assert result[0]["breaking"] is True and result[0]["breakingReason"]
@@ -266,7 +268,8 @@ def test_解析端到端_备用池全过期时不硬凑保持原数():
         _ref("aihot-featured:0"), _ref("aihot-featured:1"), _ref("aihot-featured:2"),
     ]}
     result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
-    assert len(result) == 9
+    # PH 模型自选上限 2 条裁掉第 3 条,且备用池全过期不硬凑 → 维持 8 条
+    assert len(result) == 8
     assert all(e["comment"] for e in result)  # 无回填条目
 
 
@@ -320,8 +323,9 @@ def test_extract_items_过期条目在切片前过滤_名额让给后面更新�
     snap = {"fetched_at_ms": FETCHED_MS, "items": items}
     got = ov._extract_items("huggingface-papers", snap, data_today=DAY)
     assert [(g[0], g[1]) for g in got] == [(10, "New paper A"), (11, "New paper B")]
-    # 归一化按入选条目重算并受 SOURCE_HEAT_CAP(HF Papers=85%)封顶
-    assert [g[6] for g in got] == [85, 56]
+    # 归一化按入选条目重算并受 SOURCE_HEAT_CAP(HF Papers=85%)封顶;
+    # 第 2 篇发布于 Aug 23(距 Aug 29 共 6 天),叠乘 AGE_DECAY_3D_PLUS(0.75):int(56 * 0.75) = 42
+    assert [g[6] for g in got] == [85, 42]
 
 
 def test_extract_items_时效闸含边界_无日期条目保留():
@@ -1122,3 +1126,26 @@ def test_generate_overview_本批可用源不足时不调AI(tmp_path, monkeypatc
     # 本批只剩 1 个源(< MIN_SOURCES):不生成、不调 AI,交给 index 继承上一次总览
     assert ov.generate_overview(str(tmp_path), NOW, batch_ms=BATCH_MS) is None
     assert captured == []
+
+
+def test_parse_result_模型自选单源防极端上限_aihot最多5条():
+    items = [_ai(f"新闻条目 {i}", f"https://aihot.news/{i}") for i in range(7)]
+    snapshots = {"aihot-featured": {"fetched_at_ms": FETCHED_MS, "items": items}}
+    ai_data = {"digest": "", "items": [_ref(f"aihot-featured:{i}") for i in range(7)]}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+    assert len(result) == ov.MODEL_SOURCE_MAX_ITEMS["aihot-featured"] == 5
+
+
+def test_generate_aligned_digest_成功采用二次综述_失败回退首次(monkeypatch):
+    top = [{"source": "hackernews", "title": "Anthropic and OpenAI statement",
+            "metrics": "得分 900", "comment": "两家联合发布后量子密码声明。", "breaking": True,
+            "breakingReason": "罕见联署推动后量子迁移。"}]
+    aligned_text = "Anthropic 与 OpenAI 罕见联署推动后量子密码迁移，HN 900 分引发工程界广泛响应，标志着安全迁移进入执行窗口。"
+    monkeypatch.setattr(ov.ai_client, "call_llm", lambda *a, **kw: {"digest": aligned_text})
+    assert ov._generate_aligned_digest(top, DAY, "u", "m", "k", fallback_digest="旧综述") == aligned_text
+
+    # 异常或过短时回退首次综述
+    monkeypatch.setattr(ov.ai_client, "call_llm", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert ov._generate_aligned_digest(top, DAY, "u", "m", "k", fallback_digest="旧综述") == "旧综述"
+    monkeypatch.setattr(ov.ai_client, "call_llm", lambda *a, **kw: {"digest": "太短"})
+    assert ov._generate_aligned_digest(top, DAY, "u", "m", "k", fallback_digest="旧综述") == "旧综述"

@@ -436,9 +436,25 @@ def test_main_out残留旧快照_总览只认本批_失败源如实进missingSou
               extra_args=("--no-previous-index",), no_summary=False)
 
     assert rc == 0
-    assert len(captured) == 1 and "OLD ITEM" not in captured[0]  # 旧条目没进 prompt
+    # 第 1 次为选条主调用(旧条目未进 prompt),第 2 次为基于定稿 Top10 的轻量综述调用
+    assert len(captured) == 2 and "OLD ITEM" not in captured[0]
     overview = _read(tmp_path / "index.json")["latest_overview"]
     assert overview["missingSources"] == ["hackernews"]  # 如实报告,页脚「缺 X」靠它
     assert [e["title"] for e in overview["items"]] == ["o/r"]
     assert overview["items"][0]["comment"] == "本批评点"
     assert "hackernews 最新快照不属于本批(2026-08-28/08-00)" in capsys.readouterr().err
+
+
+def test_check_already_run_today(monkeypatch):
+    from datetime import datetime
+    from common import BEIJING_TZ
+    now = datetime(2026, 12, 6, 12, 0, tzinfo=BEIJING_TZ)
+    # 今日已有产出 → 返回 EXIT_SKIP_TODAY(10)
+    monkeypatch.setattr(fd, "fetch_text", lambda url, timeout=15: json.dumps({"updated_at": "2026-12-06T08:12:00+0800"}))
+    assert fd.check_already_run_today("https://api.example/index.json", now=now) == fd.EXIT_SKIP_TODAY
+    # 昨日产出 → 返回 0(放行)
+    monkeypatch.setattr(fd, "fetch_text", lambda url, timeout=15: json.dumps({"updated_at": "2026-12-05T08:12:00+0800"}))
+    assert fd.check_already_run_today("https://api.example/index.json", now=now) == 0
+    # 拉取异常 → 返回 0(不静默拦截,交下游 fail-closed 处理)
+    monkeypatch.setattr(fd, "fetch_text", lambda url, timeout=15: (_ for _ in ()).throw(RuntimeError("net err")))
+    assert fd.check_already_run_today("https://api.example/index.json", now=now) == 0

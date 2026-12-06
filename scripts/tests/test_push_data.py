@@ -71,27 +71,6 @@ def test_overlay_同名覆盖异名保留(tmp_path):
     assert (dst / "trends.json").read_text() == "dst-only"               # dst 独有文件保留
 
 
-# ===== _prune_old_audio:14 天滚动清理 =====
-
-def test_prune_只删过期日期目录(frozen_push_datetime, tmp_path, capsys):
-    audio = tmp_path / "repo" / "audio"
-    for name in ("2026-08-10", "2026-08-20", "2026-08-29", "not-a-date"):
-        (audio / name).mkdir(parents=True)
-    (audio / "stray.txt").write_text("x")
-
-    pd._prune_old_audio(str(tmp_path / "repo"))
-    assert not (audio / "2026-08-10").exists()  # 19 天前(早于 08-15 cutoff)
-    assert (audio / "2026-08-20").exists()      # 9 天前:保留
-    assert (audio / "2026-08-29").exists()      # 当日:保留
-    assert (audio / "not-a-date").exists()      # 非日期命名不动
-    assert (audio / "stray.txt").exists()       # 非目录不动
-    assert "清理 1 个过期音频目录" in capsys.readouterr().out
-
-
-def test_prune_无audio目录静默过(tmp_path):
-    pd._prune_old_audio(str(tmp_path))
-
-
 # ===== push 守卫与重试矩阵(内层桩掉,不碰 git) =====
 
 def test_push_缺token与缺产物目录都返回2(monkeypatch, tmp_path):
@@ -161,9 +140,6 @@ def _e2e_setup(monkeypatch, tmp_path, trend_calls, weekly_calls=None):
     _git("clone", str(remote), str(seed))
     _git("checkout", "-b", "work", cwd=str(seed))
     (seed / "README.md").write_text("history", encoding="utf-8")
-    for d, f in (("2026-08-10", "old.mp3"), ("2026-08-20", "fresh.mp3")):
-        (seed / "audio" / d).mkdir(parents=True, exist_ok=True)
-        (seed / "audio" / d / f).write_text("x")
     _git("add", "-A", cwd=str(seed))
     _git("-c", "user.name=seed", "-c", "user.email=s@x", "commit", "-m", "seed", cwd=str(seed))
     _git("push", "origin", "HEAD:news-hub-data", cwd=str(seed))
@@ -188,7 +164,7 @@ def _remote_count(remote):
         capture_output=True, text=True, check=True).stdout.strip())
 
 
-def test_push_e2e_完整链路推送并清理过期音频(frozen_push_datetime, monkeypatch, tmp_path):
+def test_push_e2e_完整链路推送(frozen_push_datetime, monkeypatch, tmp_path):
     trend_calls, weekly_calls = [], []
     remote, out = _e2e_setup(monkeypatch, tmp_path, trend_calls, weekly_calls)
 
@@ -197,8 +173,6 @@ def test_push_e2e_完整链路推送并清理过期音频(frozen_push_datetime, 
     tree = _remote_tree(remote)
     assert "README.md" in tree                                       # 远端既有内容保留
     assert "index.json" in tree and "hackernews/2026-08-29/11-01-data.json" in tree
-    assert "audio/2026-08-20/fresh.mp3" in tree                      # 9 天:保留
-    assert "audio/2026-08-10/old.mp3" not in tree                    # 19 天:随本批清走
     assert len(trend_calls) == 1 and trend_calls[0].endswith("repo")  # 趋势挂钩在 overlay 后的 checkout 上
     assert len(weekly_calls) == 1 and weekly_calls[0].endswith("repo")  # 周刊同款挂载
 

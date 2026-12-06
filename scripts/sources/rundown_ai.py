@@ -238,7 +238,7 @@ META = {
     "display_title": "The Rundown AI",
     "empty_ok": False,
     "min_items": 15,
-    "top_n": 15,
+    "top_n": 8,
     "has_metrics": False,
 }
 
