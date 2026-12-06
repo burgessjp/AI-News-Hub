@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
+import com.peng.ainewshub.ui.anim.sharedSearchBounds
 import com.peng.ainewshub.data.repo.SearchIndexRepository
 import com.peng.ainewshub.data.db.SearchItemEntity
 import com.peng.ainewshub.ui.EmptyState
@@ -578,6 +579,7 @@ private fun LocalSearchTopBar(
                     .weight(1f)
                     .fillMaxWidth()
                     .height(40.dp)
+                    .sharedSearchBounds()
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)

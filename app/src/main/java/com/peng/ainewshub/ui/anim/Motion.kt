@@ -1,7 +1,11 @@
 package com.peng.ainewshub.ui.anim
 
 import androidx.activity.BackEventCompat
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -9,8 +13,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
 
 /**
  * 集中定义动画规范,避免 magic number 散落。
@@ -145,4 +154,50 @@ fun predictivePopTransition(
         ) + fadeOut(tween(Motion.MEDIUM, easing = LinearEasing)),
         targetContentZIndex = -1f
     )
+}
+
+/**
+ * 骨架屏 → 内容状态切换转场:淡入叠加极克制的上浮(上限 24px ≈ 8dp),
+ * 避免纯平面淡入的"贴图替换"感;尺寸过渡不裁剪,防止高度变化期间切掉内容边缘。
+ */
+fun contentRevealTransition(): ContentTransform = ContentTransform(
+    targetContentEnter = fadeIn(tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)) +
+        slideInVertically(
+            initialOffsetY = { (it * 0.02f).toInt().coerceIn(0, 24) },
+            animationSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)
+        ),
+    initialContentExit = fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel)),
+    sizeTransform = SizeTransform(clip = false)
+)
+
+// ===== 共享容器转场(SharedTransition)=====
+
+/** 顶层 [SharedTransitionScope],由 `AiNewsHubApp` 注入;预览或单测缺省为 null 时自动退化为无共享过渡。 */
+@OptIn(ExperimentalSharedTransitionApi::class)
+val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
+
+/** 当前导航帧的 [AnimatedVisibilityScope],由顶层 `AnimatedContent` 注入。 */
+val LocalAnimatedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
+
+private const val SHARED_KEY_SEARCH_BAR = "search_bar_container"
+
+/**
+ * 首页搜索入口 ↔ 本地搜索页搜索框 的共享容器展开修饰符。
+ * 未处于共享容器宿主内时原样返回,不影响独立预览与测试。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedSearchBounds(): Modifier {
+    val sharedScope = LocalSharedTransitionScope.current ?: return this
+    val visibilityScope = LocalAnimatedVisibilityScope.current ?: return this
+    return with(sharedScope) {
+        this@sharedSearchBounds.sharedBounds(
+            sharedContentState = rememberSharedContentState(key = SHARED_KEY_SEARCH_BAR),
+            animatedVisibilityScope = visibilityScope,
+            boundsTransform = { _, _ ->
+                tween(durationMillis = Motion.LONG, easing = Motion.EmphasizedDecel)
+            },
+            clipInOverlayDuringTransition = OverlayClip(CircleShape)
+        )
+    }
 }

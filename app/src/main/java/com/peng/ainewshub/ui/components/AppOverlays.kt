@@ -1,7 +1,12 @@
 package com.peng.ainewshub.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -74,73 +80,87 @@ fun AppDialog(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val visibleState = remember { MutableTransitionState(false) }
+    LaunchedEffect(Unit) { visibleState.targetState = true }
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .widthIn(max = 400.dp),
-            shape = MaterialTheme.shapes.large,
-            color = functionalCardColor(),
-            contentColor = cs.onSurface,
-            border = BorderStroke(1.dp, cs.outlineVariant),
-            tonalElevation = 0.dp,
-            shadowElevation = 10.dp
+        AnimatedVisibility(
+            visibleState = visibleState,
+            enter = fadeIn(tween(Motion.SHORT, easing = Motion.EmphasizedDecel)) +
+                scaleIn(
+                    initialScale = 0.95f,
+                    animationSpec = spring(
+                        dampingRatio = Motion.SPRING_POP_DAMPING,
+                        stiffness = Motion.SPRING_STIFFNESS
+                    )
+                )
         ) {
-            Column(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 20.dp)
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .widthIn(max = 400.dp),
+                shape = MaterialTheme.shapes.large,
+                color = functionalCardColor(),
+                contentColor = cs.onSurface,
+                border = BorderStroke(1.dp, cs.outlineVariant),
+                tonalElevation = 0.dp,
+                shadowElevation = 10.dp
             ) {
-                Text(
-                    text = title,
-                    style = AppText.titleItem,
-                    fontWeight = FontWeight.SemiBold,
-                    color = cs.onSurface
-                )
-                Spacer(Modifier.height(12.dp))
-                content()
-                Spacer(Modifier.height(20.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 20.dp)
                 ) {
-                    if (dismissText != null && onDismiss != null) {
+                    Text(
+                        text = title,
+                        style = AppText.titleItem,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    content()
+                    Spacer(Modifier.height(20.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (dismissText != null && onDismiss != null) {
+                            AppActionButton(
+                                text = dismissText,
+                                onClick = onDismiss,
+                                style = AppActionButtonStyle.Secondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                         AppActionButton(
-                            text = dismissText,
-                            onClick = onDismiss,
-                            style = AppActionButtonStyle.Secondary,
+                            text = confirmText,
+                            onClick = onConfirm,
+                            enabled = confirmEnabled,
+                            style = if (destructive) AppActionButtonStyle.Destructive else AppActionButtonStyle.Primary,
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    AppActionButton(
-                        text = confirmText,
-                        onClick = onConfirm,
-                        enabled = confirmEnabled,
-                        style = if (destructive) AppActionButtonStyle.Destructive else AppActionButtonStyle.Primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                if (tertiaryText != null && onTertiary != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable(onClick = onTertiary)
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = tertiaryText,
-                            style = AppText.bodySmall,
-                            color = cs.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (tertiaryText != null && onTertiary != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(onClick = onTertiary)
+                                .padding(vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = tertiaryText,
+                                style = AppText.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

@@ -1,11 +1,6 @@
 package com.peng.ainewshub.ui.trends
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,7 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.SectionNotice
-import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.anim.contentRevealTransition
 import com.peng.ainewshub.ui.components.AppClickableCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
@@ -103,14 +98,7 @@ fun HotwordsScreen(
             AnimatedContent(
                 targetState = trendsState,
                 contentKey = { it::class },
-                transitionSpec = {
-                    ContentTransform(
-                        targetContentEnter = fadeIn(tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)),
-                        initialContentExit = fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel)),
-                        // 尺寸过渡不裁剪:骨架↔内容高度变化期间不切掉内容边缘
-                        sizeTransform = SizeTransform(clip = false)
-                    )
-                },
+                transitionSpec = { contentRevealTransition() },
                 label = "hotwords-state"
             ) { s ->
                 when (s) {

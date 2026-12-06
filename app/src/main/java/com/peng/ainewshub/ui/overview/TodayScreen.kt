@@ -78,6 +78,7 @@ import com.peng.ainewshub.ui.SummaryViewModel
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.anim.sharedSearchBounds
 import com.peng.ainewshub.ui.components.AppBottomSheet
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppClickableCard
@@ -209,6 +210,7 @@ fun TodayScreen(
             }
 
             // 回顶浮块:仅滚过首屏后轻巧浮现,常态不遮挡内容
+            // 阴影余量(12dp)留在 AnimatedVisibility 内部,避免 fadeIn/fadeOut 离屏合成时把 4dp 圆形投影裁成矩形
             AnimatedVisibility(
                 visible = showBackToTop,
                 enter = fadeIn(tween(Motion.SHORT, easing = Motion.EmphasizedDecel)) +
@@ -218,9 +220,9 @@ fun TodayScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = 18.dp, bottom = 20.dp)
+                    .padding(end = 6.dp, bottom = 8.dp)
             ) {
-                FloatingBlock {
+                FloatingBlock(modifier = Modifier.padding(12.dp)) {
                     FloatingBlockCell(onClick = { scope.launch { listState.animateScrollToItem(0) } }) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowUp,
@@ -402,6 +404,7 @@ private fun TodayMasthead(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .sharedSearchBounds()
                         .width(38.dp)
                         .height(36.dp)
                         .clickable(onClick = onOpenSearch)

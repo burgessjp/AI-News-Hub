@@ -1,11 +1,6 @@
 package com.peng.ainewshub.ui.weekly
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,7 +65,7 @@ import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
-import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.anim.contentRevealTransition
 import com.peng.ainewshub.ui.components.archiveDateLabel
 import com.peng.ainewshub.ui.components.rememberReadUrls
 import com.peng.ainewshub.ui.summary.sourceAccentOf
@@ -194,14 +189,7 @@ fun WeeklyScreen(
             AnimatedContent(
                 targetState = datesState,
                 contentKey = { it::class },
-                transitionSpec = {
-                    ContentTransform(
-                        targetContentEnter = fadeIn(tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)),
-                        initialContentExit = fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel)),
-                        // 尺寸过渡不裁剪:骨架↔内容高度变化期间不切掉内容边缘
-                        sizeTransform = SizeTransform(clip = false)
-                    )
-                },
+                transitionSpec = { contentRevealTransition() },
                 label = "weekly-state"
             ) { s ->
                 when (s) {

@@ -1,5 +1,9 @@
 package com.peng.ainewshub.ui.more
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -36,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.source.SourceFreshness
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.TopBarBackButton
@@ -136,17 +142,41 @@ fun SourcesScreen(
                     // 长按拾起瞬间一次重触感
                     LaunchedEffect(isDragging) { if (isDragging) haptics.grab() }
                     val stale = staleDays[key]
-                    Surface(
-                        color = if (isDragging) cs.surfaceContainerHigh else functionalCardColor(),
-                        shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isDragging) cs.primary else cs.outlineVariant
+                    val cardBg by animateColorAsState(
+                        targetValue = if (isDragging) cs.surfaceContainerHigh else functionalCardColor(),
+                        animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
+                        label = "source_drag_bg"
+                    )
+                    val borderColor by animateColorAsState(
+                        targetValue = if (isDragging) cs.primary else cs.outlineVariant,
+                        animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
+                        label = "source_drag_border"
+                    )
+                    val elevation by animateDpAsState(
+                        targetValue = if (isDragging) 6.dp else 0.dp,
+                        animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
+                        label = "source_drag_elevation"
+                    )
+                    val scale by animateFloatAsState(
+                        targetValue = if (isDragging) 1.02f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Motion.SPRING_POP_DAMPING,
+                            stiffness = Motion.SPRING_STIFFNESS
                         ),
-                        shadowElevation = if (isDragging) 4.dp else 0.dp,
+                        label = "source_drag_scale"
+                    )
+                    Surface(
+                        color = cardBg,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, borderColor),
+                        shadowElevation = elevation,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
                     ) {
                         MenuRow(
                             title = meta.title,

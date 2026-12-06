@@ -1,11 +1,6 @@
 package com.peng.ainewshub.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -26,7 +21,7 @@ import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.UiState
-import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.anim.contentRevealTransition
 
 /**
  * 源列表页的统一脚手架 —— 收口 7 个 items Screen 此前逐字复制的 Scaffold + when(state) 样板。
@@ -78,14 +73,7 @@ fun <T> SourceListScaffold(
             AnimatedContent(
                 targetState = state,
                 contentKey = { it::class },
-                transitionSpec = {
-                    ContentTransform(
-                        targetContentEnter = fadeIn(tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)),
-                        initialContentExit = fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel)),
-                        // 尺寸过渡不裁剪:骨架↔内容高度变化期间不切掉内容边缘
-                        sizeTransform = SizeTransform(clip = false)
-                    )
-                },
+                transitionSpec = { contentRevealTransition() },
                 label = "source-state"
             ) { s ->
                 when (s) {

@@ -12,8 +12,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +52,9 @@ import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
 import com.peng.ainewshub.data.repo.ReadLaterRepository
 import com.peng.ainewshub.data.source.ArchiveHttpClient
+import com.peng.ainewshub.ui.anim.LocalAnimatedVisibilityScope
+import com.peng.ainewshub.ui.anim.LocalSharedTransitionScope
+import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.anim.pageTransition
 import com.peng.ainewshub.ui.anim.predictivePopTransition
 import com.peng.ainewshub.ui.components.NoticePillHost
@@ -95,6 +104,7 @@ private const val OFFLINE_NOTICE_TAG = "offline"
  *  - 返回:pop 栈顶;栈空时交系统默认退出 App
  *  - 二级页整屏替换根容器,结构上不含任何常驻导航件(2026-11-29 去底栏)
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun AiNewsHubApp(
     /** 「直达 AI 服务」(系统选中翻译「去设置」入口)。 */
@@ -401,14 +411,26 @@ internal fun AiNewsHubApp(
                 backSwipeEdge = event.swipeEdge
                 navTransitionState.seekTo(event.progress, to)
             }
-            navTransitionState.animateTo(to)
+            // 松手完成:以 EmphasizedDecel 惯性减速播完剩余行程,消除纯线性收尾的机械感
+            navTransitionState.animateTo(
+                targetState = to,
+                animationSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)
+            )
             nav.pop()
             seekMode = false
         } catch (e: kotlinx.coroutines.CancellationException) {
             // 手势取消:先复位 seekMode(避免回弹期间新导航误用 predictive 规格),
-            // 再回弹到当前页(NonCancellable 保证回弹动画不被取消打断)
+            // 再以无过冲弹簧自然回弹到当前页(NonCancellable 保证回弹动画不被取消打断)
             seekMode = false
-            withContext(NonCancellable) { navTransitionState.animateTo(from) }
+            withContext(NonCancellable) {
+                navTransitionState.animateTo(
+                    targetState = from,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Motion.SPRING_STIFFNESS
+                    )
+                )
+            }
             throw e
         }
     }
@@ -458,47 +480,53 @@ internal fun AiNewsHubApp(
         // 转场规格见 pageTransition()/predictivePopTransition()。
         Surface {
             Box(modifier = Modifier.fillMaxSize()) {
-                navTransition.AnimatedContent(
-                    transitionSpec = {
-                        // 转场策略由页面自身声明的 navStyle + 导航方向驱动,集中配置于
-                        // pageTransition()/predictivePopTransition()。
-                        // 加新页面时只需在该 Page 上标注 PageNavStyle,无需改这里。
-                        // 预测返回手势期间(seekMode)切换为跟手的 predictive 规格。
-                        if (seekMode) {
-                            predictivePopTransition(
-                                enter = targetState.navStyle,
-                                exit = initialState.navStyle,
-                                swipeEdge = backSwipeEdge
-                            )
-                        } else {
-                            pageTransition(
-                                enter = targetState.navStyle,
-                                exit = initialState.navStyle,
-                                back = nav.isNavigatingBack
-                            )
-                        }
-                    },
-                    contentAlignment = Alignment.TopCenter,
-                    modifier = Modifier.fillMaxSize()
-                ) { s ->
-                    saveableStateHolder.SaveableStateProvider(s.stateKey) {
-                        when (s) {
-                            // 根容器 = 唯一根页「今天」;二级页结构上不含常驻导航件
-                            is Screen.RootShell -> TodayRoot(
-                                nav = nav,
-                                readLaterRepo = readLaterRepo,
-                                onOpenUrl = openUrl
-                            )
-                            is Screen.Secondary -> PageView(
-                                page = s.page,
-                                nav = nav,
-                                onOpenUrl = openUrl,
-                                onTitleResolved = onTitleResolved,
-                                env = pageEnv,
-                                display = displayControls,
-                                darkTheme = darkTheme,
-                                enterSettled = transition.currentState == EnterExitState.Visible
-                            )
+                SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                        navTransition.AnimatedContent(
+                            transitionSpec = {
+                                // 转场策略由页面自身声明的 navStyle + 导航方向驱动,集中配置于
+                                // pageTransition()/predictivePopTransition()。
+                                // 加新页面时只需在该 Page 上标注 PageNavStyle,无需改这里。
+                                // 预测返回手势期间(seekMode)切换为跟手的 predictive 规格。
+                                if (seekMode) {
+                                    predictivePopTransition(
+                                        enter = targetState.navStyle,
+                                        exit = initialState.navStyle,
+                                        swipeEdge = backSwipeEdge
+                                    )
+                                } else {
+                                    pageTransition(
+                                        enter = targetState.navStyle,
+                                        exit = initialState.navStyle,
+                                        back = nav.isNavigatingBack
+                                    )
+                                }
+                            },
+                            contentAlignment = Alignment.TopCenter,
+                            modifier = Modifier.fillMaxSize()
+                        ) { s ->
+                            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                                saveableStateHolder.SaveableStateProvider(s.stateKey) {
+                                    when (s) {
+                                        // 根容器 = 唯一根页「今天」;二级页结构上不含常驻导航件
+                                        is Screen.RootShell -> TodayRoot(
+                                            nav = nav,
+                                            readLaterRepo = readLaterRepo,
+                                            onOpenUrl = openUrl
+                                        )
+                                        is Screen.Secondary -> PageView(
+                                            page = s.page,
+                                            nav = nav,
+                                            onOpenUrl = openUrl,
+                                            onTitleResolved = onTitleResolved,
+                                            env = pageEnv,
+                                            display = displayControls,
+                                            darkTheme = darkTheme,
+                                            enterSettled = transition.currentState == EnterExitState.Visible
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

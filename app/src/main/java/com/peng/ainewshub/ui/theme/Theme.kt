@@ -1,14 +1,19 @@
 package com.peng.ainewshub.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import com.peng.ainewshub.ui.anim.Motion
 
 /**
  * App 实际明暗态([AiNewsHubTheme] 的 darkTheme 参数,用户 ThemeMode 解析结果,
@@ -35,7 +40,9 @@ fun AiNewsHubTheme(
     fontScale: Float = 1f,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColors else LightColors
+    val targetColors = if (darkTheme) DarkColors else LightColors
+    // 浅/深色切换做 300ms 柔和色彩过渡(常态 target 不变零动画开销),告别切换时的生硬闪变
+    val colorScheme = animateColorScheme(targetColors)
 
     // 纸墨宋体 + lining 数字 + 字号缩放同源应用:fontScale = 1 时 TextStyle.scaled 原样返回,零开销
     val typography = remember(fontScale) {
@@ -140,3 +147,50 @@ private fun Typography.withFontScale(scale: Float): Typography = copy(
 /** fontSize/lineHeight 按 [scale] 缩放;scale = 1 时返回自身(默认档零开销)。 */
 private fun TextStyle.scaled(scale: Float): TextStyle =
     if (scale == 1f) this else copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
+
+@Composable
+private fun Color.animateThemeColor(): Color =
+    animateColorAsState(
+        targetValue = this,
+        animationSpec = tween(durationMillis = Motion.MEDIUM, easing = Motion.EmphasizedDecel),
+        label = "theme_color"
+    ).value
+
+/** 对 [ColorScheme] 的语义色槽做 300ms 柔和过渡,避免浅/深色切换瞬时闪变。 */
+@Composable
+private fun animateColorScheme(target: ColorScheme): ColorScheme = target.copy(
+    primary = target.primary.animateThemeColor(),
+    onPrimary = target.onPrimary.animateThemeColor(),
+    primaryContainer = target.primaryContainer.animateThemeColor(),
+    onPrimaryContainer = target.onPrimaryContainer.animateThemeColor(),
+    secondary = target.secondary.animateThemeColor(),
+    onSecondary = target.onSecondary.animateThemeColor(),
+    secondaryContainer = target.secondaryContainer.animateThemeColor(),
+    onSecondaryContainer = target.onSecondaryContainer.animateThemeColor(),
+    tertiary = target.tertiary.animateThemeColor(),
+    onTertiary = target.onTertiary.animateThemeColor(),
+    tertiaryContainer = target.tertiaryContainer.animateThemeColor(),
+    onTertiaryContainer = target.onTertiaryContainer.animateThemeColor(),
+    error = target.error.animateThemeColor(),
+    onError = target.onError.animateThemeColor(),
+    errorContainer = target.errorContainer.animateThemeColor(),
+    onErrorContainer = target.onErrorContainer.animateThemeColor(),
+    background = target.background.animateThemeColor(),
+    onBackground = target.onBackground.animateThemeColor(),
+    surface = target.surface.animateThemeColor(),
+    onSurface = target.onSurface.animateThemeColor(),
+    surfaceVariant = target.surfaceVariant.animateThemeColor(),
+    onSurfaceVariant = target.onSurfaceVariant.animateThemeColor(),
+    outline = target.outline.animateThemeColor(),
+    outlineVariant = target.outlineVariant.animateThemeColor(),
+    surfaceDim = target.surfaceDim.animateThemeColor(),
+    surfaceBright = target.surfaceBright.animateThemeColor(),
+    surfaceContainerLowest = target.surfaceContainerLowest.animateThemeColor(),
+    surfaceContainerLow = target.surfaceContainerLow.animateThemeColor(),
+    surfaceContainer = target.surfaceContainer.animateThemeColor(),
+    surfaceContainerHigh = target.surfaceContainerHigh.animateThemeColor(),
+    surfaceContainerHighest = target.surfaceContainerHighest.animateThemeColor(),
+    inverseSurface = target.inverseSurface.animateThemeColor(),
+    inverseOnSurface = target.inverseOnSurface.animateThemeColor(),
+    inversePrimary = target.inversePrimary.animateThemeColor()
+)

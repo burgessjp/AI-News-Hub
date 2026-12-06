@@ -1,6 +1,7 @@
 package com.peng.ainewshub.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -9,12 +10,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -26,13 +29,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.theme.AppAlpha
@@ -137,57 +140,77 @@ fun SegmentedOptionRow(
     require(options.isNotEmpty()) { "options 不能为空" }
     val cs = MaterialTheme.colorScheme
     val isDark = LocalAppDarkTheme.current
+    val haptics = rememberHaptics()
     val trackColor = if (isDark) cs.surfaceContainerLowest else cs.surfaceContainerLow
     val pillColor = if (isDark) cs.surfaceContainerHigh else cs.surfaceContainerLowest
     val outerShape = MaterialTheme.shapes.small
     val pillShape = MaterialTheme.shapes.extraSmall
+    val gap = 3.dp
+    val safeSelected = selectedIndex.coerceIn(0, options.lastIndex)
 
-    Row(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(outerShape)
             .background(trackColor)
             .border(0.5.dp, cs.outlineVariant, outerShape)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(gap)
     ) {
-        options.forEachIndexed { index, label ->
-            val isSelected = index == selectedIndex
-            val bg by animateColorAsState(
-                targetValue = if (isSelected) pillColor else Color.Transparent,
-                animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
-                label = "segment_bg_$index"
-            )
-            val borderColor by animateColorAsState(
-                targetValue = if (isSelected) cs.primary.copy(alpha = AppAlpha.badgeOutline) else Color.Transparent,
-                animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
-                label = "segment_border_$index"
-            )
-            val textColor by animateColorAsState(
-                targetValue = if (isSelected) cs.primary else cs.onSurfaceVariant,
-                animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
-                label = "segment_text_$index"
-            )
-            Surface(
-                color = bg,
-                shape = pillShape,
-                border = if (isSelected) BorderStroke(0.8.dp, borderColor) else null,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(36.dp)
-                    .semantics { selected = isSelected }
-                    .clip(pillShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = { onSelect(index) }
-                    )
-            ) {
-                Box(contentAlignment = Alignment.Center) {
+        val count = options.size
+        val slotWidth = ((maxWidth - gap * (count - 1)) / count).coerceAtLeast(0.dp)
+        val indicatorOffset by animateDpAsState(
+            targetValue = (slotWidth + gap) * safeSelected,
+            animationSpec = spring(
+                dampingRatio = Motion.SPRING_POP_DAMPING,
+                stiffness = Motion.SPRING_STIFFNESS
+            ),
+            label = "segment_indicator_offset"
+        )
+
+        // 实体胶囊滑块:随选中索引沿轨道弹簧位移(lambda offset 仅触发布局/绘制,不触发重组)
+        Surface(
+            color = pillColor,
+            shape = pillShape,
+            border = BorderStroke(0.8.dp, cs.primary.copy(alpha = AppAlpha.badgeOutline)),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .offset { IntOffset(indicatorOffset.roundToPx(), 0) }
+                .width(slotWidth)
+                .height(36.dp)
+        ) {}
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEachIndexed { index, label ->
+                val isSelected = index == safeSelected
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) cs.primary else cs.onSurfaceVariant,
+                    animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
+                    label = "segment_text_$index"
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .semantics { selected = isSelected }
+                        .clip(pillShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = {
+                                if (index != safeSelected) {
+                                    haptics.tick()
+                                    onSelect(index)
+                                }
+                            }
+                        )
+                ) {
                     Text(
                         text = label,
                         style = AppText.bodySmall,

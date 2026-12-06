@@ -1,10 +1,14 @@
 package com.peng.ainewshub.ui.webview
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 
@@ -109,6 +114,7 @@ internal fun WebBottomBar(
     onShare: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val haptics = rememberHaptics()
     val translateLabel = when {
         translating -> stringResource(R.string.webview_bar_translating)
         hasInlineTranslation -> when (translateMode) {
@@ -154,7 +160,10 @@ internal fun WebBottomBar(
                 ),
                 enabled = !readerLoading,
                 highlight = readerActive,
-                onClick = onToggleReader,
+                onClick = {
+                    haptics.tick()
+                    onToggleReader()
+                },
                 modifier = Modifier.weight(1f)
             )
             WebBarItem(
@@ -162,7 +171,10 @@ internal fun WebBottomBar(
                 label = translateLabel,
                 enabled = translateEnabled && !readerLoading,
                 highlight = translateHighlight,
-                onClick = onTranslate,
+                onClick = {
+                    haptics.tick()
+                    onTranslate()
+                },
                 modifier = Modifier.weight(1f)
             )
             WebBarItem(
@@ -300,14 +312,24 @@ private fun TranslateModePill(
     onClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val textColor by animateColorAsState(
+        targetValue = if (selected) cs.primary else cs.onSurfaceVariant,
+        animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+        label = "trModePillText"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) cs.surfaceContainerHigh else Color.Transparent,
+        animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+        label = "trModePillBg"
+    )
     Text(
         text = label,
         style = AppText.caption,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        color = if (selected) cs.primary else cs.onSurfaceVariant,
+        color = textColor,
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (selected) cs.surfaceContainerHigh else Color.Transparent)
+            .background(bgColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 4.dp)
     )
@@ -376,12 +398,28 @@ private fun WebBarItem(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = color,
-                modifier = Modifier.size(19.dp)
-            )
+            AnimatedContent(
+                targetState = icon to highlight,
+                transitionSpec = {
+                    (fadeIn(tween(Motion.SHORT, easing = Motion.EmphasizedDecel)) +
+                        scaleIn(
+                            initialScale = 0.78f,
+                            animationSpec = spring(
+                                dampingRatio = Motion.SPRING_POP_DAMPING,
+                                stiffness = Motion.SPRING_STIFFNESS
+                            )
+                        )) togetherWith (fadeOut(tween(Motion.SHORT / 2, easing = Motion.EmphasizedAccel)) +
+                        scaleOut(targetScale = 0.82f, animationSpec = tween(Motion.SHORT / 2)))
+                },
+                label = "webBarIconPop"
+            ) { (targetIcon, _) ->
+                Icon(
+                    imageVector = targetIcon,
+                    contentDescription = label,
+                    tint = color,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
             Text(
                 text = label,
                 style = AppText.caption,
