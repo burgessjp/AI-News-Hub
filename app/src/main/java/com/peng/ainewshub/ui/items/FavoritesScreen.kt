@@ -83,6 +83,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.db.FavoriteGroupWithCount
 import com.peng.ainewshub.data.db.FavoriteTagCount
+import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
 import com.peng.ainewshub.data.repo.FavoriteGroupFilter
 import com.peng.ainewshub.data.repo.FavoritesRepository
 import com.peng.ainewshub.ui.EmptyState
@@ -95,6 +96,7 @@ import com.peng.ainewshub.ui.components.AppDropdownMenu
 import com.peng.ainewshub.ui.components.AppDropdownMenuItem
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.SnapshotSavedBadge
 import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.TopBarIconButton
 import com.peng.ainewshub.ui.components.functionalCardColor
@@ -123,13 +125,14 @@ private const val MAX_VISIBLE_ROW_TAGS = 3
 @Composable
 fun FavoritesScreen(
     repo: FavoritesRepository,
+    snapshotRepo: ArticleSnapshotRepository? = null,
     onBack: () -> Unit,
     onOpenUrl: (String, String, String?) -> Unit,
     // 滚动状态由 MainActivity 按 Page 持有：进 WebView 返回后保持位置
     listState: LazyListState,
     vm: FavoritesViewModel = viewModel(
         key = "favorites",
-        factory = FavoritesViewModel.Factory(repo)
+        factory = FavoritesViewModel.Factory(repo, snapshotRepo)
     )
 ) {
     val listSnapshot by vm.listSnapshot.collectAsStateWithLifecycle()
@@ -240,13 +243,13 @@ fun FavoritesScreen(
             confirmText = stringResource(R.string.history_delete),
             onConfirm = {
                 haptics.confirm()
-                vm.delete(item.entity.url)
                 deletingItem = null
-                UiToasts.show(
-                    context.getString(R.string.history_deleted),
-                    context.getString(R.string.history_undo)
-                ) {
-                    vm.restore(item)
+                vm.deleteWithUndo(item) { undo ->
+                    UiToasts.show(
+                        context.getString(R.string.history_deleted),
+                        context.getString(R.string.history_undo),
+                        onAction = undo
+                    )
                 }
             },
             dismissText = stringResource(R.string.common_cancel),
@@ -866,6 +869,9 @@ private fun FavoriteRow(
                         MetaDot()
                     }
                     MetaText(formatRelativeAgo(context, entity.savedAt))
+                    if (item.hasSnapshot) {
+                        SnapshotSavedBadge()
+                    }
                 }
 
                 val badgeGroupName = if (showGroupBadge) item.groupName else null

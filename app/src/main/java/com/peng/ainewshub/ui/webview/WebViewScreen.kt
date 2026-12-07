@@ -102,6 +102,7 @@ import com.peng.ainewshub.data.net.AiChatClient
 import com.peng.ainewshub.data.net.WebTitleFilter
 import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiUsageStore
+import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
 import com.peng.ainewshub.data.repo.ArticleSummary
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
@@ -173,6 +174,7 @@ fun WebViewScreen(
     favoritesRepo: FavoritesRepository,
     readLaterRepo: ReadLaterRepository? = null,
     articleSummaryRepo: ArticleSummaryRepository? = null,
+    articleSnapshotRepo: ArticleSnapshotRepository? = null,
     // 浏览历史仓库:阅读进度(「继续上次阅读」)按 URL 落库读取(PageEnv 下传,
     // 与 favoritesRepo 同款方式)
     browseHistoryRepo: BrowseHistoryRepository,
@@ -209,6 +211,8 @@ fun WebViewScreen(
     var webCanGoForward by remember { mutableStateOf(false) }
     // 主帧加载失败描述(非空即显示错误态);子资源失败不记录(页面可能部分可用)
     var loadError by remember { mutableStateOf<String?>(null) }
+    // 主帧加载失败时匹配到的本地阅读模式存档(非空则在错误页提供「打开本地存档」主按钮)
+    var errorFallbackArticle by remember { mutableStateOf<ReaderArticle?>(null) }
     // 待下载任务:API<29 时等用户授予存储权限后再入队
     var pendingDownload by remember { mutableStateOf<DownloadParams?>(null) }
     // 「更多」菜单 / 长按目标 / AI 配置引导弹窗 / 分享面板(含划词金句)
@@ -275,8 +279,12 @@ fun WebViewScreen(
     val summaryJobRef = remember { object { var job: Job? = null } }
     val explainJobRef = remember { object { var job: Job? = null } }
     val autoReaderJobRef = remember { object { var job: Job? = null; var running: Boolean = false } }
+    val snapshotJobRef = remember { object { var job: Job? = null } }
     val resumeScrollJobRef = remember { object { var job: Job? = null } }
     val readabilityRef = remember { object { var js: String? = null } }
+    val currentReaderArticleRef = remember { object { var url: String = ""; var article: ReaderArticle? = null } }
+    val pendingInPageCaptureUrls = remember { mutableSetOf<String>() }
+    val manualRefreshUrls = remember { mutableSetOf<String>() }
     // 本会话已自动处理或用户手动退出阅读模式的 URL 集合:防退回原页时死循环重进
     val autoReaderHandledUrls = remember { mutableSetOf<String>() }
     val autoReaderHosts by remember(settingsStore) {
@@ -334,7 +342,14 @@ fun WebViewScreen(
             summaryJobRef.job?.cancel()
             explainJobRef.job?.cancel()
             autoReaderJobRef.job?.cancel()
+            snapshotJobRef.job?.cancel()
             resumeScrollJobRef.job?.cancel()
+            if (pendingInPageCaptureUrls.isNotEmpty()) {
+                pendingInPageCaptureUrls.forEach { pendingUrl ->
+                    articleSnapshotRepo?.enqueueCaptureAsync(pendingUrl)
+                }
+                pendingInPageCaptureUrls.clear()
+            }
             // 读完自动消化提示:若文章仍在稍后读队列且本次阅读到达 ≥ 90%,退回上页时弹出轻提示
             val finishedUrl = if (!entryNavRef.navigatedAway && entryUrl.isNotBlank()) {
                 entryUrl
@@ -456,6 +471,8 @@ fun WebViewScreen(
 
     /** 将提取或缓存命中的正文套模板渲染到 WebView。 */
     suspend fun loadReaderArticle(web: WebView, targetUrl: String, article: ReaderArticle) {
+        currentReaderArticleRef.url = targetUrl
+        currentReaderArticleRef.article = article
         translateResults = null
         translateMode = TranslateDisplayMode.Bilingual
         val html = withContext(Dispatchers.Default) { buildReaderHtml(article) }
@@ -466,8 +483,75 @@ fun WebViewScreen(
         )
     }
 
+    /** 进程内只读一次 assets/readability.js。 */
+    suspend fun loadReadabilityJs(): String =
+        readabilityRef.js ?: withContext(Dispatchers.IO) {
+            context.assets.open("readability.js").bufferedReader().use { it.readText() }
+        }.also { readabilityRef.js = it }
+
+    /** 统一读取本地正文:优先 Room 永久存档(收藏/稍后读),回退 14 天磁盘缓存。 */
+    suspend fun findLocalReaderArticle(targetUrl: String): ReaderArticle? =
+        articleSnapshotRepo?.getReadyArticle(targetUrl) ?: readerCache.get(targetUrl)
+
+    /** 将提取出的正文同步写入永久存档(若当前页属于收藏/稍后读;含重定向前的入口 URL)。 */
+    suspend fun persistSnapshotIfReferenced(
+        targetUrl: String,
+        article: ReaderArticle,
+        overwrite: Boolean = true
+    ): Boolean = withContext(NonCancellable) {
+        val repo = articleSnapshotRepo ?: return@withContext false
+        val savedTarget = repo.saveReady(targetUrl, article, overwrite = overwrite)
+        val savedEntry = if (!entryNavRef.navigatedAway &&
+            entryUrl.isNotBlank() &&
+            cleanShareUrl(entryUrl) != cleanShareUrl(targetUrl)
+        ) {
+            repo.saveReady(entryUrl, article, overwrite = overwrite)
+        } else {
+            false
+        }
+        savedTarget || savedEntry
+    }
+
     /**
-     * 进入阅读模式:优先读磁盘正文缓存(秒开/断网可读);未命中则注入 Readability 提取并写回缓存。
+     * 在当前页静默提取阅读模式正文并存入永久存档(不切换当前浏览视图、无 UI 遮罩):
+     * 供页内点收藏/加入稍后读,以及点开历史旧收藏/旧稍后读时按需补存调用。
+     */
+    suspend fun capturePageSnapshotSilently(targetUrl: String, overwrite: Boolean = true): Boolean {
+        if (articleSnapshotRepo == null || targetUrl.isBlank()) return false
+        if (readerActive &&
+            currentReaderArticleRef.article != null &&
+            cleanShareUrl(currentReaderArticleRef.url) == cleanShareUrl(targetUrl)
+        ) {
+            return persistSnapshotIfReferenced(targetUrl, currentReaderArticleRef.article!!, overwrite)
+        }
+        if (!overwrite) {
+            val diskCached = readerCache.get(targetUrl)
+            if (diskCached != null) {
+                return persistSnapshotIfReferenced(targetUrl, diskCached, overwrite = false)
+            }
+        }
+        val web = webViewRef.web ?: return false
+        if (loading || loadError != null || currentUrl != targetUrl) return false
+        val lib = runCatching { loadReadabilityJs() }.getOrNull() ?: return false
+        val article = extractReaderArticle(web, lib) ?: return false
+        if (currentUrl != targetUrl) return false
+        withContext(NonCancellable) { readerCache.put(targetUrl, article) }
+        return persistSnapshotIfReferenced(targetUrl, article, overwrite = overwrite)
+    }
+
+    // 主帧加载报错时检索本地是否已有阅读存档,驱动错误页「打开本地存档」主按钮
+    LaunchedEffect(loadError, currentUrl, url) {
+        if (loadError == null) {
+            errorFallbackArticle = null
+        } else {
+            val primaryTarget = currentUrl.ifBlank { url }
+            errorFallbackArticle = findLocalReaderArticle(primaryTarget)
+                ?: if (url.isNotBlank() && url != primaryTarget) findLocalReaderArticle(url) else null
+        }
+    }
+
+    /**
+     * 进入阅读模式:优先读本地存档与磁盘正文缓存(秒开/断网可读);未命中则注入 Readability 提取并写回。
      * @param silent 自动触发时传 true —— 不显示全屏加载遮罩,提取失败静默留在原页不弹 Toast。
      */
     fun enterReaderMode(silent: Boolean = false) {
@@ -481,17 +565,15 @@ fun WebViewScreen(
                 readerLoading = true
             }
             try {
-                // 优先命中本地正文缓存,跳过 Readability 注入
-                val cached = readerCache.get(targetUrl)
+                // 优先命中本地存档或正文缓存,跳过 Readability 注入
+                val cached = findLocalReaderArticle(targetUrl)
                 if (cached != null) {
                     if (silent && (readerActive || currentUrl != targetUrl)) return@launch
+                    persistSnapshotIfReferenced(targetUrl, cached, overwrite = false)
                     loadReaderArticle(web, targetUrl, cached)
                     return@launch
                 }
-                // readability.js 文本只读一次 assets,进程内缓存
-                val lib = readabilityRef.js ?: withContext(Dispatchers.IO) {
-                    context.assets.open("readability.js").bufferedReader().use { it.readText() }
-                }.also { readabilityRef.js = it }
+                val lib = loadReadabilityJs()
                 val article = extractReaderArticle(web, lib)
                 if (article == null) {
                     if (!silent) {
@@ -502,8 +584,9 @@ fun WebViewScreen(
                 }
                 // 自动触发期间若用户已跳去其他页面或已在阅读模式,放弃覆盖
                 if (silent && (readerActive || currentUrl != targetUrl)) return@launch
-                // 写回正文缓存供下次秒开(IO 线程)
+                // 写回正文缓存与收藏/稍后读永久存档(IO 线程)
                 readerCache.put(targetUrl, article)
+                persistSnapshotIfReferenced(targetUrl, article, overwrite = true)
                 loadReaderArticle(web, targetUrl, article)
             } finally {
                 if (silent) {
@@ -515,16 +598,17 @@ fun WebViewScreen(
         }
     }
 
-    // 命中「按域名自动阅读」且本地已有正文缓存时,不等原网页网络完成即瞬开缓存正文
+    // 命中「按域名自动阅读」且本地已有存档/正文缓存时,不等原网页网络完成即瞬开缓存正文
     LaunchedEffect(url, autoReaderHosts, webViewMounted) {
         if (!webViewMounted || readerActive || url.isBlank() || url in autoReaderHandledUrls) return@LaunchedEffect
         val host = normalizeReaderHost(url) ?: return@LaunchedEffect
         if (host !in autoReaderHosts) return@LaunchedEffect
-        val cached = readerCache.get(url) ?: return@LaunchedEffect
+        val cached = findLocalReaderArticle(url) ?: return@LaunchedEffect
         val web = webViewRef.web ?: return@LaunchedEffect
         if (!readerActive && currentUrl == url && url !in autoReaderHandledUrls) {
             autoReaderHandledUrls += url
             web.stopLoading()
+            persistSnapshotIfReferenced(url, cached, overwrite = false)
             loadReaderArticle(web, url, cached)
         }
     }
@@ -566,7 +650,7 @@ fun WebViewScreen(
      * 3. 普通页静默运行 Readability(成功顺手回写缓存),失败则兜底取 body.innerText。
      */
     suspend fun extractTextForSummary(targetUrl: String): String? {
-        val cached = readerCache.get(targetUrl)
+        val cached = findLocalReaderArticle(targetUrl)
         if (cached != null) {
             return withContext(Dispatchers.Default) { stripHtmlToPlainText(cached.contentHtml) }
         }
@@ -574,12 +658,11 @@ fun WebViewScreen(
         if (readerActive) {
             return extractPagePlainText(web)
         }
-        val lib = readabilityRef.js ?: withContext(Dispatchers.IO) {
-            context.assets.open("readability.js").bufferedReader().use { it.readText() }
-        }.also { readabilityRef.js = it }
+        val lib = loadReadabilityJs()
         val article = extractReaderArticle(web, lib)
         if (article != null) {
             readerCache.put(targetUrl, article)
+            persistSnapshotIfReferenced(targetUrl, article, overwrite = false)
             return withContext(Dispatchers.Default) { stripHtmlToPlainText(article.contentHtml) }
         }
         return extractPagePlainText(web)
@@ -884,6 +967,9 @@ fun WebViewScreen(
                                         icon = Icons.Outlined.Refresh,
                                         onClick = {
                                             menuExpanded = false
+                                            if (currentUrl.isNotBlank()) {
+                                                manualRefreshUrls += currentUrl
+                                            }
                                             scope.launch { readerCache.remove(currentUrl) }
                                             webViewRef.web?.reload()
                                         }
@@ -922,10 +1008,11 @@ fun WebViewScreen(
                                         } else null,
                                         onClick = {
                                             menuExpanded = false
+                                            val targetUrl = currentUrl
                                             scope.launch {
                                                 val added = readLaterRepo.toggle(
-                                                    url = currentUrl,
-                                                    title = pageTitle.ifBlank { currentUrl },
+                                                    url = targetUrl,
+                                                    title = pageTitle.ifBlank { targetUrl },
                                                     source = source
                                                 )
                                                 toast(
@@ -934,6 +1021,15 @@ fun WebViewScreen(
                                                         else R.string.webview_toast_read_later_removed
                                                     )
                                                 )
+                                                if (added) {
+                                                    pendingInPageCaptureUrls += targetUrl
+                                                    if (!loading) {
+                                                        val saved = capturePageSnapshotSilently(targetUrl, overwrite = false)
+                                                        if (saved) pendingInPageCaptureUrls.remove(targetUrl)
+                                                    }
+                                                } else {
+                                                    pendingInPageCaptureUrls.remove(targetUrl)
+                                                }
                                             }
                                         }
                                     )
@@ -1105,6 +1201,7 @@ fun WebViewScreen(
                                 loading = true
                                 loadError = null
                                 autoReaderJobRef.job?.cancel()
+                                snapshotJobRef.job?.cancel()
                                 resumeScrollJobRef.job?.cancel()
                                 // 新页面起始:顶/底栏复位为可见,静默进度归零
                                 chromeBarsVisible = true
@@ -1165,6 +1262,29 @@ fun WebViewScreen(
                                             if (!readerActive && !loading && currentUrl == resolvedUrl) {
                                                 enterReaderMode(silent = true)
                                             }
+                                        }
+                                    }
+                                }
+                                // 存量旧收藏 / 旧稍后读点开阅读时按需静默补存(以及加载中点收藏/手动刷新后的补提)
+                                if (!readerActive && loadError == null && resolvedUrl.isNotBlank() && articleSnapshotRepo != null) {
+                                    val hadPendingClick = pendingInPageCaptureUrls.remove(resolvedUrl) ||
+                                        (!entryNavRef.navigatedAway && pendingInPageCaptureUrls.remove(entryUrl))
+                                    val wasManualRefresh = manualRefreshUrls.remove(resolvedUrl)
+                                    snapshotJobRef.job?.cancel()
+                                    snapshotJobRef.job = scope.launch {
+                                        val checkEntryToo = !entryNavRef.navigatedAway &&
+                                            entryUrl.isNotBlank() &&
+                                            cleanShareUrl(entryUrl) != cleanShareUrl(resolvedUrl)
+                                        val needCapture = hadPendingClick ||
+                                            articleSnapshotRepo.needsOnDemandCapture(resolvedUrl, forceRefresh = wasManualRefresh) ||
+                                            (checkEntryToo && articleSnapshotRepo.needsOnDemandCapture(entryUrl, forceRefresh = wasManualRefresh))
+                                        if (!needCapture) return@launch
+                                        delay(ON_DEMAND_SNAPSHOT_DELAY_MS)
+                                        if (!readerActive && !loading && loadError == null && currentUrl == resolvedUrl) {
+                                            capturePageSnapshotSilently(
+                                                targetUrl = resolvedUrl,
+                                                overwrite = wasManualRefresh || hadPendingClick
+                                            )
                                         }
                                     }
                                 }
@@ -1350,16 +1470,39 @@ fun WebViewScreen(
                 )
                 }
 
-                // 主帧加载失败:错误态覆盖(挡住 WebView 自带的错误页),支持重试与浏览器打开
+                // 主帧加载失败:错误态覆盖(挡住 WebView 自带的错误页);若本地已有阅读模式存档,主按钮改为「打开本地存档」
                 loadError?.let { err ->
-                    ErrorState(
-                        message = err,
-                        onRetry = { retryLoad() },
-                        title = stringResource(R.string.webview_error_title),
-                        modifier = Modifier.background(MaterialTheme.colorScheme.surface),
-                        secondaryActionLabel = stringResource(R.string.webview_menu_open_browser),
-                        onSecondaryAction = { openInBrowser(cleanShareUrl(currentUrl)) }
-                    )
+                    val savedCopy = errorFallbackArticle
+                    if (savedCopy != null) {
+                        ErrorState(
+                            message = "$err\n${stringResource(R.string.webview_error_saved_copy_hint)}",
+                            onRetry = { retryLoad() },
+                            title = stringResource(R.string.webview_error_title),
+                            modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+                            primaryActionLabel = stringResource(R.string.webview_action_open_saved_copy),
+                            onPrimaryAction = {
+                                val web = webViewRef.web
+                                if (web != null) {
+                                    val target = currentUrl.ifBlank { url }
+                                    loadError = null
+                                    scope.launch { loadReaderArticle(web, target, savedCopy) }
+                                }
+                            },
+                            secondaryActionLabel = stringResource(R.string.common_retry),
+                            onSecondaryAction = { retryLoad() },
+                            tertiaryActionLabel = stringResource(R.string.webview_menu_open_browser),
+                            onTertiaryAction = { openInBrowser(cleanShareUrl(currentUrl.ifBlank { url })) }
+                        )
+                    } else {
+                        ErrorState(
+                            message = err,
+                            onRetry = { retryLoad() },
+                            title = stringResource(R.string.webview_error_title),
+                            modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+                            secondaryActionLabel = stringResource(R.string.webview_menu_open_browser),
+                            onSecondaryAction = { openInBrowser(cleanShareUrl(currentUrl)) }
+                        )
+                    }
                 }
 
                 // 正在提取正文(Readability 注入通常 <1s):半透明遮罩居中 loading,防穿透误触
@@ -1528,8 +1671,9 @@ fun WebViewScreen(
                     },
                     onToggleFavorite = {
                         haptics.tick()
+                        val targetUrl = currentUrl
                         scope.launch {
-                            val favorited = favoritesRepo.toggle(currentUrl, pageTitle, source)
+                            val favorited = favoritesRepo.toggle(targetUrl, pageTitle, source)
                             if (favorited) {
                                 UiToasts.show(
                                     context.getString(R.string.webview_toast_favorited),
@@ -1537,7 +1681,13 @@ fun WebViewScreen(
                                 ) {
                                     showFavoriteOrganizeSheet = true
                                 }
+                                pendingInPageCaptureUrls += targetUrl
+                                if (!loading) {
+                                    val saved = capturePageSnapshotSilently(targetUrl, overwrite = false)
+                                    if (saved) pendingInPageCaptureUrls.remove(targetUrl)
+                                }
                             } else {
+                                pendingInPageCaptureUrls.remove(targetUrl)
                                 toast(context.getString(R.string.webview_toast_unfavorited))
                             }
                         }
@@ -1811,6 +1961,8 @@ private const val RESUME_SCROLL_RETRY_COUNT = 3
 private const val RESUME_SCROLL_RETRY_DELAY_MS = 150L
 // 按域名自动进入阅读模式前的短暂等待(给 SPA/动态博客留出首屏挂载窗口)
 private const val AUTO_READER_DELAY_MS = 300L
+// 已收藏/稍后读文章点开按需补存阅读存档前的静默延迟(晚于 AUTO_READER_DELAY_MS,避免抢首帧与重复提取)
+private const val ON_DEMAND_SNAPSHOT_DELAY_MS = 600L
 
 /**
  * 滚动位置 → 0–100 精确百分比。

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.peng.ainewshub.data.db.ArticleSummaryEntity
 import com.peng.ainewshub.data.db.ReadLaterEntity
+import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -85,7 +87,8 @@ class ReadLaterViewModel(
     private val readLaterRepo: ReadLaterRepository,
     private val favoritesRepo: FavoritesRepository,
     browseHistoryRepo: BrowseHistoryRepository,
-    articleSummaryRepo: ArticleSummaryRepository? = null
+    articleSummaryRepo: ArticleSummaryRepository? = null,
+    private val snapshotRepo: ArticleSnapshotRepository? = null
 ) : ViewModel() {
 
     private val _visibleLimit = MutableStateFlow(PAGE_SIZE)
@@ -108,7 +111,7 @@ class ReadLaterViewModel(
 
     /** cleanUrl → 最新 AI 总结映射（列表按 generatedAt DESC 排列，首个即最新）。 */
     val summariesByCleanUrl: StateFlow<Map<String, ArticleSummaryEntity>> =
-        (articleSummaryRepo?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()))
+        (articleSummaryRepo?.observeAll() ?: flowOf(emptyList()))
             .map { list ->
                 val map = LinkedHashMap<String, ArticleSummaryEntity>(list.size)
                 for (entity in list) {
@@ -117,6 +120,11 @@ class ReadLaterViewModel(
                 map
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /** 已完成本地阅读模式存档的 cleanUrl 集合。 */
+    val savedSnapshotCleanUrls: StateFlow<Set<String>> =
+        (snapshotRepo?.observeReadyCleanUrls() ?: flowOf(emptySet()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     fun loadMore() {
         _visibleLimit.value += PAGE_SIZE
@@ -132,6 +140,20 @@ class ReadLaterViewModel(
 
     fun remove(url: String) {
         viewModelScope.launch { readLaterRepo.delete(url) }
+    }
+
+    /** 移出稍后读并即时清理无引用存档，同时暂存快照供「撤销」时免重抓还原。 */
+    fun removeWithUndo(entity: ReadLaterEntity, onRemoved: (undo: () -> Unit) -> Unit) {
+        viewModelScope.launch {
+            val prevSnapshot = snapshotRepo?.getSnapshotForUndo(entity.url)
+            readLaterRepo.delete(entity.url)
+            onRemoved {
+                viewModelScope.launch {
+                    readLaterRepo.restore(entity)
+                    snapshotRepo?.restoreFromUndo(entity.url, prevSnapshot)
+                }
+            }
+        }
     }
 
     fun restore(entity: ReadLaterEntity) {
@@ -155,11 +177,18 @@ class ReadLaterViewModel(
         private val readLaterRepo: ReadLaterRepository,
         private val favoritesRepo: FavoritesRepository,
         private val browseHistoryRepo: BrowseHistoryRepository,
-        private val articleSummaryRepo: ArticleSummaryRepository? = null
+        private val articleSummaryRepo: ArticleSummaryRepository? = null,
+        private val snapshotRepo: ArticleSnapshotRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            ReadLaterViewModel(readLaterRepo, favoritesRepo, browseHistoryRepo, articleSummaryRepo) as T
+            ReadLaterViewModel(
+                readLaterRepo,
+                favoritesRepo,
+                browseHistoryRepo,
+                articleSummaryRepo,
+                snapshotRepo
+            ) as T
     }
 
     private companion object {

@@ -25,6 +25,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *    仅 CREATE TABLE + CREATE INDEX，不动旧表（见 [MIGRATION_5_6]）。
  *  - v7:收藏模块支持单层分组与扁平标签 —— `favorites` 新增 `groupId` 列及索引，
  *    新增 `favorite_groups` 与 `favorite_tags` 两张表（见 [MIGRATION_6_7]）。
+ *  - v8:新增 `article_snapshots` 阅读模式正文存档表（承载收藏与稍后读的防删正文快照，
+ *    仅 CREATE TABLE + CREATE INDEX，不回填存量条目，见 [MIGRATION_7_8]）。
  *
  * 自 v5 起:迁移链 1→6 完整,**移除 fallbackToDestructiveMigration**(用户
  * 浏览历史/收藏是真实数据,不允许任何未覆盖路径静默清库;命中未迁移路径会
@@ -41,9 +43,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FavoriteTagEntity::class,
         SearchItemEntity::class,
         ArticleSummaryEntity::class,
-        ReadLaterEntity::class
+        ReadLaterEntity::class,
+        ArticleSnapshotEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -53,6 +56,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun searchItemDao(): SearchItemDao
     abstract fun articleSummaryDao(): ArticleSummaryDao
     abstract fun readLaterDao(): ReadLaterDao
+    abstract fun articleSnapshotDao(): ArticleSnapshotDao
+
+    /** 在事务外执行 SQLite VACUUM，供清空大批存档后回收物理磁盘空间。 */
+    fun vacuum() {
+        runCatching { openHelper.writableDatabase.execSQL("VACUUM") }
+    }
 
     companion object {
         /** v1 → v2:新增收藏表(不影响既有 browse_history 数据)。 */
@@ -189,6 +198,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v7 → v8:新增 article_snapshots（收藏与稍后读阅读模式正文存档表）。
+         * 仅建表与 status 索引；存量旧收藏 / 旧稍后读不在迁移期入队，仅在点开阅读时按需补存。
+         */
+        internal val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `article_snapshots` (" +
+                        "`cleanUrl` TEXT NOT NULL, " +
+                        "`url` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`byline` TEXT NOT NULL, " +
+                        "`contentHtml` TEXT NOT NULL, " +
+                        "`status` INTEGER NOT NULL, " +
+                        "`attemptCount` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`cleanUrl`))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_article_snapshots_status` ON `article_snapshots` (`status`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -205,7 +238,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .build()
                     .also { instance = it }

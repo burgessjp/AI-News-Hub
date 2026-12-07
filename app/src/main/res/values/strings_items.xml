@@ -183,4 +183,5 @@
     <string name="feed_menu_add_read_later">加入稍后读</string>
     <string name="feed_menu_copy_link">复制链接</string>
     <string name="feed_toast_link_copied">已复制链接</string>
+    <string name="items_snapshot_saved">快照</string>
 </resources>

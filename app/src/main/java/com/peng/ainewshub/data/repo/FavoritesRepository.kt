@@ -25,7 +25,10 @@ sealed interface FavoriteGroupFilter {
  *  - 分组名与标签名的规范化、长度裁剪与忽略大小写判重；
  *  - 删除 / 清空 / 撤销恢复与标签关联表的原子一致性。
  */
-class FavoritesRepository(private val dao: FavoriteDao) {
+class FavoritesRepository(
+    private val dao: FavoriteDao,
+    private val snapshotRepo: ArticleSnapshotRepository? = null
+) {
 
     /** 全量分页收藏（时间倒序），取前 [limit] 条。 */
     fun observePage(limit: Int): Flow<List<FavoriteEntity>> = dao.observePage(limit)
@@ -70,10 +73,16 @@ class FavoritesRepository(private val dao: FavoriteDao) {
      *
      * @return true = 本次为收藏；false = 本次为取消收藏（或 URL 不可收藏被丢弃）
      */
-    suspend fun toggle(url: String, title: String, source: String?): Boolean {
+    suspend fun toggle(
+        url: String,
+        title: String,
+        source: String?,
+        captureInBackground: Boolean = false
+    ): Boolean {
         if (!isRecordable(url)) return false
         return if (dao.get(url) != null) {
             dao.deleteFavoriteWithTags(url)
+            snapshotRepo?.onItemRemoved(url)
             false
         } else {
             dao.upsert(
@@ -85,6 +94,9 @@ class FavoritesRepository(private val dao: FavoriteDao) {
                     savedAt = System.currentTimeMillis()
                 )
             )
+            if (captureInBackground) {
+                snapshotRepo?.enqueueCapture(url)
+            }
             true
         }
     }
@@ -110,8 +122,11 @@ class FavoritesRepository(private val dao: FavoriteDao) {
         return true
     }
 
-    /** 删除单条收藏及其关联标签。 */
-    suspend fun delete(url: String) = dao.deleteFavoriteWithTags(url)
+    /** 删除单条收藏及其关联标签，并在无稍后读引用时同步删除正文存档。 */
+    suspend fun delete(url: String) {
+        dao.deleteFavoriteWithTags(url)
+        snapshotRepo?.onItemRemoved(url)
+    }
 
     /**
      * 原样恢复一条记录及其原标签（撤销删除用），保留原 savedAt 与 groupId。
@@ -120,8 +135,11 @@ class FavoritesRepository(private val dao: FavoriteDao) {
         dao.restoreFavoriteWithTags(entity, tags)
     }
 
-    /** 清空全部收藏与标签关联（保留自定义分组定义）。 */
-    suspend fun clearAll() = dao.clearFavoritesAndTags()
+    /** 清空全部收藏与标签关联（保留自定义分组定义），并清理无引用正文存档与回收空间。 */
+    suspend fun clearAll() {
+        dao.clearFavoritesAndTags()
+        snapshotRepo?.pruneUnreferenced(vacuumIfDeleted = true)
+    }
 
     /** 回写真实标题；未收藏该 URL 或标题为原始链接/占位文案时静默跳过。 */
     suspend fun updateTitle(url: String, title: String) {

@@ -56,7 +56,7 @@ private val VERSION_TOKEN_REGEX = Regex("Version/\\d+(\\.\\d+)*\\s+")
 @Volatile
 private var cachedSanitizedUserAgent: String? = null
 
-private fun sanitizedUserAgent(context: Context): String =
+internal fun sanitizedUserAgent(context: Context): String =
     cachedSanitizedUserAgent ?: WebSettings.getDefaultUserAgent(context)
         .replace("; wv", "")
         .replace(VERSION_TOKEN_REGEX, "")

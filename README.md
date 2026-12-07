@@ -60,7 +60,7 @@ The Today page supports **pull-to-refresh**, which bypasses the archive cache to
 
 Every link in the app opens in-app, never in an external browser, keeping long English tech posts and papers smooth and distraction-free:
 
-- **Reader Mode & offline cache**: injects Mozilla Readability with paper-ink light/dark typography, supports per-domain auto-Reader Mode, and caches extracted articles on disk for 14 days (`ReaderArticleCache`) so revisits open instantly
+- **Reader Mode, offline cache & snapshots**: injects Mozilla Readability with paper-ink light/dark typography, supports per-domain auto-Reader Mode, caches browsed articles on disk for 14 days (`ReaderArticleCache`), and persists reader snapshots in Room (`article_snapshots`) for Favorites and Read Later so deleted or offline articles can still be opened via "Open snapshot" on load errors (reference-counted cleanup removes snapshots when unsaved)
 - **Distraction-free chrome & auto-resume**: top/bottom toolbars auto-hide on scroll with a quiet reading progress hairline; long articles remember exact scroll progress (8%–92%) and auto-resume where you left off
 - **Streaming AI page summary** (runtime, user-supplied key): SSE streaming summary with expandable live thinking progress, persisted locally in Room (`article_summaries`) with shareable insight cards
 - **In-place bilingual translation** (runtime, user-supplied key): preserves images, code blocks, and tables with bilingual / translation-only / original switching; articles beyond the 12,000-character cap offer a "Continue translating" bar on demand so tokens aren't wasted and text isn't silently truncated
@@ -183,7 +183,7 @@ The data-repo format is documented in [`docs/news-hub-data-usage.md`](docs/news-
 app/                       the single Android module
   src/main/java/com/peng/ainewshub/
     MainActivity.kt        Activity shell (ACTION_SEND shared links + dynamic App Shortcuts); custom single-stack navigation in ui/nav/
-    data/                  Repository, data models, Room (history, favorites + groups/tags, read_later, article_summaries, local search), DataStore, archived sources
+    data/                  Repository, data models, Room (history, favorites + groups/tags, read_later, article_summaries, article_snapshots, local search), DataStore, archived sources
     ui/                    ViewModel + Compose Screen, split by feature
       nav/                 custom single-stack navigation (pages, nav state, app shortcuts, app shell)
       overview/            the Today paper: digest hero + breaking cards + Top 10 + horizontal source preview deck
@@ -278,7 +278,7 @@ This project is built on these excellent open-source components:
 | [Activity-Compose](https://developer.android.com/jetpack/androidx/releases/activity) | Compose integration (incl. predictive back gesture) | Apache-2.0 |
 | [Lifecycle](https://developer.android.com/jetpack/androidx/releases/lifecycle) + [ViewModel](https://developer.android.com/topic/libraries/architecture/viewmodel) | Lifecycle and state management | Apache-2.0 |
 | [DataStore](https://developer.android.com/topic/libraries/architecture/datastore) | Preference persistence | Apache-2.0 |
-| [Room](https://developer.android.com/jetpack/androidx/releases/room) | SQLite abstraction (browsing history, Read Later, Favorites + groups/tags, AI summaries, local search index) | Apache-2.0 |
+| [Room](https://developer.android.com/jetpack/androidx/releases/room) | SQLite abstraction (browsing history, Read Later, Favorites + groups/tags, AI summaries, reader snapshots, local search index) | Apache-2.0 |
 | [WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) | Built-in WebView enhancements | Apache-2.0 |
 | [Core KTX](https://developer.android.com/kotlin/ktx/extensions) | Kotlin extensions | Apache-2.0 |
 

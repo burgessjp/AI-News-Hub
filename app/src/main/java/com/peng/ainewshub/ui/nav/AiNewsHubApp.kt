@@ -47,6 +47,7 @@ import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiConfigStore
 import com.peng.ainewshub.data.prefs.AiUsageStore
 import com.peng.ainewshub.data.db.AppDatabase
+import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
@@ -64,8 +65,10 @@ import com.peng.ainewshub.ui.i18n.AppLocale
 import com.peng.ainewshub.ui.RefreshNotices
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.theme.AiNewsHubTheme
+import com.peng.ainewshub.ui.webview.OffscreenReaderExtractor
 import com.peng.ainewshub.ui.webview.WebViewWarmup
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -131,13 +134,35 @@ internal fun AiNewsHubApp(
     val browseHistoryRepo = remember {
         BrowseHistoryRepository(AppDatabase.get(appContext).browseHistoryDao())
     }
+    // 阅读模式正文存档仓库(进程级单例):承载收藏与稍后读的防删正文快照,无引用时自动清理。
+    val articleSnapshotRepo = remember {
+        val db = AppDatabase.get(appContext)
+        val extractor = OffscreenReaderExtractor(appContext)
+        ArticleSnapshotRepository(
+            snapshotDao = db.articleSnapshotDao(),
+            favoriteDao = db.favoriteDao(),
+            readLaterDao = db.readLaterDao(),
+            extractor = extractor::extract,
+            onTitleResolved = { u, extractedTitle ->
+                val rl = db.readLaterDao().get(u)
+                if (rl != null && (rl.title.isBlank() || rl.title == u)) {
+                    db.readLaterDao().updateTitle(u, extractedTitle)
+                }
+                val fav = db.favoriteDao().get(u)
+                if (fav != null && (fav.title.isBlank() || fav.title == u)) {
+                    db.favoriteDao().updateTitle(u, extractedTitle)
+                }
+            },
+            onVacuum = db::vacuum
+        )
+    }
     // 收藏仓库(进程级单例):同一 Room 库,WebView 顶栏星标读写。
     val favoritesRepo = remember {
-        FavoritesRepository(AppDatabase.get(appContext).favoriteDao())
+        FavoritesRepository(AppDatabase.get(appContext).favoriteDao(), articleSnapshotRepo)
     }
     // 稍后读仓库(进程级单例):待读队列（外部分享链接 + WebView 更多菜单加入）。
     val readLaterRepo = remember {
-        ReadLaterRepository(AppDatabase.get(appContext).readLaterDao())
+        ReadLaterRepository(AppDatabase.get(appContext).readLaterDao(), articleSnapshotRepo)
     }
     // AI 总结仓库(进程级单例):持久化于 Room article_summaries 表。
     val articleSummaryRepo = remember {
@@ -219,9 +244,11 @@ internal fun AiNewsHubApp(
     }
 
     // 后台预热 Chromium WebView 引擎:首屏空闲后异步启动,避免首次打开文章时
-    // 同步初始化卡住推入转场
+    // 同步初始化卡住推入转场;预热后低优清理孤儿存档并接续上次未抓完的 PENDING 任务。
     LaunchedEffect(Unit) {
         WebViewWarmup.scheduleOnIdle(appContext)
+        delay(2_500L)
+        articleSnapshotRepo.resumePendingCaptures()
     }
 
     // 导航状态机:页栈 + 转场方向,统一收编于 AppNavState(默认根页「今天」);
@@ -466,7 +493,8 @@ internal fun AiNewsHubApp(
         browseHistoryRepo = browseHistoryRepo,
         favoritesRepo = favoritesRepo,
         readLaterRepo = readLaterRepo,
-        articleSummaryRepo = articleSummaryRepo
+        articleSummaryRepo = articleSummaryRepo,
+        articleSnapshotRepo = articleSnapshotRepo
     )
     val displayControls = DisplayControls(
         prefs = displayPrefs,

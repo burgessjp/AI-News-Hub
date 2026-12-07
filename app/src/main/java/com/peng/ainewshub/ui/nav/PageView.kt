@@ -9,6 +9,7 @@ import com.peng.ainewshub.R
 import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiConfigStore
 import com.peng.ainewshub.data.prefs.AiUsageStore
+import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
@@ -61,7 +62,8 @@ internal class PageEnv(
     val browseHistoryRepo: BrowseHistoryRepository,
     val favoritesRepo: FavoritesRepository,
     val readLaterRepo: ReadLaterRepository,
-    val articleSummaryRepo: ArticleSummaryRepository
+    val articleSummaryRepo: ArticleSummaryRepository,
+    val articleSnapshotRepo: ArticleSnapshotRepository
 )
 
 /**
@@ -116,6 +118,7 @@ internal fun PageView(
             favoritesRepo = env.favoritesRepo,
             readLaterRepo = env.readLaterRepo,
             articleSummaryRepo = env.articleSummaryRepo,
+            articleSnapshotRepo = env.articleSnapshotRepo,
             // 浏览历史仓库:阅读进度(「继续上次阅读」)按 URL 落库读取
             browseHistoryRepo = env.browseHistoryRepo,
             settingsStore = env.settingsStore,
@@ -281,6 +284,7 @@ internal fun PageView(
         )
         Page.Favorites -> FavoritesScreen(
             repo = env.favoritesRepo,
+            snapshotRepo = env.articleSnapshotRepo,
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
             listState = rememberLazyListState()
@@ -296,6 +300,7 @@ internal fun PageView(
             favoritesRepo = env.favoritesRepo,
             browseHistoryRepo = env.browseHistoryRepo,
             articleSummaryRepo = env.articleSummaryRepo,
+            snapshotRepo = env.articleSnapshotRepo,
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
             listState = rememberLazyListState()

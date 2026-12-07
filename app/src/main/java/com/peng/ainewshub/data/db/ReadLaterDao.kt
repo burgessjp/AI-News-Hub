@@ -26,6 +26,14 @@ interface ReadLaterDao {
     @Query("SELECT * FROM read_later WHERE url = :url LIMIT 1")
     suspend fun get(url: String): ReadLaterEntity?
 
+    /** 读取同域名下所有稍后读 URL（供阅读存档判断同文异参引用）。 */
+    @Query("SELECT url FROM read_later WHERE host = :host")
+    suspend fun getUrlsByHost(host: String): List<String>
+
+    /** 读取全部稍后读 URL（供清空或孤儿存档清理比对）。 */
+    @Query("SELECT url FROM read_later")
+    suspend fun getAllUrls(): List<String>
+
     /** 插入或整体替换。 */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: ReadLaterEntity)

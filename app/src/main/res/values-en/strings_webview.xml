@@ -37,6 +37,8 @@
     <!-- ===== Load error state ===== -->
     <string name="webview_error_http">Page failed to load (%1$d)</string>
     <string name="webview_error_title">Page failed to load</string>
+    <string name="webview_action_open_saved_copy">Open snapshot</string>
+    <string name="webview_error_saved_copy_hint">A reader snapshot is available offline</string>
 
     <!-- ===== Long-press dialog & image lightbox ===== -->
     <string name="webview_dialog_image">Image</string>

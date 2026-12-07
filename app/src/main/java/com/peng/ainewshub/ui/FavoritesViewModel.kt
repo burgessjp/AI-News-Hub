@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.peng.ainewshub.data.db.FavoriteEntity
 import com.peng.ainewshub.data.db.FavoriteGroupWithCount
 import com.peng.ainewshub.data.db.FavoriteTagCount
+import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
 import com.peng.ainewshub.data.repo.FavoriteGroupFilter
 import com.peng.ainewshub.data.repo.FavoritesRepository
+import com.peng.ainewshub.ui.webview.cleanShareUrl
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -15,14 +17,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** 收藏列表展示项 —— 拼装收藏本体、所属分组名与标签列表。 */
+/** 收藏列表展示项 —— 拼装收藏本体、所属分组名、标签列表与本地阅读存档状态。 */
 data class FavoriteItemUi(
     val entity: FavoriteEntity,
     val groupName: String?,
-    val tags: List<String>
+    val tags: List<String>,
+    val hasSnapshot: Boolean = false
 )
 
 /**
@@ -44,7 +48,8 @@ data class FavoritesListSnapshot(
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FavoritesViewModel(
-    private val repo: FavoritesRepository
+    private val repo: FavoritesRepository,
+    private val snapshotRepo: ArticleSnapshotRepository? = null
 ) : ViewModel() {
 
     private val _selectedGroup = MutableStateFlow<FavoriteGroupFilter>(FavoriteGroupFilter.All)
@@ -80,6 +85,10 @@ class FavoritesViewModel(
     private val tagsByUrl: StateFlow<Map<String, List<String>>> = repo.observeTagsByUrl()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    private val readySnapshotCleanUrls: StateFlow<Set<String>> =
+        (snapshotRepo?.observeReadyCleanUrls() ?: flowOf(emptySet()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
     private data class QueryParams(
         val group: FavoriteGroupFilter,
         val tag: String?,
@@ -108,14 +117,16 @@ class FavoritesViewModel(
                         query = p.query
                     ),
                     groups,
-                    tagsByUrl
-                ) { entities, total, groupList, tagMap ->
+                    tagsByUrl,
+                    readySnapshotCleanUrls
+                ) { entities, total, groupList, tagMap, readyUrls ->
                     val groupNameMap = groupList.associate { it.id to it.name }
                     val uiItems = entities.map { entity ->
                         FavoriteItemUi(
                             entity = entity,
                             groupName = entity.groupId?.let { groupNameMap[it] },
-                            tags = tagMap[entity.url].orEmpty()
+                            tags = tagMap[entity.url].orEmpty(),
+                            hasSnapshot = cleanShareUrl(entity.url) in readyUrls
                         )
                     }
                     FavoritesListSnapshot(
@@ -186,6 +197,20 @@ class FavoritesViewModel(
         viewModelScope.launch { repo.delete(url) }
     }
 
+    /** 删除单条收藏并同步清理无引用存档，同时暂存快照供「撤销」时原样还原。 */
+    fun deleteWithUndo(item: FavoriteItemUi, onDeleted: (undo: () -> Unit) -> Unit) {
+        viewModelScope.launch {
+            val prevSnapshot = snapshotRepo?.getSnapshotForUndo(item.entity.url)
+            repo.delete(item.entity.url)
+            onDeleted {
+                viewModelScope.launch {
+                    repo.restore(item.entity, item.tags)
+                    snapshotRepo?.restoreFromUndo(item.entity.url, prevSnapshot)
+                }
+            }
+        }
+    }
+
     /** 撤销删除：原样恢复实体（含原 groupId / savedAt）与原标签。 */
     fun restore(item: FavoriteItemUi) {
         viewModelScope.launch { repo.restore(item.entity, item.tags) }
@@ -209,10 +234,13 @@ class FavoritesViewModel(
     }
 
     /** Factory:把 MainActivity 构造的 Repository 注入 VM。 */
-    class Factory(private val repo: FavoritesRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repo: FavoritesRepository,
+        private val snapshotRepo: ArticleSnapshotRepository? = null
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            FavoritesViewModel(repo) as T
+            FavoritesViewModel(repo, snapshotRepo) as T
     }
 
     private companion object {

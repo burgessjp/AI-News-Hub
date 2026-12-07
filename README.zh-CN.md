@@ -60,7 +60,7 @@ AI News Hub 是一款面向个人自用（开发者视角）的 Android 资讯�
 
 全 App 链接统一在应用内打开，不跳外部浏览器，让英文技术博客、论文与长文的阅读过程顺滑无干扰：
 
-- **阅读器基座与离线缓存**：注入 Mozilla Readability 提取正文，配合纸墨双主题排版；支持按域名自动进入阅读模式；已提取正文自动缓存 14 天（`ReaderArticleCache`），重开秒开
+- **阅读器基座、离线缓存与防删快照**：注入 Mozilla Readability 提取正文，配合纸墨双主题排版；支持按域名自动进入阅读模式；普通浏览正文磁盘缓存 14 天（`ReaderArticleCache`），收藏与稍后读文章同步持久化阅读快照至 Room（`article_snapshots`，列表展示「快照」标记，原文 404 或断网时错误页支持一键「打开本地快照」，取消收藏且移出稍后读后即时清理防膨胀）
 - **无干扰阅读与自动续读**：顶底栏随滚动自动隐现，顶部留静默进度细线；长文自动记录真实滚动进度，重开处于 8%–92% 区间时自动回到上次位置（浏览历史与稍后读同步展示进度）
 - **SSE 流式 AI 网页总结**（运行时，用户自配 Key）：流式输出并支持实时展开/折叠思考过程，完成后结构化落库 Room（`article_summaries`），支持生成分享洞察卡片
 - **原位双语翻译**（运行时，用户自配 Key）：保留图片、代码块与表格，支持双语 / 仅译文 / 原文三态切换；超过 12,000 字符上限时通过悬浮条「继续翻译」按需续译，既不烧 Token 也不静默截断
@@ -183,7 +183,7 @@ AI News Hub 的运行时 AI 能力（流式网页总结、原位双语翻译、�
 app/                       唯一 Android 模块
   src/main/java/com/peng/ainewshub/
     MainActivity.kt        Activity 壳（接收 ACTION_SEND 外部分享链接与桌面快捷方式）；自实现单栈导航在 ui/nav/
-    data/                  Repository、数据模型、Room（浏览历史 / 稍后读 / 收藏及分组标签 / AI 总结 / 本地搜索）、DataStore、归档数据源
+    data/                  Repository、数据模型、Room（浏览历史 / 稍后读 / 收藏及分组标签 / AI 总结 / 阅读快照 / 本地搜索）、DataStore、归档数据源
     ui/                    ViewModel + Compose Screen，按功能分包
       nav/                 自实现单栈导航（页面路由 / 状态机 / 桌面快捷方式 / 应用壳）
       overview/            「今天」日报：综述 Hero + Breaking 卡片 + Top 10 + 横向分源摘要预览
@@ -278,7 +278,7 @@ bash scripts/pipeline.sh
 | [Activity-Compose](https://developer.android.com/jetpack/androidx/releases/activity) | Compose 集成（含预测返回手势） | Apache-2.0 |
 | [Lifecycle](https://developer.android.com/jetpack/androidx/releases/lifecycle) + [ViewModel](https://developer.android.com/topic/libraries/architecture/viewmodel) | 生命周期与状态管理 | Apache-2.0 |
 | [DataStore](https://developer.android.com/topic/libraries/architecture/datastore) | 偏好持久化 | Apache-2.0 |
-| [Room](https://developer.android.com/jetpack/androidx/releases/room) | SQLite 抽象层（浏览历史、稍后读、收藏及分组标签、AI 总结、本地搜索索引） | Apache-2.0 |
+| [Room](https://developer.android.com/jetpack/androidx/releases/room) | SQLite 抽象层（浏览历史、稍后读、收藏及分组标签、AI 总结、阅读快照、本地搜索索引） | Apache-2.0 |
 | [WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) | 内置 WebView 能力增强 | Apache-2.0 |
 | [Core KTX](https://developer.android.com/kotlin/ktx/extensions) | Kotlin 扩展 | Apache-2.0 |
 

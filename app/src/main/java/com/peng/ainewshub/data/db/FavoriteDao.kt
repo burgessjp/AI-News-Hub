@@ -111,6 +111,14 @@ interface FavoriteDao {
     @Query("SELECT * FROM favorites WHERE url = :url LIMIT 1")
     suspend fun get(url: String): FavoriteEntity?
 
+    /** 读取同域名下所有收藏 URL（供阅读存档判断同文异参引用）。 */
+    @Query("SELECT url FROM favorites WHERE host = :host")
+    suspend fun getUrlsByHost(host: String): List<String>
+
+    /** 读取全部收藏 URL（供清空或孤儿存档清理比对）。 */
+    @Query("SELECT url FROM favorites")
+    suspend fun getAllUrls(): List<String>
+
     /** 插入或整体替换（主键冲突时 REPLACE）。 */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: FavoriteEntity)

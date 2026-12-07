@@ -66,6 +66,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.db.ArticleSummaryEntity
 import com.peng.ainewshub.data.db.ReadLaterEntity
+import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
@@ -82,6 +83,7 @@ import com.peng.ainewshub.ui.components.AppDialog
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.SectionHeader
+import com.peng.ainewshub.ui.components.SnapshotSavedBadge
 import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.TopBarIconButton
 import com.peng.ainewshub.ui.components.copyToClipboard
@@ -114,12 +116,19 @@ fun ReadLaterScreen(
     favoritesRepo: FavoritesRepository,
     browseHistoryRepo: BrowseHistoryRepository,
     articleSummaryRepo: ArticleSummaryRepository? = null,
+    snapshotRepo: ArticleSnapshotRepository? = null,
     onBack: () -> Unit,
     onOpenUrl: (String, String, String?) -> Unit,
     listState: LazyListState,
     vm: ReadLaterViewModel = viewModel(
         key = "read_later",
-        factory = ReadLaterViewModel.Factory(readLaterRepo, favoritesRepo, browseHistoryRepo, articleSummaryRepo)
+        factory = ReadLaterViewModel.Factory(
+            readLaterRepo,
+            favoritesRepo,
+            browseHistoryRepo,
+            articleSummaryRepo,
+            snapshotRepo
+        )
     )
 ) {
     val items by vm.items.collectAsStateWithLifecycle()
@@ -127,6 +136,7 @@ fun ReadLaterScreen(
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
     val readProgress by vm.readProgress.collectAsStateWithLifecycle()
     val summariesByCleanUrl by vm.summariesByCleanUrl.collectAsStateWithLifecycle()
+    val savedSnapshotCleanUrls by vm.savedSnapshotCleanUrls.collectAsStateWithLifecycle()
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
@@ -236,18 +246,19 @@ fun ReadLaterScreen(
                     items = items,
                     readProgress = readProgress,
                     summariesByCleanUrl = summariesByCleanUrl,
+                    savedSnapshotCleanUrls = savedSnapshotCleanUrls,
                     hasMore = hasMore,
                     listState = listState,
                     onClick = { e -> onOpenUrl(e.url, e.title, e.source) },
                     onOpenSummary = { entity -> activeSummary = entity },
                     onMarkDone = { e ->
                         haptics.confirm()
-                        vm.remove(e.url)
-                        UiToasts.show(
-                            context.getString(R.string.read_later_removed),
-                            context.getString(R.string.history_undo)
-                        ) {
-                            vm.restore(e)
+                        vm.removeWithUndo(e) { undo ->
+                            UiToasts.show(
+                                context.getString(R.string.read_later_removed),
+                                context.getString(R.string.history_undo),
+                                onAction = undo
+                            )
                         }
                     },
                     onMoveToFavorites = { e ->
@@ -272,6 +283,7 @@ private fun ReadLaterList(
     items: List<ReadLaterEntity>,
     readProgress: Map<String, Int>,
     summariesByCleanUrl: Map<String, ArticleSummaryEntity>,
+    savedSnapshotCleanUrls: Set<String>,
     hasMore: Boolean,
     listState: LazyListState,
     onClick: (ReadLaterEntity) -> Unit,
@@ -308,12 +320,15 @@ private fun ReadLaterList(
             items(items = groupItems, key = { e -> e.url }) { e ->
                 val visited = e.url in readProgress
                 val progress = readProgress[e.url] ?: 0
-                val summaryEntity = summariesByCleanUrl[cleanShareUrl(e.url)]
+                val cleanUrl = cleanShareUrl(e.url)
+                val summaryEntity = summariesByCleanUrl[cleanUrl]
+                val hasSnapshot = cleanUrl in savedSnapshotCleanUrls
                 ReadLaterRow(
                     entity = e,
                     visited = visited,
                     progress = progress,
                     hasSummary = summaryEntity != null,
+                    hasSnapshot = hasSnapshot,
                     onClick = { onClick(e) },
                     onOpenSummary = summaryEntity?.let { s -> { onOpenSummary(s) } },
                     onMarkDone = { onMarkDone(e) },
@@ -349,6 +364,7 @@ private fun ReadLaterRow(
     visited: Boolean,
     progress: Int,
     hasSummary: Boolean,
+    hasSnapshot: Boolean,
     onClick: () -> Unit,
     onOpenSummary: (() -> Unit)?,
     onMarkDone: () -> Unit,
@@ -469,6 +485,9 @@ private fun ReadLaterRow(
                                 maxLines = 1
                             )
                         }
+                    }
+                    if (hasSnapshot) {
+                        SnapshotSavedBadge()
                     }
                 }
             }

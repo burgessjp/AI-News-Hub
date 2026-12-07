@@ -166,4 +166,5 @@
     <string name="feed_menu_add_read_later">Add to Read Later</string>
     <string name="feed_menu_copy_link">Copy link</string>
     <string name="feed_toast_link_copied">Link copied</string>
+    <string name="items_snapshot_saved">Snapshot</string>
 </resources>

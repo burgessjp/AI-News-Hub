@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
  */
 class ReadLaterRepository(
     private val dao: ReadLaterDao,
+    private val snapshotRepo: ArticleSnapshotRepository? = null,
     private val titleFetcher: suspend (String) -> String? = PageTitleFetcher::fetchTitle
 ) {
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -41,7 +42,12 @@ class ReadLaterRepository(
      *
      * @return true = 本次新加入；false = 已在稍后读中或 URL 不可记录
      */
-    suspend fun add(url: String, title: String, source: String?): Boolean {
+    suspend fun add(
+        url: String,
+        title: String,
+        source: String?,
+        captureInBackground: Boolean = true
+    ): Boolean {
         if (!isRecordable(url)) return false
         if (dao.get(url) != null) return false
         val trimmedTitle = title.trim()
@@ -58,18 +64,27 @@ class ReadLaterRepository(
         if (needsTitleFetch) {
             fetchAndUpdateTitleAsync(url)
         }
+        if (captureInBackground) {
+            snapshotRepo?.enqueueCapture(url)
+        }
         return true
     }
 
     /**
-     * 切换稍后读状态（WebView 菜单用）。
+     * 切换稍后读状态（WebView 菜单用，默认由当前 WebView 页内即时提取正文，不重复走离屏抓取）。
      *
      * @return true = 本次加入；false = 本次移出（或 URL 不可记录）
      */
-    suspend fun toggle(url: String, title: String, source: String?): Boolean {
+    suspend fun toggle(
+        url: String,
+        title: String,
+        source: String?,
+        captureInBackground: Boolean = false
+    ): Boolean {
         if (!isRecordable(url)) return false
         return if (dao.get(url) != null) {
             dao.delete(url)
+            snapshotRepo?.onItemRemoved(url)
             false
         } else {
             val trimmedTitle = title.trim()
@@ -86,6 +101,9 @@ class ReadLaterRepository(
             if (needsTitleFetch) {
                 fetchAndUpdateTitleAsync(url)
             }
+            if (captureInBackground) {
+                snapshotRepo?.enqueueCapture(url)
+            }
             true
         }
     }
@@ -99,19 +117,28 @@ class ReadLaterRepository(
         }
     }
 
-    /** 删除单条（移出稍后读）。 */
-    suspend fun delete(url: String) = dao.delete(url)
+    /** 删除单条（移出稍后读），并在无收藏引用时同步删除正文存档。 */
+    suspend fun delete(url: String) {
+        dao.delete(url)
+        snapshotRepo?.onItemRemoved(url)
+    }
 
     /** 异步移出稍后读（供 WebView 退出后的轻提示回调安全调用，脱离页面协程作用域）。 */
     fun removeAsync(url: String) {
-        bgScope.launch { dao.delete(url) }
+        bgScope.launch {
+            dao.delete(url)
+            snapshotRepo?.onItemRemoved(url)
+        }
     }
 
     /** 原样恢复一条记录（撤销移出用），保留原 addedAt。 */
     suspend fun restore(entity: ReadLaterEntity) = dao.upsert(entity)
 
-    /** 清空全部。 */
-    suspend fun clearAll() = dao.clearAll()
+    /** 清空全部待读队列，并清理无引用正文存档与回收空间。 */
+    suspend fun clearAll() {
+        dao.clearAll()
+        snapshotRepo?.pruneUnreferenced(vacuumIfDeleted = true)
+    }
 
     /** 回写真实标题；未在稍后读或标题为原始链接/占位文案时静默跳过。 */
     suspend fun updateTitle(url: String, title: String) {

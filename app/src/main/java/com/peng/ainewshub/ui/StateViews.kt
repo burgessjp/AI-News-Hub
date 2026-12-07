@@ -100,8 +100,12 @@ fun ErrorState(
     onRetry: () -> Unit,
     title: String = stringResource(R.string.common_load_failed),
     modifier: Modifier = Modifier,
+    primaryActionLabel: String = stringResource(R.string.common_retry),
+    onPrimaryAction: () -> Unit = onRetry,
     secondaryActionLabel: String? = null,
-    onSecondaryAction: (() -> Unit)? = null
+    onSecondaryAction: (() -> Unit)? = null,
+    tertiaryActionLabel: String? = null,
+    onTertiaryAction: (() -> Unit)? = null
 ) {
     Box(modifier = modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Column(
@@ -122,18 +126,43 @@ fun ErrorState(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StateActionButton(label = stringResource(R.string.common_retry), onClick = onRetry)
-                if (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null) {
-                    TextButton(onClick = onSecondaryAction) {
+            val hasSecondary = !secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null
+            val hasTertiary = !tertiaryActionLabel.isNullOrBlank() && onTertiaryAction != null
+            if (hasSecondary && hasTertiary) {
+                StateActionButton(label = primaryActionLabel, onClick = onPrimaryAction)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onSecondaryAction!!) {
                         Text(
-                            text = secondaryActionLabel,
+                            text = secondaryActionLabel!!,
                             style = AppText.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
+                    }
+                    TextButton(onClick = onTertiaryAction!!) {
+                        Text(
+                            text = tertiaryActionLabel!!,
+                            style = AppText.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StateActionButton(label = primaryActionLabel, onClick = onPrimaryAction)
+                    if (hasSecondary) {
+                        TextButton(onClick = onSecondaryAction!!) {
+                            Text(
+                                text = secondaryActionLabel!!,
+                                style = AppText.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }

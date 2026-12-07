@@ -42,6 +42,8 @@
     <!-- ===== 加载错误态 ===== -->
     <string name="webview_error_http">网页加载失败(%1$d)</string>
     <string name="webview_error_title">页面加载失败</string>
+    <string name="webview_action_open_saved_copy">打开本地快照</string>
+    <string name="webview_error_saved_copy_hint">本地已保存阅读模式快照，可离线阅读正文</string>
 
     <!-- ===== 长按图片/链接弹窗与图片灯箱 ===== -->
     <string name="webview_dialog_image">图片</string>
