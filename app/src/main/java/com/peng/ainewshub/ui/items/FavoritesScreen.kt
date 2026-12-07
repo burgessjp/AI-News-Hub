@@ -1,8 +1,11 @@
 package com.peng.ainewshub.ui.items
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -18,6 +21,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -31,8 +35,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -42,6 +48,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Search
@@ -50,10 +57,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -69,15 +76,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
@@ -104,6 +116,7 @@ import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -115,8 +128,7 @@ private const val MAX_VISIBLE_ROW_TAGS = 3
  * 收藏屏 —— 永久留存的高价值文章，支持单层分组与扁平标签轻量归类。
  *
  * 交互：
- *  - 顶栏右上：清空全部收藏（保留自定义分组）
- *  - 页内搜索条：全库匹配标题 / 域名 / 来源 / 标签
+ *  - 顶栏右上：展开/收起页内搜索（全库匹配标题 / 域名 / 来源 / 标签）；清空全部收藏（保留自定义分组）
  *  - 分组 Chip 条：有自定义分组时按需显隐；长按自定义分组可重命名或删除
  *  - 标签筛选条：当前分组存在标签时按需显隐，单选与分组做交集筛选
  *  - 列表项：点击打开原文；长按拉起 [FavoriteOrganizeSheet] 归类；左滑删除并支持撤销
@@ -148,10 +160,17 @@ fun FavoritesScreen(
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var showCreateGroupDialog by rememberSaveable { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var renamingGroup by remember { mutableStateOf<FavoriteGroupWithCount?>(null) }
     var deletingGroup by remember { mutableStateOf<FavoriteGroupWithCount?>(null) }
     var deletingItem by remember { mutableStateOf<FavoriteItemUi?>(null) }
     var organizingItem by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val showSearchBar = searchExpanded || searchQuery.isNotEmpty()
+    val closeSearch = {
+        searchExpanded = false
+        if (searchQuery.isNotEmpty()) vm.setSearchQuery("")
+    }
+    BackHandler(enabled = showSearchBar, onBack = closeSearch)
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -164,6 +183,7 @@ fun FavoritesScreen(
             confirmText = stringResource(R.string.items_clear),
             onConfirm = {
                 vm.clearAll()
+                searchExpanded = false
                 showClearDialog = false
             },
             dismissText = stringResource(R.string.common_cancel),
@@ -278,20 +298,114 @@ fun FavoritesScreen(
     Scaffold(
         containerColor = functionalPageColor(),
         topBar = {
-            AppTopBar(
-                title = stringResource(R.string.favorites_title),
-                titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = { TopBarBackButton(onClick = onBack) },
-                actions = {
-                    if (totalCount > 0) {
+            Box {
+                // 统一 0..1 物理进度驱动整组顶栏微动效：底层 TopAppBar 槽位尺寸零变化，绝不重排抖动
+                val searchProgress by animateFloatAsState(
+                    targetValue = if (showSearchBar) 1f else 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Motion.SPRING_STIFFNESS
+                    ),
+                    label = "favoritesTopBarSearchProgress"
+                )
+                val titleAlpha = (1f - searchProgress * 1.6f).coerceIn(0f, 1f)
+                val actionsAlpha = (1f - searchProgress * 2.2f).coerceIn(0f, 1f)
+                val navBackAlpha = (1f - searchProgress).coerceIn(0f, 1f)
+
+                AppTopBar(
+                    title = stringResource(R.string.favorites_title),
+                    titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
+                    navigationIcon = {
+                        TopBarBackButton(
+                            onClick = onBack,
+                            modifier = Modifier.graphicsLayer {
+                                alpha = navBackAlpha
+                                rotationZ = -45f * searchProgress
+                            }
+                        )
+                    },
+                    titleContent = {
+                        Text(
+                            text = stringResource(R.string.favorites_title),
+                            style = AppText.titleSection,
+                            fontSize = AppTopBarDefaults.secondaryTitleFontSize,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.graphicsLayer {
+                                alpha = titleAlpha
+                                translationX = -16.dp.toPx() * searchProgress
+                            }
+                        )
+                    },
+                    actions = {
+                        if (totalCount > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = actionsAlpha
+                                    val s = 1f - 0.12f * searchProgress
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                            ) {
+                                TopBarIconButton(
+                                    onClick = { searchExpanded = true },
+                                    icon = Icons.Outlined.Search,
+                                    contentDescription = stringResource(R.string.common_search)
+                                )
+                                TopBarIconButton(
+                                    onClick = { showClearDialog = true },
+                                    icon = Icons.Outlined.DeleteOutline,
+                                    contentDescription = stringResource(R.string.items_clear)
+                                )
+                            }
+                        }
+                    }
+                )
+
+                // 顶栏搜索叠加层：胶囊从右侧 34dp 圆钮平滑向左展开铺满，左上角 ← 原地旋变为 ✕；
+                // 内部输入框用 requiredWidth 锁死最终宽度，卷轴式展开零折行、零抖动。
+                if (showSearchBar || searchProgress > 0.01f) {
+                    Row(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                            .height(64.dp)
+                            .then(
+                                if (showSearchBar) {
+                                    Modifier.clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {}
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(start = 4.dp, end = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         TopBarIconButton(
-                            onClick = { showClearDialog = true },
-                            icon = Icons.Outlined.DeleteOutline,
-                            contentDescription = stringResource(R.string.items_clear)
+                            onClick = closeSearch,
+                            icon = Icons.Outlined.Close,
+                            contentDescription = stringResource(R.string.common_cancel),
+                            modifier = Modifier.graphicsLayer {
+                                alpha = searchProgress
+                                rotationZ = 45f * (1f - searchProgress)
+                            }
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        FavoritesTopBarSearchField(
+                            query = searchQuery,
+                            autoFocus = searchExpanded && searchQuery.isEmpty(),
+                            expandProgress = searchProgress,
+                            onQueryChange = vm::setSearchQuery,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
-            )
+            }
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).imePadding()) {
@@ -301,12 +415,6 @@ fun FavoritesScreen(
                     subtitle = stringResource(R.string.favorites_empty_subtitle),
                 )
             } else {
-                // 页内关键词筛选条（全库匹配标题 / 域名 / 来源 / 标签）
-                FavoritesFilterBar(
-                    query = searchQuery,
-                    onQueryChange = vm::setSearchQuery
-                )
-
                 // 分组筛选条：仅在存在自定义分组时显示，0 分组时零占用
                 if (groups.isNotEmpty()) {
                     FavoritesGroupStrip(
@@ -314,6 +422,7 @@ fun FavoritesScreen(
                         ungroupedCount = ungroupedCount,
                         groups = groups,
                         selectedGroup = selectedGroup,
+                        topPadding = 4.dp,
                         onSelectGroup = vm::selectGroup,
                         onCreateGroupClick = { showCreateGroupDialog = true },
                         onRenameGroup = { renamingGroup = it },
@@ -330,6 +439,7 @@ fun FavoritesScreen(
                     FavoritesTagStrip(
                         tags = availableTags,
                         selectedTag = selectedTag,
+                        topPadding = if (groups.isEmpty()) 4.dp else 0.dp,
                         onToggleTag = vm::toggleTag
                     )
                 }
@@ -373,73 +483,104 @@ fun FavoritesScreen(
     }
 }
 
-/** 收藏页内关键词筛选条 —— 与本地搜索页胶囊输入框对齐。 */
+/** 顶栏内联搜索胶囊 —— 34dp 视觉高度与 [TopBarBackButton] 齐平，从右侧平滑展开铺满。 */
 @Composable
-private fun FavoritesFilterBar(
+private fun FavoritesTopBarSearchField(
     query: String,
-    onQueryChange: (String) -> Unit
+    autoFocus: Boolean,
+    expandProgress: Float,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
-            .height(40.dp)
-            .clip(CircleShape)
-            .background(functionalCardColor())
-            .border(0.8.dp, cs.outlineVariant, CircleShape)
-            .padding(start = 14.dp, end = if (query.isNotEmpty()) 2.dp else 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            // 等展开动画过半再唤起键盘，避免 IME 弹出与胶囊展开抢帧
+            delay(Motion.SHORT.toLong())
+            focusRequester.requestFocus()
+        }
+    }
+    val pillAlpha = (expandProgress * 4f).coerceIn(0f, 1f)
+    val contentAlpha = ((expandProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
+
+    BoxWithConstraints(
+        modifier = modifier.height(34.dp),
+        contentAlignment = Alignment.CenterEnd
     ) {
-        Icon(
-            imageVector = Icons.Outlined.Search,
-            contentDescription = null,
-            tint = cs.onSurfaceVariant,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            textStyle = TextStyle(
-                color = cs.onSurface,
-                fontSize = AppText.bodySmall.fontSize,
-                lineHeight = AppText.bodySmall.lineHeight
-            ),
-            cursorBrush = SolidColor(cs.primary),
-            decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
+        val fullWidth = maxWidth
+        val currentWidth = lerp(34.dp, fullWidth, expandProgress).coerceAtMost(fullWidth)
+        Box(
+            modifier = Modifier
+                .width(currentWidth)
+                .height(34.dp)
+                .graphicsLayer { alpha = pillAlpha }
+                .clip(CircleShape)
+                .background(cs.surfaceContainerLow)
+                .border(0.8.dp, cs.outlineVariant, CircleShape),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Row(
+                modifier = Modifier
+                    .requiredWidth(fullWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer { alpha = contentAlpha }
+                    .padding(start = 12.dp, end = if (query.isNotEmpty()) 2.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = cs.onSurface,
+                        fontSize = AppText.bodySmall.fontSize,
+                        lineHeight = AppText.bodySmall.lineHeight
+                    ),
+                    cursorBrush = SolidColor(cs.primary),
+                    decorationBox = { inner ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.favorites_filter_hint),
+                                    style = AppText.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester)
+                )
+                if (query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(1f)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = androidx.compose.material3.ripple(),
+                                onClick = { onQueryChange("") }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
-                            text = stringResource(R.string.favorites_filter_hint),
-                            style = AppText.bodySmall,
+                            text = "×",
+                            style = AppText.body,
                             color = cs.onSurfaceVariant
                         )
                     }
-                    inner()
                 }
-            },
-            modifier = Modifier.weight(1f)
-        )
-        if (query.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(1f)
-                    .clip(CircleShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = androidx.compose.material3.ripple(),
-                        onClick = { onQueryChange("") }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "×",
-                    style = AppText.body,
-                    color = cs.onSurfaceVariant
-                )
             }
         }
     }
@@ -453,6 +594,7 @@ private fun FavoritesGroupStrip(
     ungroupedCount: Int,
     groups: List<FavoriteGroupWithCount>,
     selectedGroup: FavoriteGroupFilter,
+    topPadding: Dp = 0.dp,
     onSelectGroup: (FavoriteGroupFilter) -> Unit,
     onCreateGroupClick: () -> Unit,
     onRenameGroup: (FavoriteGroupWithCount) -> Unit,
@@ -487,8 +629,11 @@ private fun FavoritesGroupStrip(
 
     LazyRow(
         state = stripState,
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = topPadding)
+            .height(38.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -564,30 +709,28 @@ private fun FavoritesGroupStrip(
             }
         }
         item(key = "add_group") {
-            Surface(
-                onClick = onCreateGroupClick,
-                shape = CircleShape,
-                color = Color.Transparent,
-                border = BorderStroke(1.dp, cs.outlineVariant),
-                tonalElevation = 0.dp
+            Row(
+                modifier = Modifier
+                    .height(30.dp)
+                    .clip(CircleShape)
+                    .border(1.dp, cs.outlineVariant, CircleShape)
+                    .clickable(onClick = onCreateGroupClick)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Add,
-                        contentDescription = null,
-                        tint = cs.onSurfaceVariant,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.favorites_group_add_chip),
-                        style = AppText.caption,
-                        color = cs.onSurfaceVariant
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Outlined.Add,
+                    contentDescription = null,
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = stringResource(R.string.favorites_group_add_chip),
+                    style = AppText.caption,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -621,6 +764,7 @@ private fun GroupFilterChip(
 
     Row(
         modifier = Modifier
+            .height(30.dp)
             .clip(CircleShape)
             .background(bg)
             .border(1.dp, borderColor, CircleShape)
@@ -628,7 +772,7 @@ private fun GroupFilterChip(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -653,30 +797,46 @@ private fun GroupFilterChip(
 private fun FavoritesTagStrip(
     tags: List<FavoriteTagCount>,
     selectedTag: String?,
+    topPadding: Dp = 0.dp,
     onToggleTag: (String) -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val tagShape = MaterialTheme.shapes.extraSmall
     LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = topPadding)
+            .height(30.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items(items = tags, key = { it.tag }) { item ->
             val selected = selectedTag == item.tag
-            Surface(
-                onClick = { onToggleTag(item.tag) },
-                shape = MaterialTheme.shapes.extraSmall,
-                color = if (selected) cs.primary.copy(alpha = AppAlpha.badgeOverlay) else cs.surfaceContainer,
-                border = if (selected) BorderStroke(1.dp, cs.primary.copy(alpha = AppAlpha.badgeOutline)) else null,
-                tonalElevation = 0.dp
+            Box(
+                modifier = Modifier
+                    .height(24.dp)
+                    .clip(tagShape)
+                    .background(
+                        if (selected) cs.primary.copy(alpha = AppAlpha.badgeOverlay) else cs.surfaceContainer
+                    )
+                    .then(
+                        if (selected) {
+                            Modifier.border(1.dp, cs.primary.copy(alpha = AppAlpha.badgeOutline), tagShape)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable { onToggleTag(item.tag) }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "#${item.tag}",
                     style = AppText.caption,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (selected) cs.primary else cs.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    maxLines = 1
                 )
             }
         }
@@ -737,7 +897,7 @@ private fun FavoritesList(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 8.dp)
+            contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)
         ) {
             items(items = items, key = { item -> item.entity.url }) { item ->
                 FavoriteRow(
