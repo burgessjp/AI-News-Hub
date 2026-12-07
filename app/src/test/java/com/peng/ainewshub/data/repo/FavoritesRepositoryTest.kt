@@ -130,6 +130,24 @@ class FavoritesRepositoryTest {
     }
 
     @Test
+    fun `updateTitle 忽略原始链接与占位标题，仅用有效真实标题更新`() = runBlocking {
+        val url = "https://www.example.com/articles/compose-tips?ref=top"
+        repo.save(url, "Jetpack Compose 实战笔记", "Blog")
+
+        // 原始 URL / 去协议 URL / 仅域名 / 占位文案均不得覆写已存好的标题
+        repo.updateTitle(url, url)
+        repo.updateTitle(url, "example.com/articles/compose-tips")
+        repo.updateTitle(url, "example.com")
+        repo.updateTitle(url, "about:blank")
+        repo.updateTitle(url, "网页无法打开")
+        assertEquals("Jetpack Compose 实战笔记", repo.observeByUrl(url).first()!!.title)
+
+        // 真实有效标题可正常更新
+        repo.updateTitle(url, "Jetpack Compose 性能优化指南")
+        assertEquals("Jetpack Compose 性能优化指南", repo.observeByUrl(url).first()!!.title)
+    }
+
+    @Test
     fun `分组标签与关键词联合全库筛选及分页准确`() = runBlocking {
         val gAi = repo.createGroup("AI")!!
         val gAndroid = repo.createGroup("Android")!!

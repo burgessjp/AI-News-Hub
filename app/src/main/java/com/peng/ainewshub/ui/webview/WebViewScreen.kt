@@ -99,6 +99,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.data.net.AiChatClient
+import com.peng.ainewshub.data.net.WebTitleFilter
 import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiUsageStore
 import com.peng.ainewshub.data.repo.ArticleSummary
@@ -1127,10 +1128,10 @@ fun WebViewScreen(
                             }
 
                             override fun onPageFinished(view: WebView, url: String?) {
-                                pageTitle = view.title ?: title
                                 // 阅读页 URL 带哨兵,剥掉后再用于分享/复制/历史
                                 val finishedUrl = url?.removeSuffix(READER_SENTINEL)
-                                currentUrl = finishedUrl ?: currentUrl
+                                val resolvedUrl = finishedUrl ?: currentUrl
+                                currentUrl = resolvedUrl
                                 loading = false
                                 // 「翻译直达」接续:阅读页 DOM 就绪后自动开始原位翻译
                                 if (readerActive && pendingTranslate) {
@@ -1141,11 +1142,13 @@ fun WebViewScreen(
                                 webCanGoForward = view.canGoForward()
                                 // 注入图片灯箱点击监听(普通网页与阅读模式均生效,幂等防重绑)
                                 injectImageLightboxScript(view)
-                                // 回写真实标题到浏览历史(用最终落地 URL,跟随重定向)
-                                val resolvedUrl = finishedUrl ?: currentUrl
+                                // 回写真实标题到浏览历史/收藏/稍后读(过滤 URL 与占位标题,避免覆写已存好的标题)
                                 if (resolvedUrl == entryUrl) entryNavRef.navigatedAway = false
-                                val resolvedTitle = view.title?.takeIf { it.isNotBlank() }
-                                if (resolvedTitle != null) onTitleResolved(resolvedUrl, resolvedTitle)
+                                val resolvedTitle = view.title?.trim()
+                                if (loadError == null && WebTitleFilter.isUsableWebTitle(resolvedTitle, resolvedUrl)) {
+                                    pageTitle = resolvedTitle!!
+                                    onTitleResolved(resolvedUrl, resolvedTitle)
+                                }
                                 // 按域名自动进入阅读模式:每个 URL 本会话只自动尝试一次,静默降级不打扰
                                 var willAutoEnterReader = false
                                 if (!readerActive &&
@@ -1236,11 +1239,13 @@ fun WebViewScreen(
                                 }
 
                                 override fun onReceivedTitle(view: WebView?, title: String?) {
-                                    if (!title.isNullOrBlank()) {
-                                        pageTitle = title
+                                    val targetUrl = view?.url?.removeSuffix(READER_SENTINEL) ?: currentUrl
+                                    val candidate = title?.trim()
+                                    if (loadError == null && WebTitleFilter.isUsableWebTitle(candidate, targetUrl)) {
+                                        pageTitle = candidate!!
                                         // 部分站点在 onPageFinished 之前/之后才设标题,
                                         // 这里也回写一次,保证历史标题最终是真实标题
-                                        onTitleResolved(currentUrl, title)
+                                        onTitleResolved(targetUrl, candidate)
                                     }
                                 }
 

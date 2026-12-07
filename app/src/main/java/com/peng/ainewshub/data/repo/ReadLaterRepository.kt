@@ -3,6 +3,7 @@ package com.peng.ainewshub.data.repo
 import com.peng.ainewshub.data.db.ReadLaterDao
 import com.peng.ainewshub.data.db.ReadLaterEntity
 import com.peng.ainewshub.data.net.PageTitleFetcher
+import com.peng.ainewshub.data.net.WebTitleFilter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -92,8 +93,8 @@ class ReadLaterRepository(
     private fun fetchAndUpdateTitleAsync(url: String) {
         bgScope.launch {
             val resolved = runCatching { titleFetcher(url) }.getOrNull()?.trim()
-            if (!resolved.isNullOrEmpty() && resolved != url) {
-                dao.updateTitle(url, resolved)
+            if (WebTitleFilter.isUsableWebTitle(resolved, url)) {
+                dao.updateTitle(url, resolved!!)
             }
         }
     }
@@ -112,9 +113,10 @@ class ReadLaterRepository(
     /** 清空全部。 */
     suspend fun clearAll() = dao.clearAll()
 
-    /** 回写真实标题；未在稍后读时静默跳过。 */
+    /** 回写真实标题；未在稍后读或标题为原始链接/占位文案时静默跳过。 */
     suspend fun updateTitle(url: String, title: String) {
-        if (title.isBlank()) return
-        dao.updateTitle(url, title)
+        val trimmed = title.trim()
+        if (!WebTitleFilter.isUsableWebTitle(trimmed, url)) return
+        dao.updateTitle(url, trimmed)
     }
 }

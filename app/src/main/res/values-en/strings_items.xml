@@ -90,6 +90,8 @@
         <item quantity="one">This will delete %1$d favorite and its tags (custom groups are kept). This cannot be undone.</item>
         <item quantity="other">This will delete all %1$d favorites and their tags (custom groups are kept). This cannot be undone.</item>
     </plurals>
+    <string name="favorites_delete_dialog_title">Delete favorite</string>
+    <string name="favorites_delete_dialog_message">Delete “%1$s” from favorites?</string>
     <string name="favorites_filter_empty_subtitle">Try another keyword, group, or tag</string>
     <string name="favorites_organize_title">Group &amp; Tags</string>
     <string name="favorites_organize_done">Done</string>

@@ -26,6 +26,17 @@ data class FavoriteItemUi(
 )
 
 /**
+ * 收藏列表原子快照 —— 将筛选条件与对应查询结果打包在同一帧下发，
+ * 避免切换分组/标签时先变更分组徽章显隐、数帧后列表数据才替换导致的闪烁与重排。
+ */
+data class FavoritesListSnapshot(
+    val group: FavoriteGroupFilter = FavoriteGroupFilter.All,
+    val tag: String? = null,
+    val items: List<FavoriteItemUi> = emptyList(),
+    val hasMore: Boolean = false
+)
+
+/**
  * 收藏屏 ViewModel —— 负责分组、标签、关键词的全库联合筛选与分页加载。
  *
  * 所有筛选条件（分组 / 标签 / 关键词）统一沉入 Room 查询，确保收藏超过首页条数时
@@ -80,42 +91,42 @@ class FavoritesViewModel(
         QueryParams(group = g, tag = t, query = q, limit = l)
     }
 
-    private val filteredEntities: StateFlow<List<FavoriteEntity>> =
+    /** 当前窗口的收藏列表原子快照（筛选条件、拼装后的列表项与分页标志同一帧下发）。 */
+    val listSnapshot: StateFlow<FavoritesListSnapshot> =
         queryParams
             .flatMapLatest { p ->
-                repo.observeFilteredPage(
-                    groupFilter = p.group,
-                    tag = p.tag,
-                    query = p.query,
-                    limit = p.limit
-                )
+                combine(
+                    repo.observeFilteredPage(
+                        groupFilter = p.group,
+                        tag = p.tag,
+                        query = p.query,
+                        limit = p.limit
+                    ),
+                    repo.observeFilteredCount(
+                        groupFilter = p.group,
+                        tag = p.tag,
+                        query = p.query
+                    ),
+                    groups,
+                    tagsByUrl
+                ) { entities, total, groupList, tagMap ->
+                    val groupNameMap = groupList.associate { it.id to it.name }
+                    val uiItems = entities.map { entity ->
+                        FavoriteItemUi(
+                            entity = entity,
+                            groupName = entity.groupId?.let { groupNameMap[it] },
+                            tags = tagMap[entity.url].orEmpty()
+                        )
+                    }
+                    FavoritesListSnapshot(
+                        group = p.group,
+                        tag = p.tag,
+                        items = uiItems,
+                        hasMore = entities.size < total
+                    )
+                }
             }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    private val filteredCount: StateFlow<Int> =
-        combine(_selectedGroup, _selectedTag, _searchQuery) { g, t, q -> Triple(g, t, q) }
-            .flatMapLatest { (g, t, q) ->
-                repo.observeFilteredCount(groupFilter = g, tag = t, query = q)
-            }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-
-    /** 当前窗口的收藏展示列表（拼装分组名与标签）。 */
-    val favorites: StateFlow<List<FavoriteItemUi>> =
-        combine(filteredEntities, groups, tagsByUrl) { entities, groupList, tagMap ->
-            val groupNameMap = groupList.associate { it.id to it.name }
-            entities.map { entity ->
-                FavoriteItemUi(
-                    entity = entity,
-                    groupName = entity.groupId?.let { groupNameMap[it] },
-                    tags = tagMap[entity.url].orEmpty()
-                )
-            }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    /** 当前筛选条件下是否还有更多未加载。 */
-    val hasMore: StateFlow<Boolean> =
-        combine(filteredEntities, filteredCount) { list, total -> list.size < total }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FavoritesListSnapshot())
 
     init {
         // 分组被删或未分组归零时自动退回「全部」，避免停留在无效筛选态

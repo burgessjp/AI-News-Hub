@@ -108,6 +108,9 @@
     <plurals name="favorites_clear_dialog_message">
         <item quantity="other">将删除全部 %1$d 条收藏与标签关联（已创建的分组会保留），此操作不可撤销。</item>
     </plurals>
+    <!-- 单条滑动删除确认对话框 -->
+    <string name="favorites_delete_dialog_title">删除收藏</string>
+    <string name="favorites_delete_dialog_message">确定删除「%1$s」吗？</string>
     <string name="favorites_filter_empty_subtitle">换个关键词或切换分组、标签试试</string>
     <string name="favorites_organize_title">归类与标签</string>
     <string name="favorites_organize_done">完成</string>

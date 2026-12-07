@@ -6,6 +6,7 @@ import com.peng.ainewshub.data.db.FavoriteGroupEntity
 import com.peng.ainewshub.data.db.FavoriteGroupWithCount
 import com.peng.ainewshub.data.db.FavoriteTagCount
 import com.peng.ainewshub.data.db.FavoriteTagEntity
+import com.peng.ainewshub.data.net.WebTitleFilter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -122,10 +123,11 @@ class FavoritesRepository(private val dao: FavoriteDao) {
     /** 清空全部收藏与标签关联（保留自定义分组定义）。 */
     suspend fun clearAll() = dao.clearFavoritesAndTags()
 
-    /** 回写真实标题；未收藏该 URL 时静默跳过。 */
+    /** 回写真实标题；未收藏该 URL 或标题为原始链接/占位文案时静默跳过。 */
     suspend fun updateTitle(url: String, title: String) {
-        if (title.isBlank()) return
-        dao.updateTitle(url, title)
+        val trimmed = title.trim()
+        if (!WebTitleFilter.isUsableWebTitle(trimmed, url)) return
+        dao.updateTitle(url, trimmed)
     }
 
     /** 收藏总数流。 */

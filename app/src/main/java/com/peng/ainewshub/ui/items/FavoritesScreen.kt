@@ -1,8 +1,14 @@
 package com.peng.ainewshub.ui.items
 
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -31,6 +37,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -52,9 +59,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -123,7 +132,9 @@ fun FavoritesScreen(
         factory = FavoritesViewModel.Factory(repo)
     )
 ) {
-    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val listSnapshot by vm.listSnapshot.collectAsStateWithLifecycle()
+    val favorites = listSnapshot.items
+    val hasMore = listSnapshot.hasMore
     val totalCount by vm.totalCount.collectAsStateWithLifecycle()
     val ungroupedCount by vm.ungroupedCount.collectAsStateWithLifecycle()
     val groups by vm.groups.collectAsStateWithLifecycle()
@@ -131,12 +142,12 @@ fun FavoritesScreen(
     val selectedGroup by vm.selectedGroup.collectAsStateWithLifecycle()
     val selectedTag by vm.selectedTag.collectAsStateWithLifecycle()
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
-    val hasMore by vm.hasMore.collectAsStateWithLifecycle()
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var showCreateGroupDialog by rememberSaveable { mutableStateOf(false) }
     var renamingGroup by remember { mutableStateOf<FavoriteGroupWithCount?>(null) }
     var deletingGroup by remember { mutableStateOf<FavoriteGroupWithCount?>(null) }
+    var deletingItem by remember { mutableStateOf<FavoriteItemUi?>(null) }
     var organizingItem by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val context = LocalContext.current
@@ -222,6 +233,36 @@ fun FavoritesScreen(
         }
     }
 
+    deletingItem?.let { item ->
+        AppDialog(
+            onDismissRequest = { deletingItem = null },
+            title = stringResource(R.string.favorites_delete_dialog_title),
+            confirmText = stringResource(R.string.history_delete),
+            onConfirm = {
+                haptics.confirm()
+                vm.delete(item.entity.url)
+                deletingItem = null
+                UiToasts.show(
+                    context.getString(R.string.history_deleted),
+                    context.getString(R.string.history_undo)
+                ) {
+                    vm.restore(item)
+                }
+            },
+            dismissText = stringResource(R.string.common_cancel),
+            onDismiss = { deletingItem = null },
+            destructive = true
+        ) {
+            Text(
+                text = stringResource(R.string.favorites_delete_dialog_message, item.entity.title),
+                style = AppText.body,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+
     organizingItem?.let { (url, title) ->
         FavoriteOrganizeSheet(
             url = url,
@@ -277,13 +318,26 @@ fun FavoritesScreen(
                     )
                 }
 
-                // 标签筛选条：仅在当前分组视图存在标签时显示
-                if (availableTags.isNotEmpty()) {
+                // 标签筛选条：仅在当前分组视图存在标签时显示，平滑展开/收起避免列表跳动
+                AnimatedVisibility(
+                    visible = availableTags.isNotEmpty(),
+                    enter = expandVertically(tween(Motion.SHORT)) + fadeIn(tween(Motion.SHORT)),
+                    exit = shrinkVertically(tween(Motion.SHORT)) + fadeOut(tween(Motion.SHORT))
+                ) {
                     FavoritesTagStrip(
                         tags = availableTags,
                         selectedTag = selectedTag,
                         onToggleTag = vm::toggleTag
                     )
+                }
+
+                val activeFilterKey = listSnapshot.group to listSnapshot.tag
+                var lastRenderedFilterKey by remember { mutableStateOf(activeFilterKey) }
+                LaunchedEffect(activeFilterKey) {
+                    if (lastRenderedFilterKey != activeFilterKey) {
+                        lastRenderedFilterKey = activeFilterKey
+                        listState.scrollToItem(0)
+                    }
                 }
 
                 if (favorites.isEmpty()) {
@@ -293,8 +347,9 @@ fun FavoritesScreen(
                     )
                 } else {
                     FavoritesList(
+                        filterKey = activeFilterKey,
                         items = favorites,
-                        showGroupBadge = selectedGroup == FavoriteGroupFilter.All,
+                        showGroupBadge = listSnapshot.group == FavoriteGroupFilter.All,
                         hasMore = hasMore,
                         listState = listState,
                         onClick = { item ->
@@ -304,14 +359,8 @@ fun FavoritesScreen(
                             haptics.tick()
                             organizingItem = item.entity.url to item.entity.title
                         },
-                        onSwipeDelete = { item ->
-                            vm.delete(item.entity.url)
-                            UiToasts.show(
-                                context.getString(R.string.history_deleted),
-                                context.getString(R.string.history_undo)
-                            ) {
-                                vm.restore(item)
-                            }
+                        onRequestDelete = { item ->
+                            deletingItem = item
                         },
                         onLoadMore = vm::loadMore
                     )
@@ -408,8 +457,33 @@ private fun FavoritesGroupStrip(
 ) {
     val cs = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
+    val stripState = rememberLazyListState()
+
+    // 切换选中分组时平滑滚入视野，避免边缘分组 Chip 被裁切半截
+    LaunchedEffect(selectedGroup, groups, ungroupedCount) {
+        val hasUngrouped = ungroupedCount > 0
+        val targetIndex = when (selectedGroup) {
+            FavoriteGroupFilter.All -> 0
+            FavoriteGroupFilter.Ungrouped -> if (hasUngrouped) 1 else 0
+            is FavoriteGroupFilter.Group -> {
+                val idx = groups.indexOfFirst { it.id == selectedGroup.groupId }
+                if (idx >= 0) (if (hasUngrouped) 2 else 1) + idx else -1
+            }
+        }
+        if (targetIndex < 0) return@LaunchedEffect
+        val visible = stripState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+        val viewportStart = stripState.layoutInfo.viewportStartOffset
+        val viewportEnd = stripState.layoutInfo.viewportEndOffset
+        val fullyVisible = visible != null &&
+            visible.offset >= viewportStart &&
+            visible.offset + visible.size <= viewportEnd
+        if (!fullyVisible) {
+            stripState.animateScrollToItem(targetIndex)
+        }
+    }
 
     LazyRow(
+        state = stripState,
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -420,7 +494,12 @@ private fun FavoritesGroupStrip(
                 label = stringResource(R.string.favorites_group_all),
                 count = totalCount,
                 selected = selectedGroup == FavoriteGroupFilter.All,
-                onClick = { onSelectGroup(FavoriteGroupFilter.All) }
+                onClick = {
+                    if (selectedGroup != FavoriteGroupFilter.All) {
+                        haptics.tick()
+                        onSelectGroup(FavoriteGroupFilter.All)
+                    }
+                }
             )
         }
         if (ungroupedCount > 0) {
@@ -429,18 +508,29 @@ private fun FavoritesGroupStrip(
                     label = stringResource(R.string.favorites_group_ungrouped),
                     count = ungroupedCount,
                     selected = selectedGroup == FavoriteGroupFilter.Ungrouped,
-                    onClick = { onSelectGroup(FavoriteGroupFilter.Ungrouped) }
+                    onClick = {
+                        if (selectedGroup != FavoriteGroupFilter.Ungrouped) {
+                            haptics.tick()
+                            onSelectGroup(FavoriteGroupFilter.Ungrouped)
+                        }
+                    }
                 )
             }
         }
         items(items = groups, key = { it.id }) { group ->
             var menuExpanded by remember { mutableStateOf(false) }
+            val targetFilter = FavoriteGroupFilter.Group(group.id)
             Box {
                 GroupFilterChip(
                     label = group.name,
                     count = group.count,
-                    selected = selectedGroup == FavoriteGroupFilter.Group(group.id),
-                    onClick = { onSelectGroup(FavoriteGroupFilter.Group(group.id)) },
+                    selected = selectedGroup == targetFilter,
+                    onClick = {
+                        if (selectedGroup != targetFilter) {
+                            haptics.tick()
+                            onSelectGroup(targetFilter)
+                        }
+                    },
                     onLongClick = {
                         haptics.tick()
                         menuExpanded = true
@@ -510,9 +600,21 @@ private fun GroupFilterChip(
     onLongClick: (() -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
-    val bg = if (selected) cs.onSurface else functionalCardColor()
-    val fg = if (selected) cs.surface else cs.onSurfaceVariant
-    val borderColor = if (selected) cs.onSurface else cs.outlineVariant
+    val bg by animateColorAsState(
+        targetValue = if (selected) cs.onSurface else functionalCardColor(),
+        animationSpec = tween(Motion.SHORT),
+        label = "groupChipBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) cs.surface else cs.onSurfaceVariant,
+        animationSpec = tween(Motion.SHORT),
+        label = "groupChipFg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) cs.onSurface else cs.outlineVariant,
+        animationSpec = tween(Motion.SHORT),
+        label = "groupChipBorder"
+    )
 
     Row(
         modifier = Modifier
@@ -605,13 +707,14 @@ private fun LoadMoreFooter(hasMore: Boolean) {
 
 @Composable
 private fun FavoritesList(
+    filterKey: Any,
     items: List<FavoriteItemUi>,
     showGroupBadge: Boolean,
     hasMore: Boolean,
     listState: LazyListState,
     onClick: (FavoriteItemUi) -> Unit,
     onLongClick: (FavoriteItemUi) -> Unit,
-    onSwipeDelete: (FavoriteItemUi) -> Unit,
+    onRequestDelete: (FavoriteItemUi) -> Unit,
     onLoadMore: () -> Unit
 ) {
     val reachedBottom by remember {
@@ -625,36 +728,40 @@ private fun FavoritesList(
         if (reachedBottom && hasMore) onLoadMore()
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 8.dp)
-    ) {
-        items(items = items, key = { item -> item.entity.url }) { item ->
-            FavoriteRow(
-                item = item,
-                showGroupBadge = showGroupBadge,
-                onClick = { onClick(item) },
-                onLongClick = { onLongClick(item) },
-                onSwipeDelete = { onSwipeDelete(item) },
-                modifier = Modifier.animateItem(
-                    fadeInSpec = null,
-                    fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
-                    placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+    // 按分组/标签视图重建 LazyColumn 子树：切换分组时零旧卡片乱飞与淡出重叠，
+    // 同分组内删除单条时 filterKey 不变，保留 animateItem 平滑收起动画。
+    key(filterKey) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(vertical = 8.dp)
+        ) {
+            items(items = items, key = { item -> item.entity.url }) { item ->
+                FavoriteRow(
+                    item = item,
+                    showGroupBadge = showGroupBadge,
+                    onClick = { onClick(item) },
+                    onLongClick = { onLongClick(item) },
+                    onRequestDelete = { onRequestDelete(item) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
+                        placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+                    )
                 )
-            )
-        }
+            }
 
-        if (items.isNotEmpty()) {
-            item(key = "footer") {
-                LoadMoreFooter(hasMore = hasMore)
+            if (items.isNotEmpty()) {
+                item(key = "footer") {
+                    LoadMoreFooter(hasMore = hasMore)
+                }
             }
         }
     }
 }
 
 /**
- * 单条收藏行 —— 点击打开原文，长按归类，左滑删除。
+ * 单条收藏行 —— 点击打开原文，长按归类，左滑弹出删除确认。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -663,22 +770,23 @@ private fun FavoriteRow(
     showGroupBadge: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onSwipeDelete: () -> Unit,
+    onRequestDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val entity = item.entity
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val haptics = rememberHaptics()
+    val currentOnRequestDelete by rememberUpdatedState(onRequestDelete)
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = {
             if (it == SwipeToDismissBoxValue.EndToStart) {
-                haptics.confirm()
-                onSwipeDelete()
-                true
+                haptics.tick()
+                currentOnRequestDelete()
+                false
             } else false
         },
-        positionalThreshold = { distance -> distance * 0.5f }
+        positionalThreshold = { distance -> distance * 0.4f }
     )
 
     SwipeToDismissBox(

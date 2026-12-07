@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.peng.ainewshub.data.db.BrowseHistoryDao
 import com.peng.ainewshub.data.db.BrowseHistoryEntity
+import com.peng.ainewshub.data.net.WebTitleFilter
 
 /**
  * 浏览历史仓库 —— 对 [BrowseHistoryDao] 的薄封装,负责记录时机的领域逻辑:
@@ -78,10 +79,11 @@ class BrowseHistoryRepository(private val dao: BrowseHistoryDao) {
     /** 清空全部。 */
     suspend fun clearAll() = dao.clearAll()
 
-    /** 回写真实标题(不更新访问时间,避免刷新标题把条目顶到最前)。 */
+    /** 回写真实标题(不更新访问时间,避免刷新标题把条目顶到最前;过滤 URL 与占位标题)。 */
     suspend fun updateTitle(url: String, title: String) {
-        if (title.isBlank()) return
-        dao.updateTitle(url, title)
+        val trimmed = title.trim()
+        if (!WebTitleFilter.isUsableWebTitle(trimmed, url)) return
+        dao.updateTitle(url, trimmed)
     }
 
     // ===== 阅读进度(「继续上次阅读」) =====
