@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
@@ -46,7 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -76,26 +74,23 @@ import com.peng.ainewshub.data.repo.WeeklyDigest
 import com.peng.ainewshub.ui.SectionNotice
 import com.peng.ainewshub.ui.SummaryViewModel
 import com.peng.ainewshub.ui.UiState
-import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.anim.sharedSearchBounds
-import com.peng.ainewshub.ui.components.AppBottomSheet
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppClickableCard
 import com.peng.ainewshub.ui.components.BrandWordmark
 import com.peng.ainewshub.ui.components.FloatingBlock
 import com.peng.ainewshub.ui.components.FloatingBlockCell
 import com.peng.ainewshub.ui.components.HairlineDivider
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.ShimmerBox
 import com.peng.ainewshub.ui.components.ShimmerHost
-import com.peng.ainewshub.ui.components.copyToClipboard
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.components.rememberReadUrls
 import com.peng.ainewshub.ui.summary.hasUnseenDigest
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
-import com.peng.ainewshub.ui.webview.cleanShareUrl
 import com.peng.ainewshub.ui.weekly.WeeklyViewModel
 import kotlinx.coroutines.launch
 
@@ -119,7 +114,6 @@ fun TodayScreen(
     onOpenSearch: () -> Unit = {},
     onOpenReadLater: () -> Unit = {},
     readLaterCount: Int = 0,
-    onAddReadLater: ((url: String, title: String, source: String) -> Unit)? = null,
     onOpenWeekly: () -> Unit = {},
     onOpenMore: () -> Unit = {},
     onOpenSources: () -> Unit = {},
@@ -156,7 +150,7 @@ fun TodayScreen(
         derivedStateOf { listState.firstVisibleItemIndex >= SHOW_BACK_TO_TOP_FROM_INDEX }
     }
     var sheetSource by rememberSaveable { mutableStateOf<String?>(null) }
-    var longPressedItem by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    val onQuickAction = LocalFeedQuickAction.current
 
     Scaffold(
         containerColor = cs.surface,
@@ -196,8 +190,7 @@ fun TodayScreen(
                     listState = listState,
                     onOpenUrl = onOpenUrl,
                     onLongClickItem = { url, title, source ->
-                        haptics.confirm()
-                        longPressedItem = Triple(url, title, source)
+                        onQuickAction?.invoke(url, title, source)
                     },
                     onRetryOverview = { overviewVm.load() },
                     onRetrySource = { summaryVm.retry(it) },
@@ -247,110 +240,10 @@ fun TodayScreen(
                 onDismiss = { sheetSource = null },
                 onOpenUrl = onOpenUrl,
                 onLongClickItem = { url, title, source ->
-                    haptics.confirm()
-                    longPressedItem = Triple(url, title, source)
+                    onQuickAction?.invoke(url, title, source)
                 },
                 onOpenFullList = { onOpenSource(key) }
             )
-        }
-    }
-
-    // 信息流长按轻量动作弹层（加入稍后读 / 复制链接）
-    longPressedItem?.let { (url, title, source) ->
-        FeedItemQuickActionSheet(
-            title = title,
-            onDismiss = { longPressedItem = null },
-            onAddReadLater = onAddReadLater?.let { add ->
-                {
-                    longPressedItem = null
-                    add(url, title, source)
-                }
-            },
-            onCopyLink = {
-                longPressedItem = null
-                copyToClipboard(context, cleanShareUrl(url))
-                UiToasts.show(context.getString(R.string.feed_toast_link_copied))
-            }
-        )
-    }
-}
-
-/**
- * 信息流条目长按轻量动作弹层：仅提供「加入稍后读」与「复制链接」两个高频动作。
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FeedItemQuickActionSheet(
-    title: String,
-    onDismiss: () -> Unit,
-    onAddReadLater: (() -> Unit)?,
-    onCopyLink: () -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    AppBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 16.dp)
-        ) {
-            if (title.isNotBlank()) {
-                Text(
-                    text = title,
-                    style = AppText.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-            }
-            if (onAddReadLater != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onAddReadLater)
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Schedule,
-                        contentDescription = null,
-                        tint = cs.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.feed_menu_add_read_later),
-                        style = AppText.body,
-                        color = cs.onSurface
-                    )
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onCopyLink)
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = null,
-                    tint = cs.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = stringResource(R.string.feed_menu_copy_link),
-                    style = AppText.body,
-                    color = cs.onSurface
-                )
-            }
         }
     }
 }

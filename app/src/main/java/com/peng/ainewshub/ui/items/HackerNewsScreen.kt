@@ -4,7 +4,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.peng.ainewshub.R
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import com.peng.ainewshub.ui.HackerNewsViewModel
 import com.peng.ainewshub.ui.TranslationState
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.InlineTranslateButton
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.TranslatedText
 import com.peng.ainewshub.ui.components.TranslateConfigMissingEffect
 import com.peng.ainewshub.ui.components.RankBadge
@@ -85,12 +87,14 @@ fun HackerNewsScreen(
 
     // 已读判定(打开 URL 命中浏览历史):驱动行内标题弱化
     val readUrls = rememberReadUrls()
+    val onQuickAction = LocalFeedQuickAction.current
+    val sourceTitle = stringResource(R.string.source_title_hackernews)
 
     // 配置未就绪提示:点「译」后若 state 变成 CONFIG_MISSING,弹一次引导
     TranslateConfigMissingEffect(titleStates, onOpenSettings)
 
     SourceListScaffold(
-        title = stringResource(R.string.source_title_hackernews),
+        title = sourceTitle,
         onBack = onBack,
         state = state,
         isRefreshing = isRefreshing,
@@ -106,6 +110,7 @@ fun HackerNewsScreen(
                 translateEnabled = config.translateEnabled,
                 translationState = titleStates[story.id.toString()] ?: TranslationState.Idle,
                 onClick = { onOpenComments(story) },
+                onLongClick = onQuickAction?.let { act -> { act(story.targetUrl, story.title, sourceTitle) } },
                 onTranslate = { vm.translateTitle(story) },
                 // 已读 = 点开过评论页(discussionUrl,进评论页时记录)或打开过原文
                 isRead = story.discussionUrl in readUrls || story.targetUrl in readUrls
@@ -125,6 +130,7 @@ fun HackerNewsScreen(
  * @param rank 1 起的序号,徽章配色由 [RankBadge] 统一分档。
  * @param isRead 已读(打开 URL 命中浏览历史)时标题降透明弱化
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HackerNewsRow(
     rank: Int,
@@ -132,6 +138,7 @@ private fun HackerNewsRow(
     translateEnabled: Boolean,
     translationState: TranslationState,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     onTranslate: () -> Unit,
     isRead: Boolean = false
 ) {
@@ -140,10 +147,11 @@ private fun HackerNewsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = androidx.compose.material3.ripple(),
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top,

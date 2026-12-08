@@ -10,6 +10,7 @@ import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
 import com.peng.ainewshub.data.repo.ReadLaterRepository
+import com.peng.ainewshub.ui.webview.cleanShareUrl
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -77,6 +78,42 @@ fun groupReadLaterByTime(
 }
 
 /**
+ * 将原始 `url -> progress` 映射按 [cleanShareUrl] 折叠为归一化进度索引，
+ * 同一文章存在多条带不同追踪参数的历史记录时取最高阅读进度。
+ */
+internal fun indexReadProgressByCleanUrl(rawProgress: Map<String, Int>): Map<String, Int> {
+    if (rawProgress.isEmpty()) return emptyMap()
+    val result = HashMap<String, Int>(rawProgress.size)
+    for ((url, progress) in rawProgress) {
+        val clean = cleanShareUrl(url)
+        if (clean.isEmpty()) continue
+        val prev = result[clean]
+        if (prev == null || progress > prev) {
+            result[clean] = progress
+        }
+    }
+    return result
+}
+
+/**
+ * 解析单条稍后读文章的访问态与阅读进度：优先精确匹配原始 URL，未命中时回退至
+ * 清洗追踪参数后的归一化索引，兼容外部分享带 `utm_*` 与信息流干净链接的联动。
+ *
+ * @return `visited` to `progress`（未打开过返回 `false to 0`）
+ */
+internal fun lookupReadLaterProgress(
+    url: String,
+    exactProgress: Map<String, Int>,
+    cleanProgress: Map<String, Int>
+): Pair<Boolean, Int> {
+    val exact = exactProgress[url]
+    if (exact != null) return true to exact
+    val clean = cleanShareUrl(url)
+    val byClean = if (clean.isNotEmpty()) cleanProgress[clean] else null
+    return if (byClean != null) true to byClean else false to 0
+}
+
+/**
  * 稍后读（待读队列）ViewModel。
  *
  * 组合 [ReadLaterRepository]、[BrowseHistoryRepository.observeReadProgress] 与
@@ -107,6 +144,11 @@ class ReadLaterViewModel(
 
     /** 已读 URL → 阅读进度(0-100) 映射（url 不在 map 中表示未打开过）。 */
     val readProgress: StateFlow<Map<String, Int>> = browseHistoryRepo.observeReadProgress()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /** 清洗追踪参数后的 cleanUrl → 最高阅读进度映射，兼容带参分享与信息流链接联动。 */
+    val readProgressByCleanUrl: StateFlow<Map<String, Int>> = readProgress
+        .map(::indexReadProgressByCleanUrl)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     /** cleanUrl → 最新 AI 总结映射（列表按 generatedAt DESC 排列，首个即最新）。 */
@@ -165,6 +207,25 @@ class ReadLaterViewModel(
         viewModelScope.launch {
             favoritesRepo.save(entity.url, entity.title, entity.source)
             readLaterRepo.delete(entity.url)
+        }
+    }
+
+    /**
+     * 转入收藏并移出稍后读队列，提供可完整回滚本次变更的撤销回调：
+     * 撤销时先恢复稍后读再按需删除刚新增的收藏（若原本已收藏则保留），保证正文存档引用计数全程不断链。
+     */
+    fun moveToFavoritesWithUndo(entity: ReadLaterEntity, onMoved: (undo: () -> Unit) -> Unit) {
+        viewModelScope.launch {
+            val newlyFavorited = favoritesRepo.save(entity.url, entity.title, entity.source)
+            readLaterRepo.delete(entity.url)
+            onMoved {
+                viewModelScope.launch {
+                    readLaterRepo.restore(entity)
+                    if (newlyFavorited) {
+                        favoritesRepo.delete(entity.url)
+                    }
+                }
+            }
         }
     }
 

@@ -1,8 +1,10 @@
 package com.peng.ainewshub.ui.items
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +75,7 @@ import com.peng.ainewshub.data.repo.SearchIndexRepository
 import com.peng.ainewshub.data.db.SearchItemEntity
 import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.components.AppCard
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.functionalCardColor
@@ -381,6 +384,7 @@ fun LocalSearchScreen(
                         key = { it.url }
                     ) { e ->
                         val label = localSourceLabel(e.source)
+                        val onQuickAction = LocalFeedQuickAction.current
                         AppCard(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -391,7 +395,10 @@ fun LocalSearchScreen(
                                 query = query,
                                 sourceLabel = label,
                                 isRead = e.url in readUrls,
-                                onClick = { onOpenUrl(e.url, e.title, label) }
+                                onClick = { onOpenUrl(e.url, e.title, label) },
+                                onLongClick = onQuickAction?.let { act ->
+                                    { act(e.url, e.title, label) }
+                                }
                             )
                         }
                     }
@@ -409,13 +416,15 @@ private fun localSourceLabel(source: String): String =
 /**
  * 本地搜索结果行 —— 支持命中关键词 [query] 的 primary 强调高亮与来源色点。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LocalSearchRow(
     entity: SearchItemEntity,
     query: String,
     sourceLabel: String,
     isRead: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
     val highlightColor = cs.primary
@@ -432,10 +441,11 @@ private fun LocalSearchRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = androidx.compose.material3.ripple(),
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {

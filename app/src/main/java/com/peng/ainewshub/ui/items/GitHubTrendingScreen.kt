@@ -1,7 +1,8 @@
 package com.peng.ainewshub.ui.items
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import com.peng.ainewshub.ui.GitHubTrendingViewModel
 import com.peng.ainewshub.ui.TranslationState
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.InlineTranslateButton
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.TranslatedText
 import com.peng.ainewshub.ui.components.TranslateConfigMissingEffect
 import com.peng.ainewshub.ui.components.RankBadge
@@ -92,12 +94,14 @@ fun GitHubTrendingScreen(
     val config by vm.configFlow.collectAsStateWithLifecycle(initialValue = AiConfig())
     // 已读判定:打开过的仓库(repo.url 命中浏览历史)标题弱化
     val readUrls = rememberReadUrls()
+    val onQuickAction = LocalFeedQuickAction.current
+    val sourceTitle = stringResource(R.string.source_title_github_trending)
 
     // 配置未就绪提示:点「译」后若 state 变成 CONFIG_MISSING,弹一次引导
     TranslateConfigMissingEffect(descStates, onOpenSettings)
 
     SourceListScaffold(
-        title = stringResource(R.string.source_title_github_trending),
+        title = sourceTitle,
         onBack = onBack,
         state = state,
         isRefreshing = isRefreshing,
@@ -107,11 +111,13 @@ fun GitHubTrendingScreen(
         val repos = (state as UiState.Success).data
         updateTimeHeader(lastRefreshAt)
         itemsIndexed(items = repos, key = { _, repo -> repo.url }) { index, repo ->
+            val repoTitle = "${repo.owner}/${repo.name}"
             TrendingRow(
                 repo = repo,
                 translateEnabled = config.translateEnabled,
                 translationState = descStates[repo.url] ?: TranslationState.Idle,
-                onClick = { onOpenUrl(repo.url, "${repo.owner}/${repo.name}") },
+                onClick = { onOpenUrl(repo.url, repoTitle) },
+                onLongClick = onQuickAction?.let { act -> { act(repo.url, repoTitle, sourceTitle) } },
                 onTranslate = { vm.translateDesc(repo) },
                 isRead = repo.url in readUrls
             )
@@ -131,12 +137,14 @@ fun GitHubTrendingScreen(
  * @param repo 仓库数据(rank 即为页面排名)
  * @param isRead 已读(打开过仓库页)时 name 标题降透明弱化(owner 本就是弱色不动)
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrendingRow(
     repo: TrendingRepo,
     translateEnabled: Boolean,
     translationState: TranslationState,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     onTranslate: () -> Unit,
     isRead: Boolean = false
 ) {
@@ -145,10 +153,11 @@ private fun TrendingRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = androidx.compose.material3.ripple(),
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top,

@@ -2,6 +2,7 @@ package com.peng.ainewshub.ui
 
 import com.peng.ainewshub.data.db.ReadLaterEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -65,5 +66,27 @@ class ReadLaterTimeBucketTest {
     @Test
     fun `groupReadLaterByTime 空列表返回空`() {
         assertTrue(groupReadLaterByTime(emptyList(), ms(2026, 12, 6, 13, 30), tz).isEmpty())
+    }
+
+    @Test
+    fun `lookupReadLaterProgress 兼容带追踪参数链接并取最高进度`() {
+        val raw = mapOf(
+            "https://example.com/post?utm_source=x" to 30,
+            "https://example.com/post?spm=abc" to 78,
+            "https://other.dev/read" to 95
+        )
+        val cleanIndex = indexReadProgressByCleanUrl(raw)
+
+        // 干净链接回退匹配同文多条带参历史里的最高进度
+        assertEquals(true to 78, lookupReadLaterProgress("https://example.com/post", raw, cleanIndex))
+        // 带参链接匹配到干净历史进度
+        assertEquals(
+            true to 95,
+            lookupReadLaterProgress("https://other.dev/read?utm_campaign=daily", raw, cleanIndex)
+        )
+        // 精确命中优先
+        assertEquals(true to 30, lookupReadLaterProgress("https://example.com/post?utm_source=x", raw, cleanIndex))
+        // 未打开过返回 false to 0
+        assertEquals(false to 0, lookupReadLaterProgress("https://unvisited.dev/a", raw, cleanIndex))
     }
 }

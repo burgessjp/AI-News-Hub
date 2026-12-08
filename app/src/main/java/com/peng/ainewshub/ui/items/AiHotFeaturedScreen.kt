@@ -1,7 +1,8 @@
 package com.peng.ainewshub.ui.items
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import com.peng.ainewshub.R
 import com.peng.ainewshub.data.model.AiHotFeaturedItem
 import com.peng.ainewshub.ui.AiHotFeaturedViewModel
 import com.peng.ainewshub.ui.UiState
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.RankBadge
 import com.peng.ainewshub.ui.components.RowDividerIfNeeded
 import com.peng.ainewshub.ui.components.SourceListScaffold
@@ -56,9 +58,11 @@ fun AiHotFeaturedScreen(
     val lastRefreshAt by vm.lastRefreshAt.collectAsStateWithLifecycle()
     val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
     val readUrls = rememberReadUrls()
+    val onQuickAction = LocalFeedQuickAction.current
+    val sourceTitle = stringResource(R.string.source_title_aihot_featured)
 
     SourceListScaffold(
-        title = stringResource(R.string.source_title_aihot_featured),
+        title = sourceTitle,
         onBack = onBack,
         state = state,
         isRefreshing = isRefreshing,
@@ -71,18 +75,21 @@ fun AiHotFeaturedScreen(
             AiHotFeaturedRow(
                 item = item,
                 isRead = item.url in readUrls,
-                onClick = { onOpenUrl(item.url, item.title) }
+                onClick = { onOpenUrl(item.url, item.title) },
+                onLongClick = onQuickAction?.let { act -> { act(item.url, item.title, sourceTitle) } }
             )
             RowDividerIfNeeded(index, items.size)
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AiHotFeaturedRow(
     item: AiHotFeaturedItem,
     isRead: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
     val titleColor = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface
@@ -90,7 +97,7 @@ private fun AiHotFeaturedRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Row(

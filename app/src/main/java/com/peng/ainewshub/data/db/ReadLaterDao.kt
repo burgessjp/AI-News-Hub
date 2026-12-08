@@ -30,6 +30,14 @@ interface ReadLaterDao {
     @Query("SELECT url FROM read_later WHERE host = :host")
     suspend fun getUrlsByHost(host: String): List<String>
 
+    /** 读取同域名下所有稍后读条目（供追踪参数清洗后的去重与标题回写匹配）。 */
+    @Query("SELECT * FROM read_later WHERE host = :host")
+    suspend fun getByHost(host: String): List<ReadLaterEntity>
+
+    /** 观察给定域名集合内的稍后读条目（供 WebView 兼容重定向与追踪参数实时感知队列状态）。 */
+    @Query("SELECT * FROM read_later WHERE host IN (:hosts)")
+    fun observeByHosts(hosts: List<String>): Flow<List<ReadLaterEntity>>
+
     /** 读取全部稍后读 URL（供清空或孤儿存档清理比对）。 */
     @Query("SELECT url FROM read_later")
     suspend fun getAllUrls(): List<String>

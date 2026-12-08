@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -63,6 +64,7 @@ import com.peng.ainewshub.ui.components.TopBarActionPill
 import com.peng.ainewshub.ui.components.TopBarActionStyle
 import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.HairlineDivider
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.anim.contentRevealTransition
@@ -426,16 +428,17 @@ private fun WeeklyIssueContent(
                                 }
                             }
                             section.items.forEachIndexed { idx, item ->
+                                val onQuickAction = LocalFeedQuickAction.current
+                                val itemSource = SummaryRepository.titleOf(context, item.source)
                                 WeeklyItemRow(
                                     item = item,
                                     isRead = item.url.isNotBlank() && item.url in readUrls,
                                     onClick = {
-                                        onOpenUrl(
-                                            item.url,
-                                            item.title,
-                                            SummaryRepository.titleOf(context, item.source)
-                                        )
-                                    }
+                                        onOpenUrl(item.url, item.title, itemSource)
+                                    },
+                                    onLongClick = if (onQuickAction != null && item.url.isNotBlank()) {
+                                        { onQuickAction(item.url, item.title, itemSource) }
+                                    } else null
                                 )
                                 if (idx < section.items.lastIndex) {
                                     HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
@@ -467,11 +470,13 @@ private fun WeeklyIssueContent(
  * 语言(无排名徽章:板块内条目按重要性排序但非名次):标题(突发沿用「头条 · 」
  * 红字前缀)+ AI 一句话点评 + 文末署名行「—— 源名 · 日期 · 指标」。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WeeklyItemRow(
     item: com.peng.ainewshub.data.repo.WeeklyIssueItem,
     isRead: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -491,7 +496,7 @@ private fun WeeklyItemRow(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(

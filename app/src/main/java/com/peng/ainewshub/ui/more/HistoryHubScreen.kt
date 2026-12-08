@@ -57,6 +57,7 @@ import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
@@ -345,6 +346,7 @@ private fun IssueDayContent(
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val readUrls = rememberReadUrls()
+    val onQuickAction = LocalFeedQuickAction.current
     // 当日某源全量摘要弹层(null = 关闭)
     var sheetSource by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -403,6 +405,9 @@ private fun IssueDayContent(
                             isRead = entry.url in readUrls,
                             onClick = {
                                 onOpenUrl(entry.url, entry.title, SummaryRepository.titleOf(context, entry.source))
+                            },
+                            onLongClick = onQuickAction?.let { act ->
+                                { act(entry.url, entry.title, SummaryRepository.titleOf(context, entry.source)) }
                             }
                         )
                     }
@@ -434,6 +439,15 @@ private fun IssueDayContent(
                                         entry.title,
                                         SummaryRepository.titleOf(context, entry.source)
                                     )
+                                },
+                                onLongClick = onQuickAction?.let { act ->
+                                    {
+                                        act(
+                                            entry.url,
+                                            entry.title,
+                                            SummaryRepository.titleOf(context, entry.source)
+                                        )
+                                    }
                                 }
                             )
                         }
@@ -520,7 +534,8 @@ private fun IssueDayContent(
                 content = content,
                 readUrls = readUrls,
                 onDismiss = { sheetSource = null },
-                onOpenUrl = onOpenUrl
+                onOpenUrl = onOpenUrl,
+                onLongClickItem = onQuickAction
             )
         }
     }

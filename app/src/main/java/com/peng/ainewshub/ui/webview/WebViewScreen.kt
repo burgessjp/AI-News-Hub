@@ -313,6 +313,7 @@ fun WebViewScreen(
     // 标记用户是否已通过点击页内链接离开入口文章(重定向 / 切阅读模式不算离开)
     val entryUrl = url
     val entryNavRef = remember { object { var navigatedAway: Boolean = false } }
+    var navigatedAway by remember { mutableStateOf(false) }
     // 自动恢复轻提示(非 null 即显示 chip,点击可一键回顶部);每个 URL×模式 每次会话只自动恢复一次
     var resumeProgress by remember { mutableStateOf<Int?>(null) }
     val resumeAppliedUrls = remember { mutableSetOf<String>() }
@@ -353,10 +354,13 @@ fun WebViewScreen(
                 pendingInPageCaptureUrls.clear()
             }
             // 读完自动消化提示:若文章仍在稍后读队列且本次阅读到达 ≥ 90%,退回上页时弹出轻提示
-            val finishedUrl = if (!entryNavRef.navigatedAway && entryUrl.isNotBlank()) {
-                entryUrl
-            } else {
-                readingProgressRef.url ?: readLaterInQueueRef.url
+            // 优先取队列命中的真实主键 URL（兼容短链 / 重定向 / 存量带追踪参数记录）
+            val finishedUrl = readLaterInQueueRef.url.ifBlank {
+                if (!entryNavRef.navigatedAway && entryUrl.isNotBlank()) {
+                    entryUrl
+                } else {
+                    readingProgressRef.url.orEmpty()
+                }
             }
             val finishedMaxPct = readingProgressRef.maxPercent
             val shouldPromptRemove = readLaterRepo != null &&
@@ -900,13 +904,14 @@ fun WebViewScreen(
         .collectAsStateWithLifecycle(initialValue = null)
     val isFavorited = favoriteEntity != null
     var showFavoriteOrganizeSheet by remember { mutableStateOf(false) }
-    // 稍后读状态:跟随当前真实 URL（供顶栏「更多」菜单切换）
-    val readLaterEntity by remember(currentUrl, readLaterRepo) {
-        readLaterRepo?.observeByUrl(currentUrl) ?: kotlinx.coroutines.flow.flowOf(null)
+    // 稍后读状态:跟随当前 URL 并在未离开入口文章时兼容重定向前的 entryUrl 与追踪参数清洗
+    val readLaterEntity by remember(currentUrl, entryUrl, navigatedAway, readLaterRepo) {
+        val fallbackEntry = if (!navigatedAway) entryUrl else null
+        readLaterRepo?.observeMatch(currentUrl, fallbackEntry) ?: kotlinx.coroutines.flow.flowOf(null)
     }.collectAsStateWithLifecycle(initialValue = null)
     val inReadLater = readLaterEntity != null
     readLaterInQueueRef.inQueue = inReadLater
-    readLaterInQueueRef.url = currentUrl
+    readLaterInQueueRef.url = readLaterEntity?.url.orEmpty()
     val haptics = rememberHaptics()
     val hasInlineTranslation = translateResults?.any { it != null } == true
 
@@ -1011,11 +1016,13 @@ fun WebViewScreen(
                                         onClick = {
                                             menuExpanded = false
                                             val targetUrl = currentUrl
+                                            val matchedQueueUrl = readLaterEntity?.url
                                             scope.launch {
                                                 val added = readLaterRepo.toggle(
                                                     url = targetUrl,
                                                     title = pageTitle.ifBlank { targetUrl },
-                                                    source = source
+                                                    source = source,
+                                                    matchedUrl = matchedQueueUrl
                                                 )
                                                 toast(
                                                     context.getString(
@@ -1192,7 +1199,10 @@ fun WebViewScreen(
                                 val uri = request.url
                                 when (uri.scheme?.lowercase()) {
                                     "http", "https" -> {
-                                        if (request.hasGesture()) entryNavRef.navigatedAway = true
+                                        if (request.hasGesture()) {
+                                            entryNavRef.navigatedAway = true
+                                            navigatedAway = true
+                                        }
                                         return false
                                     }
                                     "about", "data" -> return false

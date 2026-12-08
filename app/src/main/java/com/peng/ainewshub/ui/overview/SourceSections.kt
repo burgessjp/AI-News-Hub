@@ -47,6 +47,7 @@ import com.peng.ainewshub.data.source.SourceFreshness
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.HairlineDivider
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.ShimmerBox
 import com.peng.ainewshub.ui.components.ShimmerHost
 import com.peng.ainewshub.ui.more.sourceMeta
@@ -391,6 +392,7 @@ internal fun SourcePreviewCard(
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val onQuickAction = LocalFeedQuickAction.current
     val meta = sourceMeta(source)
     val accent = sourceAccentOf(source)
     val structuredCount =
@@ -537,11 +539,13 @@ internal fun SourcePreviewCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .then(
-                                        if (item.url.isNotBlank()) Modifier.clickable {
-                                            onOpenUrl(
-                                                item.url,
-                                                item.title,
-                                                SummaryRepository.titleOf(context, source)
+                                        if (item.url.isNotBlank()) {
+                                            val sourceLabel = SummaryRepository.titleOf(context, source)
+                                            Modifier.combinedClickable(
+                                                onClick = { onOpenUrl(item.url, item.title, sourceLabel) },
+                                                onLongClick = onQuickAction?.let { act ->
+                                                    { act(item.url, item.title, sourceLabel) }
+                                                }
                                             )
                                         } else Modifier
                                     )

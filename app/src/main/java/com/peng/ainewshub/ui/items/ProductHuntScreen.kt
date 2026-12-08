@@ -1,7 +1,8 @@
 package com.peng.ainewshub.ui.items
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +50,7 @@ import com.peng.ainewshub.ui.components.SourceListScaffold
 import com.peng.ainewshub.ui.components.StatBadge
 import com.peng.ainewshub.ui.components.TranslateConfigMissingEffect
 import com.peng.ainewshub.ui.components.InlineTranslateButton
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.TranslatedText
 import com.peng.ainewshub.ui.components.formatCount
 import com.peng.ainewshub.ui.components.updateTimeHeader
@@ -93,12 +95,14 @@ fun ProductHuntScreen(
 
     // 已读判定(打开 URL 命中浏览历史):驱动行内标题弱化
     val readUrls = rememberReadUrls()
+    val onQuickAction = LocalFeedQuickAction.current
+    val sourceTitle = stringResource(R.string.source_title_producthunt)
 
     // 配置未就绪提示:点「译」后若 state 变成 CONFIG_MISSING,弹一次引导
     TranslateConfigMissingEffect(translationStates, onOpenSettings)
 
     SourceListScaffold(
-        title = stringResource(R.string.source_title_producthunt),
+        title = sourceTitle,
         onBack = onBack,
         state = state,
         isRefreshing = isRefreshing,
@@ -116,6 +120,9 @@ fun ProductHuntScreen(
                     val target = product.targetUrl
                     if (target.isNotBlank()) onOpenUrl(target, product.name)
                 },
+                onLongClick = if (onQuickAction != null && product.targetUrl.isNotBlank()) {
+                    { onQuickAction(product.targetUrl, product.name, sourceTitle) }
+                } else null,
                 onTranslate = { vm.translateProduct(product) },
                 // 已读 = 打开过的产品页链接(url 空则回退 website)命中浏览历史
                 isRead = product.targetUrl in readUrls
@@ -137,12 +144,14 @@ fun ProductHuntScreen(
  * @param item 产品数据(rank 即为列表排名)
  * @param isRead 已读(打开 URL 命中浏览历史)时标题降透明弱化
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProductRow(
     item: ProductHunt,
     translateEnabled: Boolean,
     translationState: TranslationState,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     onTranslate: () -> Unit,
     isRead: Boolean = false
 ) {
@@ -150,10 +159,11 @@ private fun ProductRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = androidx.compose.material3.ripple(),
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top,

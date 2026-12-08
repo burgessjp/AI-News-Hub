@@ -3,8 +3,10 @@ package com.peng.ainewshub.ui.trends
 import android.content.Context
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +43,7 @@ import com.peng.ainewshub.data.repo.TrendsDigest
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.HairlineDivider
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.RankBadge
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppText
@@ -374,6 +377,7 @@ private fun Sparkline(
  * 尾部动作行(仅热词页传入回调时渲染):「查看全部命中 ›」带词进本地搜索
  * (代表条目只截 ≤3 条,全量命中在索引里)。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun KeywordItems(
     keyword: TrendKeyword,
@@ -382,6 +386,7 @@ private fun KeywordItems(
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val onQuickAction = LocalFeedQuickAction.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -391,12 +396,16 @@ private fun KeywordItems(
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         keyword.items.forEachIndexed { i, item ->
+            val sourceLabel = SummaryRepository.titleOf(context, item.source)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        onOpenUrl(item.url, item.title, SummaryRepository.titleOf(context, item.source))
-                    }
+                    .combinedClickable(
+                        onClick = { onOpenUrl(item.url, item.title, sourceLabel) },
+                        onLongClick = if (onQuickAction != null && item.url.isNotBlank()) {
+                            { onQuickAction(item.url, item.title, sourceLabel) }
+                        } else null
+                    )
                     .padding(vertical = 8.dp)
             ) {
                 Text(

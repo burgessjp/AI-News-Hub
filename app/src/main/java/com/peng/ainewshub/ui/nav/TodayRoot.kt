@@ -2,15 +2,10 @@ package com.peng.ainewshub.ui.nav
 
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.peng.ainewshub.R
 import com.peng.ainewshub.data.repo.ReadLaterRepository
 import com.peng.ainewshub.data.source.SourceKeys
-import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.overview.TodayScreen
-import kotlinx.coroutines.launch
 
 /**
  * 根容器的内容:唯一根页「今天」。各 onOpenXxx 入口统一在此经 [AppNavState.push] 构造,
@@ -25,8 +20,6 @@ internal fun TodayRoot(
     val todayListState = rememberLazyListState()
     val readLaterCount = readLaterRepo.observeCount()
         .collectAsStateWithLifecycle(initialValue = 0).value
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     TodayScreen(
         onOpenUrl = onOpenUrl,
         // 报头右图标「搜索」→ 本地搜索独立页(查设备内索引,覆盖本 App 浏览过的 8 源数据)
@@ -34,17 +27,6 @@ internal fun TodayRoot(
         // 报头右图标「稍后读」→ 稍后读二级页
         onOpenReadLater = { nav.push(Page.ReadLater) },
         readLaterCount = readLaterCount,
-        onAddReadLater = { url, title, source ->
-            scope.launch {
-                val added = readLaterRepo.add(url, title, source)
-                UiToasts.show(
-                    context.getString(
-                        if (added) R.string.share_link_saved
-                        else R.string.share_link_already_saved
-                    )
-                )
-            }
-        },
         // 报头右图标「更多」→ 更多二级页
         onOpenMore = { nav.push(Page.More) },
         // 周刊卡片 → 周刊二级页(杂志式周度读物,期次条切换往期)

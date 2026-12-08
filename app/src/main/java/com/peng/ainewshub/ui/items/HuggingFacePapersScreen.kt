@@ -1,7 +1,9 @@
 package com.peng.ainewshub.ui.items
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +40,7 @@ import com.peng.ainewshub.ui.HuggingFacePapersViewModel
 import com.peng.ainewshub.ui.TranslationState
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.InlineTranslateButton
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.TranslatedText
 import com.peng.ainewshub.ui.components.TranslateConfigMissingEffect
 import com.peng.ainewshub.ui.components.RankBadge
@@ -87,12 +90,14 @@ fun HuggingFacePapersScreen(
 
     // 已读判定(打开 URL 命中浏览历史):驱动行内标题弱化
     val readUrls = rememberReadUrls()
+    val onQuickAction = LocalFeedQuickAction.current
+    val sourceTitle = stringResource(R.string.source_title_huggingface)
 
     // 配置未就绪提示:点「译」后若 state 变成 CONFIG_MISSING,弹一次引导
     TranslateConfigMissingEffect(translationStates, onOpenSettings)
 
     SourceListScaffold(
-        title = stringResource(R.string.source_title_huggingface),
+        title = sourceTitle,
         onBack = onBack,
         state = state,
         isRefreshing = isRefreshing,
@@ -107,6 +112,7 @@ fun HuggingFacePapersScreen(
                 translateEnabled = config.translateEnabled,
                 translationState = translationStates[paper.id] ?: TranslationState.Idle,
                 onClick = { onOpenUrl(paper.url, paper.title) },
+                onLongClick = onQuickAction?.let { act -> { act(paper.url, paper.title, sourceTitle) } },
                 onOpenGithub = { onOpenUrl(paper.githubUrl, paper.title) },
                 onTranslate = { vm.translatePaper(paper) },
                 // 已读 = 打开过的论文页 URL 命中浏览历史(GitHub 入口不参与判定)
@@ -129,12 +135,14 @@ fun HuggingFacePapersScreen(
  * @param item 论文数据(rank 即为页面排名)
  * @param isRead 已读(打开 URL 命中浏览历史)时标题降透明弱化
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PaperRow(
     item: HuggingFacePaper,
     translateEnabled: Boolean,
     translationState: TranslationState,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     onOpenGithub: () -> Unit,
     onTranslate: () -> Unit,
     isRead: Boolean = false
@@ -143,10 +151,11 @@ private fun PaperRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = androidx.compose.material3.ripple(),
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top,

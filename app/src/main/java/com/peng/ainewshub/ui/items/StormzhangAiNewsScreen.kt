@@ -1,8 +1,9 @@
 package com.peng.ainewshub.ui.items
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import com.peng.ainewshub.data.model.StormzhangAiNews
 import com.peng.ainewshub.ui.StormzhangAiNewsViewModel
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.ListUpdateTimeHeader
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.RankBadge
 import com.peng.ainewshub.ui.components.SourceListScaffold
 import com.peng.ainewshub.ui.components.RowDividerIfNeeded
@@ -75,9 +77,11 @@ fun StormzhangAiNewsScreen(
 
     // 已读判定(打开 URL 命中浏览历史):驱动行内主文本弱化
     val readUrls = rememberReadUrls()
+    val onQuickAction = LocalFeedQuickAction.current
+    val sourceTitle = stringResource(R.string.source_title_stormzhang)
 
     SourceListScaffold(
-        title = stringResource(R.string.source_title_stormzhang),
+        title = sourceTitle,
         onBack = onBack,
         state = state,
         isRefreshing = isRefreshing,
@@ -102,6 +106,7 @@ fun StormzhangAiNewsScreen(
             AiNewsRow(
                 item = item,
                 onClick = { onOpenUrl(item.url, item.summary) },
+                onLongClick = onQuickAction?.let { act -> { act(item.url, item.summary, sourceTitle) } },
                 isRead = item.url in readUrls
             )
             RowDividerIfNeeded(index, news.size)
@@ -120,20 +125,23 @@ fun StormzhangAiNewsScreen(
  * @param item 资讯数据(rank 即为页面排名)
  * @param isRead 已读(打开 URL 命中浏览历史)时主文本(中文摘要)降透明弱化
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AiNewsRow(
     item: StormzhangAiNews,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     isRead: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = androidx.compose.material3.ripple(),
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top,

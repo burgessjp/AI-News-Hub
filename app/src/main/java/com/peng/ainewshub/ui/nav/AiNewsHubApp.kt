@@ -55,7 +55,12 @@ import com.peng.ainewshub.ui.anim.LocalSharedTransitionScope
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.anim.pageTransition
 import com.peng.ainewshub.ui.anim.predictivePopTransition
+import com.peng.ainewshub.ui.components.FeedItemQuickActionSheet
+import com.peng.ainewshub.ui.components.FeedQuickActionItem
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.NoticePillHost
+import com.peng.ainewshub.ui.components.copyToClipboard
+import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.components.rememberNoticePillState
 import com.peng.ainewshub.data.prefs.AppLanguage
 import com.peng.ainewshub.ui.i18n.AppLocale
@@ -64,6 +69,7 @@ import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.theme.AiNewsHubTheme
 import com.peng.ainewshub.ui.webview.OffscreenReaderExtractor
 import com.peng.ainewshub.ui.webview.WebViewWarmup
+import com.peng.ainewshub.ui.webview.cleanShareUrl
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -508,9 +514,20 @@ internal fun AiNewsHubApp(
         // 替换根容器(2026-11-29 去底栏:根容器内层的 tab 切换转场与页脚条底栏已退场);
         // 转场规格见 pageTransition()/predictivePopTransition()。
         Surface {
+            val haptics = rememberHaptics()
+            var quickActionItem by remember { mutableStateOf<FeedQuickActionItem?>(null) }
+            val onFeedQuickAction: (String, String, String) -> Unit = { url, title, source ->
+                if (url.isNotBlank()) {
+                    haptics.confirm()
+                    quickActionItem = FeedQuickActionItem(url = url, title = title, source = source)
+                }
+            }
             Box(modifier = Modifier.fillMaxSize()) {
                 SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                    CompositionLocalProvider(
+                        LocalSharedTransitionScope provides this,
+                        LocalFeedQuickAction provides onFeedQuickAction
+                    ) {
                         navTransition.AnimatedContent(
                             transitionSpec = {
                                 // 转场策略由页面自身声明的 navStyle + 导航方向驱动,集中配置于
@@ -563,6 +580,33 @@ internal fun AiNewsHubApp(
                 // 全局轻提示胶囊宿主:「已是最新批次」/ 离线兜底 / UiToasts 都从这里浮现，
                 // 内部通过独立顶层无焦点窗口渲染，确保悬浮于页面与各类对话框/弹层之上。
                 NoticePillHost(state = noticeState)
+            }
+
+            // 全局信息流条目长按轻量动作弹层（加入稍后读 / 复制链接），覆盖今天、过刊、周刊、搜索、热词与 8 源二级页
+            quickActionItem?.let { item ->
+                val savedMsg = stringResource(R.string.share_link_saved)
+                val alreadySavedMsg = stringResource(R.string.share_link_already_saved)
+                val copiedMsg = stringResource(R.string.feed_toast_link_copied)
+                FeedItemQuickActionSheet(
+                    title = item.title,
+                    onDismiss = { quickActionItem = null },
+                    onAddReadLater = {
+                        quickActionItem = null
+                        scope.launch {
+                            val added = readLaterRepo.add(
+                                item.url,
+                                item.title,
+                                item.source.ifBlank { null }
+                            )
+                            UiToasts.show(if (added) savedMsg else alreadySavedMsg)
+                        }
+                    },
+                    onCopyLink = {
+                        quickActionItem = null
+                        copyToClipboard(appContext, cleanShareUrl(item.url))
+                        UiToasts.show(copiedMsg)
+                    }
+                )
             }
 
             // 外部链接分享 / 剪贴板检测确认弹窗:挂在 AiNewsHubTheme 内以继承当前浅/深色主题。

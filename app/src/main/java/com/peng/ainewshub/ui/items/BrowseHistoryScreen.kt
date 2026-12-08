@@ -4,9 +4,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +68,7 @@ import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.TopBarIconButton
 import com.peng.ainewshub.ui.components.functionalCardColor
@@ -391,7 +394,7 @@ private fun HistoryList(
  *  - 标题(titleMedium/SemiBold,2 行省略)
  *  - 副行:host(可选) · 来源 · 相对时间;末尾 visitCount>1 时 ×N 徽章
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun HistoryRow(
     entity: BrowseHistoryEntity,
@@ -403,6 +406,7 @@ private fun HistoryRow(
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val haptics = rememberHaptics()
+    val onQuickAction = LocalFeedQuickAction.current
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = {
             if (it == SwipeToDismissBoxValue.EndToStart) {
@@ -443,10 +447,13 @@ private fun HistoryRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(functionalCardColor())
-                .clickable(
+                .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = androidx.compose.material3.ripple(),
-                    onClick = onClick
+                    onClick = onClick,
+                    onLongClick = onQuickAction?.let { act ->
+                        { act(entity.url, entity.title, entity.source.orEmpty()) }
+                    }
                 )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.Top,

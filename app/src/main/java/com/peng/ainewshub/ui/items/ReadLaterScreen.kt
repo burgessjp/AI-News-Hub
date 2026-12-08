@@ -91,6 +91,7 @@ import com.peng.ainewshub.ui.components.functionalCardColor
 import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.groupReadLaterByTime
+import com.peng.ainewshub.ui.lookupReadLaterProgress
 import com.peng.ainewshub.ui.nav.extractSharedLink
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
@@ -135,6 +136,7 @@ fun ReadLaterScreen(
     val count by vm.count.collectAsStateWithLifecycle()
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
     val readProgress by vm.readProgress.collectAsStateWithLifecycle()
+    val readProgressByCleanUrl by vm.readProgressByCleanUrl.collectAsStateWithLifecycle()
     val summariesByCleanUrl by vm.summariesByCleanUrl.collectAsStateWithLifecycle()
     val savedSnapshotCleanUrls by vm.savedSnapshotCleanUrls.collectAsStateWithLifecycle()
 
@@ -245,6 +247,7 @@ fun ReadLaterScreen(
                 ReadLaterList(
                     items = items,
                     readProgress = readProgress,
+                    readProgressByCleanUrl = readProgressByCleanUrl,
                     summariesByCleanUrl = summariesByCleanUrl,
                     savedSnapshotCleanUrls = savedSnapshotCleanUrls,
                     hasMore = hasMore,
@@ -263,12 +266,12 @@ fun ReadLaterScreen(
                     },
                     onMoveToFavorites = { e ->
                         haptics.confirm()
-                        vm.moveToFavorites(e)
-                        UiToasts.show(
-                            context.getString(R.string.read_later_moved_to_favorites),
-                            context.getString(R.string.history_undo)
-                        ) {
-                            vm.restore(e)
+                        vm.moveToFavoritesWithUndo(e) { undo ->
+                            UiToasts.show(
+                                context.getString(R.string.read_later_moved_to_favorites),
+                                context.getString(R.string.history_undo),
+                                onAction = undo
+                            )
                         }
                     },
                     onLoadMore = vm::loadMore
@@ -282,6 +285,7 @@ fun ReadLaterScreen(
 private fun ReadLaterList(
     items: List<ReadLaterEntity>,
     readProgress: Map<String, Int>,
+    readProgressByCleanUrl: Map<String, Int>,
     summariesByCleanUrl: Map<String, ArticleSummaryEntity>,
     savedSnapshotCleanUrls: Set<String>,
     hasMore: Boolean,
@@ -318,8 +322,7 @@ private fun ReadLaterList(
                 }
             }
             items(items = groupItems, key = { e -> e.url }) { e ->
-                val visited = e.url in readProgress
-                val progress = readProgress[e.url] ?: 0
+                val (visited, progress) = lookupReadLaterProgress(e.url, readProgress, readProgressByCleanUrl)
                 val cleanUrl = cleanShareUrl(e.url)
                 val summaryEntity = summariesByCleanUrl[cleanUrl]
                 val hasSnapshot = cleanUrl in savedSnapshotCleanUrls
