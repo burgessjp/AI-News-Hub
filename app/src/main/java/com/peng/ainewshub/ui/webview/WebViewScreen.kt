@@ -245,8 +245,10 @@ fun WebViewScreen(
     val density = LocalDensity.current
     val barsScrollThreshold = with(density) { 24.dp.toPx() }
     val hideTopMinScrollPx = with(density) { 64.dp.roundToPx() }
-    // 当前阅读滚动百分比(0-100):驱动顶栏收起时的静默进度细线
+    // 当前阅读滚动百分比(0-100):驱动沉浸阅读滚动时的短暂百分比角标
     var readingPercent by remember { mutableIntStateOf(0) }
+    var scrollPulseTick by remember { mutableIntStateOf(0) }
+    var showReadingBadge by remember { mutableStateOf(false) }
     // 阅读模式:readerActive 由 onPageStarted 按哨兵 URL 判定(见 ReaderMode.kt);
     // 原位双语翻译:译文直接注入阅读页 DOM 对应段落下方,保留图片/代码块/表格与链接
     var readerActive by remember { mutableStateOf(false) }
@@ -1171,7 +1173,10 @@ fun WebViewScreen(
                                     scrollRange = verticalScrollRange(),
                                     scrollExtent = verticalScrollExtent()
                                 )
-                                if (pct != readingPercent) readingPercent = pct
+                                if (pct != readingPercent) {
+                                    readingPercent = pct
+                                    if (pct > 0) scrollPulseTick++
+                                }
                                 readingProgressRef.percent = pct
                                 if (pct > readingProgressRef.maxPercent) readingProgressRef.maxPercent = pct
                                 readingProgressRef.url = currentUrl
@@ -1203,9 +1208,10 @@ fun WebViewScreen(
                                 autoReaderJobRef.job?.cancel()
                                 snapshotJobRef.job?.cancel()
                                 resumeScrollJobRef.job?.cancel()
-                                // 新页面起始:顶/底栏复位为可见,静默进度归零
+                                // 新页面起始:顶/底栏复位为可见,阅读进度归零
                                 chromeBarsVisible = true
                                 readingPercent = 0
+                                showReadingBadge = false
                                 // 离开当前页(站内跳转/进出阅读模式):旧页进度先落库再清空,
                                 // 防止归到新 URL 头上;重置用户滑动标记,恢复提示同时隐藏
                                 flushReadingProgress()
@@ -1520,17 +1526,16 @@ fun WebViewScreen(
                         LoadingState()
                     }
                 }
-                // 顶部进度细线(加载/翻译/静默阅读进度):悬浮在内容区最上缘,不占垂直高度
+                // 顶部进度细线(仅页面加载与整页翻译):悬浮在内容区最上缘,不占垂直高度
                 if (fullscreenView == null) {
                     val trProgressFraction = translateProgress
                         ?.takeIf { it.second > 0 }
                         ?.let { it.first.toFloat() / it.second }
-                    val barVisible = loading || translating || (!chromeBarsVisible && readingPercent > 0)
-                    val barSubtle = !loading && !translating
-                    val barFraction = when {
-                        loading -> progress / 100f
-                        translating -> trProgressFraction ?: 0.12f
-                        else -> readingPercent / 100f
+                    val barVisible = loading || translating
+                    val barFraction = if (loading) {
+                        progress / 100f
+                    } else {
+                        trProgressFraction ?: 0.12f
                     }
                     Box(
                         modifier = Modifier
@@ -1539,10 +1544,30 @@ fun WebViewScreen(
                     ) {
                         TopProgressBar(
                             visible = barVisible,
-                            progress = { barFraction.coerceIn(0f, 1f) },
-                            subtle = barSubtle
+                            progress = { barFraction.coerceIn(0f, 1f) }
                         )
                     }
+                }
+                // 沉浸阅读百分比角标:仅在顶/底栏收起且用户滚动期间短暂浮现,停滚后淡出
+                LaunchedEffect(scrollPulseTick) {
+                    if (scrollPulseTick <= 0) return@LaunchedEffect
+                    showReadingBadge = true
+                    delay(READING_BADGE_DISMISS_MS)
+                    showReadingBadge = false
+                }
+                if (fullscreenView == null) {
+                    val readingBadgeVisible = showReadingBadge &&
+                        !loading &&
+                        !chromeBarsVisible &&
+                        readingPercent > 0 &&
+                        resumeProgress == null
+                    ReadingProgressBadge(
+                        visible = readingBadgeVisible,
+                        percent = readingPercent,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 12.dp, end = 14.dp)
+                    )
                 }
             }
         }
@@ -1956,6 +1981,7 @@ private const val RESUME_PROGRESS_MIN = 8
 private const val RESUME_PROGRESS_MAX = 92
 // 自动恢复轻提示自动消失时长(毫秒)
 private const val RESUME_HINT_DISMISS_MS = 3_500L
+private const val READING_BADGE_DISMISS_MS = 1_200L
 // onPageFinished 首帧尚未排版完时的轻等重试次数与间隔
 private const val RESUME_SCROLL_RETRY_COUNT = 3
 private const val RESUME_SCROLL_RETRY_DELAY_MS = 150L

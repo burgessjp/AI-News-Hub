@@ -487,7 +487,7 @@ private fun ReadLaterRow(
                         }
                     }
                     if (hasSnapshot) {
-                        SnapshotSavedBadge()
+                        SnapshotSavedBadge(modifier = Modifier.padding(start = 6.dp))
                     }
                 }
             }

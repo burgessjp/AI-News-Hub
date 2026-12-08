@@ -67,11 +67,16 @@ data class ReaderArticle(
 /**
  * 挂起版 [WebView.evaluateJavascript]。返回 JS 完成值的 JSON 编码
  * (字符串结果带引号;null 结果为 "null"),解析交给各调用方。
+ *
+ * 直接切主线程执行而非调用 [WebView.post]：未 attach 到 Window 的离屏 WebView（后台快照提取）
+ * 上 `View.post` 会把任务积压在 `HandlerActionQueue` 中永不执行，导致提取超时。
  */
 suspend fun evaluateJs(webView: WebView, js: String): String? =
-    suspendCancellableCoroutine { cont ->
-        webView.post {
-            webView.evaluateJavascript(js) { result -> cont.resume(result) }
+    withContext(Dispatchers.Main.immediate) {
+        suspendCancellableCoroutine { cont ->
+            webView.evaluateJavascript(js) { result ->
+                if (cont.isActive) cont.resume(result)
+            }
         }
     }
 

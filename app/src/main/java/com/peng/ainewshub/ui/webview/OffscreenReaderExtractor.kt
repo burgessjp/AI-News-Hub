@@ -2,6 +2,8 @@ package com.peng.ainewshub.ui.webview
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -148,7 +150,7 @@ class OffscreenReaderExtractor(context: Context) {
                 }
 
                 cont.invokeOnCancellation {
-                    webView.post { runCatching { webView.stopLoading() } }
+                    Handler(Looper.getMainLooper()).post { runCatching { webView.stopLoading() } }
                 }
 
                 runCatching { webView.loadUrl(targetUrl) }

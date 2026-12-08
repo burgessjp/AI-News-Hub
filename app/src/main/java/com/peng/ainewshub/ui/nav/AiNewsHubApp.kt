@@ -23,8 +23,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -40,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.prefs.AiConfig
@@ -563,15 +560,9 @@ internal fun AiNewsHubApp(
                     }
                 }
 
-                // 全局轻提示胶囊宿主:「已是最新批次」/ 离线兜底都从这里浮现,悬浮于
-                // 页面转场层之上(不随页面 push/pop 销毁),自状态栏下方滑入滑出。
-                NoticePillHost(
-                    state = noticeState,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 8.dp)
-                )
+                // 全局轻提示胶囊宿主:「已是最新批次」/ 离线兜底 / UiToasts 都从这里浮现，
+                // 内部通过独立顶层无焦点窗口渲染，确保悬浮于页面与各类对话框/弹层之上。
+                NoticePillHost(state = noticeState)
             }
 
             // 外部链接分享 / 剪贴板检测确认弹窗:挂在 AiNewsHubTheme 内以继承当前浅/深色主题。

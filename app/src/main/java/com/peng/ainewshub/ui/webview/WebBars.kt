@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,16 +63,12 @@ import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 
 /**
- * 顶部进度细线 —— 页面加载 / 整页翻译 / 沉浸阅读滚动进度共用。
- *
- * 优先级由调用方决定: 加载或翻译时显示 2dp 进度线; 空闲且顶栏收起时以 1.5dp
- * 静默指示文章阅读进度。
+ * 顶部进度细线 —— 仅用于页面加载与整页翻译进度（与阅读滚动进度视觉彻底分离）。
  */
 @Composable
 internal fun TopProgressBar(
     visible: Boolean,
-    progress: () -> Float,
-    subtle: Boolean = false
+    progress: () -> Float
 ) {
     val cs = MaterialTheme.colorScheme
     AnimatedVisibility(
@@ -82,13 +80,48 @@ internal fun TopProgressBar(
             progress = progress,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (subtle) 1.5.dp else 2.dp),
-            color = if (subtle) cs.primary.copy(alpha = AppAlpha.barOverlay) else cs.primary,
+                .height(2.dp),
+            color = cs.primary,
             trackColor = Color.Transparent,
             strokeCap = StrokeCap.Round,
             gapSize = 0.dp,
             drawStopIndicator = {}
         )
+    }
+}
+
+/**
+ * 沉浸阅读百分比角标 —— 仅在用户滚动阅读且顶/底栏收起时于右上角短暂浮现，
+ * 停滚后自动淡出，与顶部页面加载/翻译红线彻底区分。
+ */
+@Composable
+internal fun ReadingProgressBadge(
+    visible: Boolean,
+    percent: Int,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(Motion.SHORT)),
+        exit = fadeOut(tween(Motion.MEDIUM)),
+        modifier = modifier
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = cs.surfaceContainer.copy(alpha = AppAlpha.bottomBarSurface),
+            shadowElevation = 2.dp,
+            border = BorderStroke(0.8.dp, cs.outlineVariant)
+        ) {
+            Text(
+                text = "${percent.coerceIn(0, 100)}%",
+                style = AppText.caption.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Medium,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            )
+        }
     }
 }
 
