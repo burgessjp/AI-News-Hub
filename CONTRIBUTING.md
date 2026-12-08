@@ -1,6 +1,6 @@
 # 贡献指南
 
-欢迎给 AI News Hub 提 Issue 和 PR 👋
+欢迎给 AI HubReader 提 Issue 和 PR 👋
 
 ## 提交 Issue
 

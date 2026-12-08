@@ -202,7 +202,7 @@ object DiagnosticsLog {
 internal fun formatReport(env: ReportEnv, lastCrash: String?, errors: List<DiagEntry>): String {
     val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA)
     return buildString {
-        appendLine("AI News Hub 诊断信息")
+        appendLine("AI HubReader 诊断信息")
         appendLine("生成时间: ${fmt.format(Date(env.generatedAtMs))}")
         appendLine("版本: ${env.versionName} (${env.versionCode})")
         appendLine("设备: ${env.device}")

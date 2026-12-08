@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ 主题图标单色矢量层(折页朱印 Monochrome) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.78"
+        android:scaleY="0.78">
+
+        <!-- 折角书页外轮廓 -->
+        <path
+            android:pathData="M35,24 H62 L78,40 V77 A6,6 0 0,1 72,83 H35 A6,6 0 0,1 29,77 V30 A6,6 0 0,1 35,24 Z"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="5"
+            android:strokeLineJoin="round" />
+
+        <!-- 折角折线 -->
+        <path
+            android:pathData="M61,24 V39 A2,2 0 0,0 63,41 H78"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="4.5"
+            android:strokeLineJoin="round" />
+
+        <!-- 正文排版线 -->
+        <path
+            android:pathData="M38,53 H69 M38,63 H64 M38,73 H55"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="4.5"
+            android:strokeLineCap="round" />
+
+        <!-- 右上角 AI 四角星芒 -->
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M77,20 C77,23.5 78.5,25 82,25 C78.5,25 77,26.5 77,30 C77,26.5 75.5,25 72,25 C75.5,25 77,23.5 77,20 Z" />
+    </group>
+</vector>

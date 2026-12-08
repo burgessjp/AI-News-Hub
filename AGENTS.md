@@ -2,7 +2,7 @@
 
 面向 AI 编码代理的项目约定。根文件只保留全局通用且反默认 / 易踩坑的约束；领域细节见 `docs/agents/`（动对应领域前先读对应文件）。
 
-**AI News Hub** -- 现代纸墨风 Android AI 资讯聚合与精读客户端（速览今日资讯 → 稍后读 → 内置沉浸精读与克制 AI）。Kotlin + Jetpack Compose + Material3，单模块（`:app`），包名 / namespace / applicationId 均为 `com.peng.ainewshub`。
+**AI HubReader** -- 现代纸墨风 Android AI 资讯聚合与精读客户端（速览今日资讯 → 稍后读 → 内置沉浸精读与克制 AI）。Kotlin + Jetpack Compose + Material3，单模块（`:app`），包名 / namespace / applicationId 均为 `com.peng.ainewshub`。
 
 ## 构建与验证
 

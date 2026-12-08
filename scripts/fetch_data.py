@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-AI News Hub「Hub」tab 浏览区域数据抓取脚本(编排层)。
+AI HubReader「Hub」tab 浏览区域数据抓取脚本(编排层)。
 
 8 个数据源的抓取器按源拆在 sources/ 包(每源一个模块;抓取器契约、注册表与
 新增源 checklist 见 sources/__init__.py),本文件只负责编排与落盘:

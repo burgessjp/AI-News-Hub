@@ -1,14 +1,14 @@
 ---
 name: release
 description: >-
-  Standard release runbook for AI News Hub (Android). Use this skill when the
+  Standard release runbook for AI HubReader (Android). Use this skill when the
   user asks to release a new version, prepare a release, update the changelog
   for a release, or push a v* tag to trigger the GitHub Release APK workflow.
 ---
 
-# AI News Hub Release Runbook
+# AI HubReader Release Runbook
 
-Use this procedure to ship a new `vX.Y.Z` release of AI News Hub. Pushing a `v*`
+Use this procedure to ship a new `vX.Y.Z` release of AI HubReader. Pushing a `v*`
 tag automatically triggers `.github/workflows/release.yml` to build the signed
 release APK and publish the GitHub Release with release notes extracted from
 `CHANGELOG.md`.

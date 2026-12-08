@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">AI News Hub</string>
+    <string name="app_name">AI HubReader</string>
 
     <!-- tab_* keys keep their historical names (no bottom tabs since 2026-11-29):
          tab_hotwords titles the Hotwords secondary page (reused by the search page section);

@@ -6,7 +6,7 @@
   一律复用 strings_common.xml。
 -->
 <resources>
-    <string name="onboarding_title">欢迎使用 AI News Hub</string>
+    <string name="onboarding_title">欢迎使用 AI HubReader</string>
     <string name="onboarding_subtitle">每天 3 分钟，看懂 AI 圈发生了什么</string>
 
     <string name="onboarding_item_brief_title">AI 帮你读好每天的大事</string>

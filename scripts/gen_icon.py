@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-AI News Hub launcher icon generator.
+AI HubReader launcher icon generator.
 
 Design v2: "热点雷达" (hot-topic radar on an ink seal)
   - Background: solid ink (#1B1A17, OnBackground 墨黑)。

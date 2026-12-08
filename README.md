@@ -1,4 +1,4 @@
-# AI News Hub
+# AI HubReader
 
 > **English** | [简体中文](README.zh-CN.md)
 
@@ -11,7 +11,7 @@
 [![minSdk](https://img.shields.io/badge/minSDK-24%20(Android%207.0)-green.svg)](https://developer.android.com/about/versions/nougat)
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84.svg)](https://www.android.com)
 
-![AI News Hub Hero](docs/promo/readme_hero.webp)
+![AI HubReader Hero](docs/promo/readme_hero.webp)
 
 ## Download
 
@@ -22,7 +22,7 @@ Download the latest APK from the [Releases](https://github.com/burgessjp/AI-News
 
 ## Philosophy & Why use it
 
-AI News Hub is a developer-built personal Android client designed around one low-noise loop: **skim today's AI news → triage to Read Later → deep-read in-app with restrained AI**.
+AI HubReader is a developer-built personal Android client designed around one low-noise loop: **skim today's AI news → triage to Read Later → deep-read in-app with restrained AI**.
 
 - **Paper-ink calm, zero clutter** — A modern serif magazine aesthetic with a single root page (**Today**) and a single navigation stack. Everyday actions live in natural gestures (long-press, text selection, auto-hiding chrome, lightweight prompts) instead of noisy toolbars or floating buttons.
 - **Pipeline-first news, ready on open** — A modular companion pipeline fetches 8 high-signal sources daily and pre-generates Chinese summaries, a cross-source "Today's Top 10", keyword trends, and AI Weekly. Open and read immediately with zero waiting — and deploy or customize your own pipeline scripts when needed.
@@ -36,7 +36,7 @@ AI News Hub is a developer-built personal Android client designed around one low
 
 ## 📖 Overview
 
-**AI News Hub** brings together 8 curated AI sources — HackerNews, GitHub Trending, HuggingFace Papers, Product Hunt, stormzhang AI, The Rundown AI, OpenAI × Anthropic updates, and AIHot Picks — with a built-in WebView reader, a dedicated Read Later queue, organized Favorites, and restrained AI reading aids so you can read, triage, and digest the day's AI developments without ever leaving the app.
+**AI HubReader** brings together 8 curated AI sources — HackerNews, GitHub Trending, HuggingFace Papers, Product Hunt, stormzhang AI, The Rundown AI, OpenAI × Anthropic updates, and AIHot Picks — with a built-in WebView reader, a dedicated Read Later queue, organized Favorites, and restrained AI reading aids so you can read, triage, and digest the day's AI developments without ever leaving the app.
 
 - Tech stack: Kotlin + Jetpack Compose + Material 3
 - Single-module project, package name `com.peng.ainewshub`
@@ -46,7 +46,7 @@ AI News Hub is a developer-built personal Android client designed around one low
 
 ## ✨ Core features
 
-![AI News Hub Core Screens](docs/promo/readme_gallery.webp)
+![AI HubReader Core Screens](docs/promo/readme_gallery.webp)
 
 ### A single root page: Today
 

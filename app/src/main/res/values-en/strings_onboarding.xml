@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- English translations. Terminology: see values/strings_onboarding.xml header. -->
 <resources>
-    <string name="onboarding_title">Welcome to AI News Hub</string>
+    <string name="onboarding_title">Welcome to AI HubReader</string>
     <string name="onboarding_subtitle">Understand the AI world in 3 minutes a day</string>
 
     <string name="onboarding_item_brief_title">AI reads the day\'s news for you</string>

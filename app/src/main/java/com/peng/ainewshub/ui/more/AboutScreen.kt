@@ -450,7 +450,7 @@ private fun BrandHeader(versionName: String) {
             }
             Spacer(Modifier.height(14.dp))
             Text(
-                text = "AI News Hub",
+                text = "AI HubReader",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = cs.onSurface,

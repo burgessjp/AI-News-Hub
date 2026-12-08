@@ -1,4 +1,4 @@
-# AI News Hub
+# AI HubReader
 
 > **简体中文** | [English](README.md)
 
@@ -11,7 +11,7 @@
 [![minSdk](https://img.shields.io/badge/minSDK-24%20(Android%207.0)-green.svg)](https://developer.android.com/about/versions/nougat)
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84.svg)](https://www.android.com)
 
-![AI News Hub 视觉主图](docs/promo/readme_hero.webp)
+![AI HubReader 视觉主图](docs/promo/readme_hero.webp)
 
 ## 下载
 
@@ -22,7 +22,7 @@
 
 ## 核心理念与为什么用它
 
-AI News Hub 是一款面向个人自用（开发者视角）的 Android 资讯聚合与精读客户端，围绕一条低噪音闭环设计：**「速览今日资讯 → 随手存入稍后读 → 内置沉浸精读与克制 AI 辅助消化」**。
+AI HubReader 是一款面向个人自用（开发者视角）的 Android 资讯聚合与精读客户端，围绕一条低噪音闭环设计：**「速览今日资讯 → 随手存入稍后读 → 内置沉浸精读与克制 AI 辅助消化」**。
 
 - **现代纸墨风，克制留白** -- 单根页「今天」+ 单栈导航，全 App 锁定衬线纸墨排印风格；高频能力通过长按、划词、滚动隐现与轻提示自然触达，不靠堆按钮或常驻悬浮球刷存在感。
 - **流水线驱动，打开即看** -- 配套模块化数据流水线每天预生成 8 个高质量源的中文摘要、跨源「今日重点 Top 10」、热词趋势与 AI 周刊，打开即看、零等待；支持按需部署和定制私有数据流水线。
@@ -36,7 +36,7 @@ AI News Hub 是一款面向个人自用（开发者视角）的 Android 资讯�
 
 ## 📖 简介
 
-**AI News Hub** 聚合了 8 个高质量 AI 信息源 -- HackerNews、GitHub Trending、HuggingFace Papers、Product Hunt、stormzhang AI 资讯、The Rundown AI、OpenAI × Anthropic 动态与 AIHot 精选 -- 并结合内置精读 WebView、独立稍后读队列、分组标签收藏与克制的 AI 辅助消化能力，让你在一个应用内顺滑完成每日 AI 资讯的速览、沉淀与精读。
+**AI HubReader** 聚合了 8 个高质量 AI 信息源 -- HackerNews、GitHub Trending、HuggingFace Papers、Product Hunt、stormzhang AI 资讯、The Rundown AI、OpenAI × Anthropic 动态与 AIHot 精选 -- 并结合内置精读 WebView、独立稍后读队列、分组标签收藏与克制的 AI 辅助消化能力，让你在一个应用内顺滑完成每日 AI 资讯的速览、沉淀与精读。
 
 - 技术栈：Kotlin + Jetpack Compose + Material 3
 - 单模块工程，包名 `com.peng.ainewshub`
@@ -46,7 +46,7 @@ AI News Hub 是一款面向个人自用（开发者视角）的 Android 资讯�
 
 ## ✨ 核心功能
 
-![AI News Hub 核心界面一览](docs/promo/readme_gallery.webp)
+![AI HubReader 核心界面一览](docs/promo/readme_gallery.webp)
 
 ### 单根页：今天
 
@@ -156,7 +156,7 @@ CI（GitHub Actions）从仓库 secrets 还原 keystore，打 `v*` tag 自动出
 
 ## 🔑 配置 AI 服务
 
-AI News Hub 的运行时 AI 能力（流式网页总结、原位双语翻译、划词 AI 解释、系统选中翻译）**不内置任何 key**，由用户在应用内填入（摘要、今日重点、AI 周刊等预生成内容无需 key，打开即看）：
+AI HubReader 的运行时 AI 能力（流式网页总结、原位双语翻译、划词 AI 解释、系统选中翻译）**不内置任何 key**，由用户在应用内填入（摘要、今日重点、AI 周刊等预生成内容无需 key，打开即看）：
 
 打开 App → **更多 → AI 服务**，填入你的 **DeepSeek API Key**（当前内置使用 `deepseek-flash`），按需开启翻译与网页总结选项 → 保存。
 

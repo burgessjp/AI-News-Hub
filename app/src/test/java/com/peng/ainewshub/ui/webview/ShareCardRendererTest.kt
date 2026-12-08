@@ -17,7 +17,7 @@ class ShareCardRendererTest {
             source = "OpenAI / Anthropic",
             excerpt = null,
             dateLabel = "2026.12.03",
-            brandLabel = "AI News Hub",
+            brandLabel = "AI HubReader",
             scanHint = "扫码阅读原文"
         )
         val withExcerpt = base.copy(
@@ -41,7 +41,7 @@ class ShareCardRendererTest {
             source = null,
             excerpt = null,
             dateLabel = "2026.12.03",
-            brandLabel = "AI News Hub",
+            brandLabel = "AI HubReader",
             scanHint = "Scan to read full article"
         )
         val bmp = renderShareCard(edge, darkStyle = false)
@@ -57,7 +57,7 @@ class ShareCardRendererTest {
             source = "Anthropic",
             excerpt = null,
             dateLabel = "2026.12.03",
-            brandLabel = "AI News Hub",
+            brandLabel = "AI HubReader",
             scanHint = "扫码阅读原文",
             quote = "The most successful implementations weren't using complex frameworks. Instead, they were building with simple, composable patterns."
         )
@@ -78,7 +78,7 @@ class ShareCardRendererTest {
             source = "HackerNews",
             excerpt = null,
             dateLabel = "2026.12.04",
-            brandLabel = "AI News Hub",
+            brandLabel = "AI HubReader",
             scanHint = "扫码阅读原文",
             summary = com.peng.ainewshub.data.repo.ArticleSummary(
                 tldr = "文章介绍了新一代推理架构，在保持精度的同时将长上下文延迟减半。",
@@ -110,7 +110,7 @@ class ShareCardRendererTest {
             source = "外部链接",
             excerpt = null,
             dateLabel = "2026.12.05",
-            brandLabel = "AI News Hub",
+            brandLabel = "AI HubReader",
             scanHint = "扫码阅读原文",
             footerSubtitle = "每日 AI 资讯聚合"
         )

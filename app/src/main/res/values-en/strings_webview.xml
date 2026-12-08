@@ -98,7 +98,7 @@
     <string name="webview_share_summary_sheet_title">AI Summary Card</string>
     <string name="webview_selection_quote_card">Excerpt card</string>
     <string name="webview_selection_copy_quote">Copy quote</string>
-    <string name="webview_share_card_brand">AI News Hub</string>
+    <string name="webview_share_card_brand">AI HubReader</string>
     <string name="webview_share_card_scan_hint">Scan to read full article</string>
     <string name="webview_share_card_footer_article">Daily AI Briefing</string>
     <string name="webview_share_card_footer_quote">Excerpt · Scan for full context</string>

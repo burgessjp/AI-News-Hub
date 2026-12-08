@@ -48,7 +48,7 @@ import java.util.Locale
  *  - [extractPageShareMeta]: 从当前网页 DOM 轻量抽取摘要与站点名(og:description / og:site_name 等)
  *  - [renderShareCard]: 离线 Canvas 绘制 1080px 宽自适应高卡片 Bitmap(纸白 / 墨底双版 + 原文二维码)
  *  - [shareCardBitmap]: 落盘 cacheDir/share_cards/ 经 FileProvider 唤起系统图片分享
- *  - [saveCardBitmap]: 写入系统相册(Pictures/AI News Hub)
+ *  - [saveCardBitmap]: 写入系统相册(Pictures/AI HubReader)
  */
 
 internal data class ShareCardData(
@@ -812,7 +812,7 @@ internal suspend fun shareCardBitmap(context: Context, bitmap: Bitmap, title: St
 }
 
 /**
- * 将分享卡片保存到系统相册(Pictures/AI News Hub)。
+ * 将分享卡片保存到系统相册(Pictures/AI HubReader)。
  * API ≥ 29 走 MediaStore 无需存储权限; API < 29 需调用方先确保 WRITE_EXTERNAL_STORAGE。
  */
 internal suspend fun saveCardBitmapToGallery(context: Context, bitmap: Bitmap) {
@@ -825,7 +825,7 @@ internal suspend fun saveCardBitmapToGallery(context: Context, bitmap: Bitmap) {
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                     put(
                         MediaStore.Images.Media.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_PICTURES}/AI News Hub"
+                        "${Environment.DIRECTORY_PICTURES}/AI HubReader"
                     )
                 }
                 val uri = context.contentResolver.insert(
@@ -839,7 +839,7 @@ internal suspend fun saveCardBitmapToGallery(context: Context, bitmap: Bitmap) {
             } else {
                 val dir = File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                    "AI News Hub"
+                    "AI HubReader"
                 ).apply { mkdirs() }
                 val file = File(dir, filename)
                 FileOutputStream(file).use { out ->

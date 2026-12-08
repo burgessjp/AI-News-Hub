@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">AI News Hub</string>
+    <string name="app_name">AI HubReader</string>
 
     <!-- tab_* 沿用历史词条名(2026-11-29 去底栏后已无底部 tab):
          tab_hotwords = 热词二级页标题(搜索页热词栏标题复用);

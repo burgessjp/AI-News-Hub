@@ -251,7 +251,7 @@ def _load_week_input(repo_dir, monday, sunday):
 
 # ===== prompt 组装 =====
 
-SYSTEM_PROMPT = """你是「AI News Hub」周刊的主编。输入是上周(北京时区周一至周日)7 天的每日总览:每天的综述 digest,以及当日 Top10 热点条目跨日按 URL 去重后的候选池(daysSeen 表示在榜天数,越大越是持续主线)。请基于全部素材产出一份杂志式周刊。
+SYSTEM_PROMPT = """你是「AI HubReader」周刊的主编。输入是上周(北京时区周一至周日)7 天的每日总览:每天的综述 digest,以及当日 Top10 热点条目跨日按 URL 去重后的候选池(daysSeen 表示在榜天数,越大越是持续主线)。请基于全部素材产出一份杂志式周刊。
 
 严格输出一个 JSON 对象,不要输出任何解释文字,不要使用 markdown 代码围栏:
 {"digest":"本周综述,见第〇节","sections":[{"title":"板块标题","summary":"板块短评","refs":["候选条目的 url 原文",...]}]}

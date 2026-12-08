@@ -103,7 +103,7 @@
     <string name="webview_share_summary_sheet_title">AI 总结卡片</string>
     <string name="webview_selection_quote_card">摘录卡片</string>
     <string name="webview_selection_copy_quote">复制引用</string>
-    <string name="webview_share_card_brand">AI News Hub</string>
+    <string name="webview_share_card_brand">AI HubReader</string>
     <string name="webview_share_card_scan_hint">扫码阅读原文</string>
     <string name="webview_share_card_footer_article">每日 AI 资讯聚合</string>
     <string name="webview_share_card_footer_quote">摘自原文 · 扫码看上下文</string>
