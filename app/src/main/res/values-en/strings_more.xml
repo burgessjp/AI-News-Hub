@@ -16,8 +16,12 @@
     <string name="more_weekly_subtitle">Weekly highlights and past issues</string>
     <!-- Past issues page -->
     <string name="history_hub_focus_section">Top stories</string>
-    <string name="history_hub_more_dates">More dates</string>
     <string name="history_hub_pick_date">Pick a date</string>
+    <plurals name="history_hub_date_count">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="history_hub_jump_latest">Latest</string>
     <string name="history_hub_summary_window">Per-source summaries keep the last 31 days only; this day shows the overview and top stories</string>
     <string name="more_browse_history_title">Browsing History</string>
     <string name="more_browse_history_subtitle">Pages you\'ve opened</string>

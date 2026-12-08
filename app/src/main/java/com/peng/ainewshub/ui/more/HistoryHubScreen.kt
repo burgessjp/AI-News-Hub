@@ -1,6 +1,8 @@
 package com.peng.ainewshub.ui.more
 
+import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -22,9 +26,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.peng.ainewshub.ui.components.AppBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,8 +47,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -54,15 +63,18 @@ import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.SummaryArchiveViewModel
 import com.peng.ainewshub.ui.UiState
+import com.peng.ainewshub.ui.components.AppBottomSheet
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.LocalFeedQuickAction
-import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
-import com.peng.ainewshub.ui.components.archiveDateLabel
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.TopBarIconButton
 import com.peng.ainewshub.ui.components.rememberReadUrls
+import com.peng.ainewshub.ui.components.weekdayLabel
 import com.peng.ainewshub.ui.overview.BreakingHeroCard
 import com.peng.ainewshub.ui.overview.OverviewArchiveViewModel
 import com.peng.ainewshub.ui.overview.OverviewFooter
@@ -70,8 +82,15 @@ import com.peng.ainewshub.ui.overview.OverviewLead
 import com.peng.ainewshub.ui.overview.SourceListSheet
 import com.peng.ainewshub.ui.overview.SourcePreviewCard
 import com.peng.ainewshub.ui.overview.TopEntryRow
+import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import com.peng.ainewshub.ui.theme.TrackingWide
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /**
  * 「过刊」页 —— 报纸合订本式的历史回看:顶部刊期条选一天,下方同页渲染
@@ -96,7 +115,6 @@ fun HistoryHubScreen(
     onOpenUrl: (url: String, title: String, source: String) -> Unit,
     listState: LazyListState
 ) {
-    val context = LocalContext.current
     // 日期索引(页面级,一次拉取)
     val listVm: OverviewArchiveViewModel = viewModel()
     val datesState by listVm.dates.collectAsStateWithLifecycle()
@@ -161,9 +179,17 @@ fun HistoryHubScreen(
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.history_hub_title),
-                subtitle = date?.let { archiveDateLabel(context, it) },
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = { TopBarBackButton(onClick = onBack) }
+                navigationIcon = { TopBarBackButton(onClick = onBack) },
+                actions = {
+                    if (dates.size > 1) {
+                        TopBarIconButton(
+                            onClick = { showAllDates = true },
+                            icon = Icons.Outlined.CalendarMonth,
+                            contentDescription = stringResource(R.string.history_hub_pick_date)
+                        )
+                    }
+                }
             )
         }
     ) { padding ->
@@ -186,17 +212,8 @@ fun HistoryHubScreen(
                             subtitle = stringResource(R.string.overview_archive_empty_subtitle)
                         )
                     } else {
-                        // 刊期条:近期日期直选 + 尾部「更多」进全量日期弹层
-                        IssueStrip(
-                            dates = dates,
-                            selected = date,
-                            onSelect = { d ->
-                                scope.launch { pagerState.animateScrollToPage(dates.indexOf(d)) }
-                            },
-                            onMore = { showAllDates = true }
-                        )
                         // 日期翻页器:禁用外层横向手势(userScrollEnabled = false),避免与内层
-                        // 「分源速览」横向 LazyRow 抢手势冲突;统一由刊期条与更多日期弹层切刊
+                        // 「分源速览」横向 LazyRow 抢手势冲突;统一由顶栏日历弹层切刊
                         HorizontalPager(
                             state = pagerState,
                             userScrollEnabled = false,
@@ -225,47 +242,125 @@ fun HistoryHubScreen(
         }
     }
 
-    // 全量日期弹层:行 = 相对日期 + 周几(同刊期条词条),选中日高亮
+    // 全量日期弹层:按年月分组的 3 列日期卡片网格(与周刊往期弹层同款纸墨卡片语言)
     if (showAllDates) {
-        AppBottomSheet(onDismissRequest = { showAllDates = false }) {
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 24.dp),
-                modifier = Modifier.fillMaxWidth()
+        HistoryDatePickerSheet(
+            dates = dates,
+            selectedDate = date,
+            onSelect = { selected ->
+                val targetIndex = dates.indexOf(selected)
+                if (targetIndex >= 0) {
+                    scope.launch { pagerState.scrollToPage(targetIndex) }
+                }
+                showAllDates = false
+            },
+            onDismiss = { showAllDates = false }
+        )
+    }
+}
+
+/**
+ * 历史日报全量日期选择弹层 —— 按年月分组的 3 列日期卡片网格(最多 90 天)。
+ *
+ * 与周刊往期弹层共享纸墨风卡片语言:头部「选择日期 + 共 N 天 + 回到最新」,
+ * 网格单元格主行展示相对/月日、副行展示周几,当前选中日以 primary 柔底与描边高亮。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HistoryDatePickerSheet(
+    dates: List<String>,
+    selectedDate: String?,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val latestDate = dates.firstOrNull()
+    val isOnLatest = selectedDate == null || selectedDate == latestDate
+    val grouped = remember(dates) { groupDatesByMonth(dates) }
+
+    AppBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                item(key = "title") {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.history_hub_pick_date),
                         style = AppText.titleSection,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                        color = cs.onSurface
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = pluralStringResource(R.plurals.history_hub_date_count, dates.size, dates.size),
+                        style = AppText.caption,
+                        color = cs.onSurfaceVariant
                     )
                 }
-                itemsIndexed(dates, key = { _, d -> d }) { _, d ->
-                    val selected = d == date
-                    Row(
+                if (!isOnLatest && latestDate != null) {
+                    Text(
+                        text = stringResource(R.string.history_hub_jump_latest),
+                        style = AppText.caption,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.primary,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable {
-                                scope.launch { pagerState.scrollToPage(dates.indexOf(d)) }
-                                showAllDates = false
-                            }
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = archiveDateLabel(context, d),
-                            style = AppText.body,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (selected) {
-                            Text(
-                                text = "✓",
-                                style = AppText.body,
-                                color = MaterialTheme.colorScheme.primary
+                            .clip(CircleShape)
+                            .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                            .border(
+                                width = 0.8.dp,
+                                color = cs.primary.copy(alpha = AppAlpha.badgeOutline),
+                                shape = CircleShape
                             )
+                            .clickable { onSelect(latestDate) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            HairlineDivider(startIndent = 0.dp, endIndent = 0.dp)
+
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+            ) {
+                grouped.forEach { (ym, monthDates) ->
+                    if (ym != null) {
+                        item(key = "ym-$ym") {
+                            Text(
+                                text = formatYearMonth(context, ym),
+                                style = AppText.caption,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurfaceVariant,
+                                letterSpacing = TrackingWide,
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 2.dp)
+                            )
+                        }
+                    }
+                    val rows = monthDates.chunked(3)
+                    items(
+                        items = rows,
+                        key = { row -> "row-${row.first()}" }
+                    ) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            row.forEach { d ->
+                                HistoryDateCard(
+                                    date = d,
+                                    isSelected = d == selectedDate,
+                                    onClick = { onSelect(d) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(3 - row.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -274,57 +369,107 @@ fun HistoryHubScreen(
     }
 }
 
-/** 刊期条直选的近期日期数,余量经「更多」弹层触达(90 天全集)。 */
-private const val STRIP_DATES = 14
-
-/**
- * 刊期条 —— 水平日期 chips(相对日期词条,选中 primary 实底,同关注词 chip 语言)
- * + 尾部「更多日期」入口。选即切,下方日报原地换刊。
- */
+/** 历史日报日期弹层单日卡片 —— 3 列网格单元格(主行相对/月日 + 副行周几)。 */
 @Composable
-private fun IssueStrip(
-    dates: List<String>,
-    selected: String?,
-    onSelect: (String) -> Unit,
-    onMore: () -> Unit
+private fun HistoryDateCard(
+    date: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
+    val shape = MaterialTheme.shapes.small
+    val (dayText, weekText) = remember(date, context) { splitArchiveDate(context, date) }
+    val containerColor = if (isSelected) {
+        cs.primary.copy(alpha = AppAlpha.badgeOverlay)
+    } else {
+        cs.surfaceContainerLow
+    }
+    val borderColor = if (isSelected) cs.primary else cs.outlineVariant
+    val borderWidth = if (isSelected) 1.2.dp else 0.8.dp
+
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(containerColor)
+            .border(borderWidth, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
-        itemsIndexed(dates.take(STRIP_DATES), key = { _, d -> d }) { _, d ->
-            val isSelected = d == selected
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = archiveDateLabel(context, d),
-                style = AppText.bodySmall,
-                fontWeight = if (isSelected) FontWeight.SemiBold else null,
-                color = if (isSelected) cs.onPrimary else cs.onSurfaceVariant,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (isSelected) cs.primary else cs.surfaceContainerHigh)
-                    .clickable { onSelect(d) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            )
-        }
-        item(key = "more") {
-            Text(
-                text = stringResource(R.string.history_hub_more_dates) + " ›",
-                style = AppText.bodySmall,
+                text = dayText,
+                style = AppText.titleCompact,
                 fontWeight = FontWeight.SemiBold,
-                color = cs.primary,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(cs.surfaceContainerHigh)
-                    .clickable(onClick = onMore)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                color = if (isSelected) cs.primary else cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (isSelected) {
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+        if (weekText != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = weekText,
+                style = AppText.caption,
+                color = if (isSelected) cs.onSurface else cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
+
+/** 将倒序的日期列表(YYYY-MM-DD)按年月分组(保持原顺序;非法日期归入 null 组)。 */
+internal fun groupDatesByMonth(dates: List<String>): List<Pair<YearMonth?, List<String>>> {
+    if (dates.isEmpty()) return emptyList()
+    val grouped = LinkedHashMap<YearMonth?, MutableList<String>>()
+    dates.forEach { d ->
+        val ym = runCatching { YearMonth.from(LocalDate.parse(d)) }.getOrNull()
+        grouped.getOrPut(ym) { mutableListOf() }.add(d)
+    }
+    return grouped.entries.map { (ym, list) -> ym to list.toList() }
+}
+
+private fun formatYearMonth(context: Context, ym: YearMonth): String = runCatching {
+    ym.format(
+        DateTimeFormatter.ofPattern(
+            context.getString(R.string.date_fmt_year_month),
+            Locale.getDefault()
+        )
+    )
+}.getOrDefault(ym.toString())
+
+/** 拆分为「今天/昨天/前天/M月d日」与「周X」,供 3 列卡片分两行排布;解析失败返回原串与 null。 */
+private fun splitArchiveDate(context: Context, date: String): Pair<String, String?> = runCatching {
+    val d = LocalDate.parse(date)
+    val days = ChronoUnit.DAYS.between(d, LocalDate.now())
+    val dayText = when (days) {
+        0L -> context.getString(R.string.time_today)
+        1L -> context.getString(R.string.time_yesterday)
+        2L -> context.getString(R.string.time_day_before_yesterday)
+        else -> d.format(
+            DateTimeFormatter.ofPattern(
+                context.getString(R.string.date_fmt_month_day),
+                Locale.getDefault()
+            )
+        )
+    }
+    dayText to weekdayLabel(context, d.dayOfWeek.value)
+}.getOrDefault(date to null)
 
 /**
  * 当日日报主体 —— 单 LazyColumn 自上而下:综述 Hero → 「当日重点」Top10 →

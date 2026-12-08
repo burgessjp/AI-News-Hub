@@ -20,8 +20,11 @@
     <string name="more_weekly_subtitle">每周精选深度综述与往期周刊</string>
     <!-- 过刊页 -->
     <string name="history_hub_focus_section">当日重点</string>
-    <string name="history_hub_more_dates">更多日期</string>
     <string name="history_hub_pick_date">选择日期</string>
+    <plurals name="history_hub_date_count">
+        <item quantity="other">共 %1$d 天</item>
+    </plurals>
+    <string name="history_hub_jump_latest">回到最新</string>
     <string name="history_hub_summary_window">分源摘要仅保留近 31 天,该日仅展示总览与当日重点</string>
     <string name="more_browse_history_title">浏览历史</string>
     <string name="more_browse_history_subtitle">打开过的网页</string>

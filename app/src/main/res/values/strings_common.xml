@@ -97,6 +97,7 @@
     </string-array>
 
     <!-- ===== 日期格式模式(SimpleDateFormat) ===== -->
+    <string name="date_fmt_year_month">yyyy年M月</string>
     <string name="date_fmt_month_day">M月d日</string>
     <string name="date_fmt_month_day_week">M月d日 · E</string>
     <string name="date_fmt_month_day_time">M月d日 HH:mm</string>

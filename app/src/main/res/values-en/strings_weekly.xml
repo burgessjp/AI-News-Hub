@@ -12,4 +12,10 @@
     <string name="weekly_error_title">Failed to load weekly</string>
     <string name="weekly_history_action">Archive</string>
     <string name="weekly_history_sheet_title">Past Issues</string>
+    <plurals name="weekly_history_count">
+        <item quantity="one">%1$d issue</item>
+        <item quantity="other">%1$d issues</item>
+    </plurals>
+    <string name="weekly_latest_badge">Latest</string>
+    <string name="weekly_jump_latest">Latest</string>
 </resources>

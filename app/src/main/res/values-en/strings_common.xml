@@ -90,6 +90,7 @@
     </string-array>
 
     <!-- ===== Date format patterns (SimpleDateFormat) ===== -->
+    <string name="date_fmt_year_month">MMM yyyy</string>
     <string name="date_fmt_month_day">MMM d</string>
     <string name="date_fmt_month_day_week">EEE, MMM d</string>
     <string name="date_fmt_month_day_time">MMM d, HH:mm</string>

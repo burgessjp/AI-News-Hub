@@ -1,10 +1,13 @@
 package com.peng.ainewshub.ui.weekly
 
+import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,13 +22,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.peng.ainewshub.ui.components.AppBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -54,21 +61,20 @@ import com.peng.ainewshub.R
 import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.data.repo.WeeklyDigest
 import com.peng.ainewshub.ui.EmptyState
-import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.ErrorKind
+import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.UiState
+import com.peng.ainewshub.ui.anim.contentRevealTransition
+import com.peng.ainewshub.ui.components.AppBottomSheet
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
-import com.peng.ainewshub.ui.components.TopBarActionPill
-import com.peng.ainewshub.ui.components.TopBarActionStyle
-import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.SectionHeader
-import com.peng.ainewshub.ui.anim.contentRevealTransition
-import com.peng.ainewshub.ui.components.archiveDateLabel
+import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.TopBarIconButton
 import com.peng.ainewshub.ui.components.rememberReadUrls
 import com.peng.ainewshub.ui.summary.sourceAccentOf
 import com.peng.ainewshub.ui.theme.AppAlpha
@@ -76,6 +82,9 @@ import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.ui.theme.TrackingWide
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.Locale
 
@@ -151,30 +160,19 @@ fun WeeklyScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            val context = LocalContext.current
-            // 顶栏即刊期身份:主标题 = 期号,副标题 = 周区间(换刊即时反馈读了哪期);
-            // 正文未就绪(Loading/Error)回落静态页名
-            val issue = (digestState as? UiState.Success)?.data
+            // 顶栏保持静态页名,避免换期/加载时标题与副标题切换造成跳动;
+            // 期号与周区间下沉到每期正文刊头,随翻页自然切换
             AppTopBar(
-                title = issue?.let { stringResource(R.string.weekly_issue_label, it.issueNo) }
-                    ?: stringResource(R.string.weekly_page_title),
-                subtitle = issue?.let {
-                    stringResource(
-                        R.string.weekly_entry_range,
-                        archiveDateLabel(context, it.weekStart),
-                        archiveDateLabel(context, it.weekEnd)
-                    )
-                },
+                title = stringResource(R.string.weekly_page_title),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
                 navigationIcon = { TopBarBackButton(onClick = onBack) },
                 actions = {
-                    // 往期入口统一顶栏胶囊按钮:索引就绪且有多期才显示
+                    // 往期入口图标按钮(与左侧返回键镜像对称):索引就绪且有多期才显示
                     if (dates.size > 1) {
-                        TopBarActionPill(
-                            text = stringResource(R.string.weekly_history_action),
+                        TopBarIconButton(
                             onClick = { showHistory = true },
-                            style = TopBarActionStyle.Primary,
-                            modifier = Modifier.padding(end = 12.dp)
+                            icon = Icons.Outlined.History,
+                            contentDescription = stringResource(R.string.weekly_history_action)
                         )
                     }
                 }
@@ -225,6 +223,7 @@ fun WeeklyScreen(
                                 if (pageWeek != null && pageWeek == week) {
                                     WeeklyIssueContent(
                                         digestState = digestState,
+                                        isLatest = page == 0,
                                         listState = listState,
                                         onRetry = { vm.retryIssue(week) },
                                         onOpenUrl = onOpenUrl
@@ -240,53 +239,213 @@ fun WeeklyScreen(
         }
     }
 
-    // 往期选择弹层:行 = 周一日期(倒序,最新在前,首行即「回到最新」),
-    // 选中 ✓ 高亮(同过刊页「更多日期」弹层行式样)
+    // 往期选择弹层:按年份分组的 2 列期刊卡片网格(期号 + 无周几周区间 + 选中/最新标记)
     if (showHistory) {
-        AppBottomSheet(onDismissRequest = { showHistory = false }) {
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 24.dp),
-                modifier = Modifier.fillMaxWidth()
+        WeeklyHistorySheet(
+            dates = dates,
+            selectedWeek = week,
+            onSelect = { selected ->
+                val targetIndex = dates.indexOf(selected)
+                if (targetIndex >= 0) {
+                    scope.launch { pagerState.scrollToPage(targetIndex) }
+                }
+                showHistory = false
+            },
+            onDismiss = { showHistory = false }
+        )
+    }
+}
+
+/**
+ * 往期周刊选择弹层 —— 按年份分组的 2 列期刊卡片网格。
+ *
+ * 每张卡片展示「期号 + 起止日期区间(不带周几)」,当前选中期用 primary 柔底与描边高亮,
+ * 最新一期带轻角标;当浏览往期时头部右侧提供「回到最新」一键直达。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WeeklyHistorySheet(
+    dates: List<String>,
+    selectedWeek: String?,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val latestWeek = dates.firstOrNull()
+    val isOnLatest = selectedWeek == null || selectedWeek == latestWeek
+    val grouped = remember(dates) { groupWeeksByYear(dates) }
+
+    AppBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // 弹层头部:左主标题 + 期数,右「回到最新」快捷胶囊(仅浏览往期时显示)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                item(key = "history-title") {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.weekly_history_sheet_title),
                         style = AppText.titleSection,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                        color = cs.onSurface
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = pluralStringResource(R.plurals.weekly_history_count, dates.size, dates.size),
+                        style = AppText.caption,
+                        color = cs.onSurfaceVariant
                     )
                 }
-                itemsIndexed(dates, key = { _, w -> w }) { _, w ->
-                    val isSelected = w == week
-                    Row(
+                if (!isOnLatest && latestWeek != null) {
+                    Text(
+                        text = stringResource(R.string.weekly_jump_latest),
+                        style = AppText.caption,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.primary,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable {
-                                scope.launch { pagerState.scrollToPage(dates.indexOf(w)) }
-                                showHistory = false
-                            }
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = archiveDateLabel(LocalContext.current, w),
-                            style = AppText.body,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (isSelected) {
-                            Text(
-                                text = "✓",
-                                style = AppText.body,
-                                color = MaterialTheme.colorScheme.primary
+                            .clip(CircleShape)
+                            .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                            .border(
+                                width = 0.8.dp,
+                                color = cs.primary.copy(alpha = AppAlpha.badgeOutline),
+                                shape = CircleShape
                             )
+                            .clickable { onSelect(latestWeek) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            HairlineDivider(startIndent = 0.dp, endIndent = 0.dp)
+
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+            ) {
+                grouped.forEach { (year, weeks) ->
+                    if (year != null) {
+                        item(key = "year-$year") {
+                            Text(
+                                text = year.toString(),
+                                style = AppText.caption,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurfaceVariant,
+                                letterSpacing = TrackingWide,
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 2.dp)
+                            )
+                        }
+                    }
+                    val rows = weeks.chunked(2)
+                    items(
+                        items = rows,
+                        key = { row -> "row-${row.first()}" }
+                    ) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            row.forEach { weekStart ->
+                                WeeklyIssueCard(
+                                    weekStart = weekStart,
+                                    rangeLabel = formatWeeklyRange(context, weekStart),
+                                    issueNo = weeklyIssueNo(weekStart),
+                                    isSelected = weekStart == selectedWeek,
+                                    isLatest = weekStart == latestWeek,
+                                    onClick = { onSelect(weekStart) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (row.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * 往期弹层内的单期期刊卡片 —— 2 列网格单元格。
+ * 顶行:期号 + 选中勾选 / 最新角标;底行:起止日期区间(无周几)。
+ */
+@Composable
+private fun WeeklyIssueCard(
+    weekStart: String,
+    rangeLabel: String,
+    issueNo: Int?,
+    isSelected: Boolean,
+    isLatest: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.small
+    val containerColor = if (isSelected) {
+        cs.primary.copy(alpha = AppAlpha.badgeOverlay)
+    } else {
+        cs.surfaceContainerLow
+    }
+    val borderColor = if (isSelected) cs.primary else cs.outlineVariant
+    val borderWidth = if (isSelected) 1.2.dp else 0.8.dp
+
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(containerColor)
+            .border(borderWidth, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = issueNo?.let { stringResource(R.string.weekly_issue_label, it) } ?: weekStart,
+                style = AppText.titleCompact,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isSelected) cs.primary else cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (isLatest) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.weekly_latest_badge),
+                    style = AppText.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.primary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                )
+            }
+            if (isSelected) {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = rangeLabel,
+            style = AppText.bodySmall,
+            color = if (isSelected) cs.onSurface else cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -302,6 +461,7 @@ fun WeeklyScreen(
 @Composable
 private fun WeeklyIssueContent(
     digestState: UiState<WeeklyDigest>,
+    isLatest: Boolean,
     listState: LazyListState,
     onRetry: () -> Unit,
     onOpenUrl: (url: String, title: String, source: String) -> Unit
@@ -339,8 +499,9 @@ private fun WeeklyIssueContent(
             is UiState.Success -> {
                 val digest = s.data
 
-                // ===== 刊头元数据注记(覆盖天数 / 生成时刻) =====
+                // ===== 刊头(期号 + 无周几周区间 + 覆盖天数 / 生成时刻) =====
                 item(key = "weekly-head", contentType = "lead") {
+                    val rangeText = formatWeeklyRange(context, digest.weekStart, digest.weekEnd)
                     val metaText = buildList {
                         if (digest.coverageDays in 1..6) {
                             add(stringResource(R.string.weekly_coverage_partial, digest.coverageDays))
@@ -349,15 +510,53 @@ private fun WeeklyIssueContent(
                             add(stringResource(R.string.weekly_generated_at, formatIssueClock(digest.generatedAt)))
                         }
                     }.joinToString(" · ")
-                    if (metaText.isNotBlank()) {
-                        Text(
-                            text = metaText,
-                            style = AppText.caption,
-                            color = cs.onSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 2.dp)
-                        )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (digest.issueNo > 0) {
+                                Text(
+                                    text = stringResource(R.string.weekly_issue_label, digest.issueNo),
+                                    style = AppText.titleItem,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface
+                                )
+                                if (isLatest) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.weekly_latest_badge),
+                                        style = AppText.caption,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.primary,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Spacer(Modifier.weight(1f))
+                            }
+                            Text(
+                                text = rangeText,
+                                style = AppText.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (metaText.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = metaText,
+                                style = AppText.caption,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
@@ -546,3 +745,50 @@ private fun WeeklyItemRow(
 /** 生成时刻格式化为「MM-dd HH:mm」(周刊跨天阅读,带日期比纯 HH:mm 明确)。 */
 private fun formatIssueClock(ms: Long): String =
     runCatching { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(ms)) }.getOrDefault("")
+
+/** 与流水线 `scripts/weekly_digest.py` 的 WEEKLY_EPOCH 对齐:用于往期列表在未拉正文前确定性推算期号。 */
+private val WEEKLY_EPOCH: LocalDate = LocalDate.of(2026, 9, 21)
+
+/** 周一日期(YYYY-MM-DD) → 期号(纪元周 = 第 1 期;早于纪元或非法日期返回 null)。 */
+internal fun weeklyIssueNo(weekStart: String): Int? = runCatching {
+    val d = LocalDate.parse(weekStart)
+    val days = ChronoUnit.DAYS.between(WEEKLY_EPOCH, d)
+    if (days < 0) null else (days / 7L).toInt() + 1
+}.getOrNull()
+
+/** 周一日期(YYYY-MM-DD) → 对应周日日期(YYYY-MM-DD);解析失败返回 null。 */
+internal fun weeklyEndDate(weekStart: String): String? = runCatching {
+    LocalDate.parse(weekStart).plusDays(6).toString()
+}.getOrNull()
+
+/** 周刊日期格式化(不带周几):「M月d日」/ "MMM d",解析失败原样返回。 */
+private fun formatWeeklyDate(context: Context, date: String): String = runCatching {
+    LocalDate.parse(date).format(
+        DateTimeFormatter.ofPattern(
+            context.getString(R.string.date_fmt_month_day),
+            Locale.getDefault()
+        )
+    )
+}.getOrDefault(date)
+
+/** 周区间格式化(不带周几):「4月6日 – 4月12日」/ "Apr 6 – Apr 12"。 */
+private fun formatWeeklyRange(context: Context, weekStart: String, weekEnd: String? = null): String {
+    val startLabel = formatWeeklyDate(context, weekStart)
+    val resolvedEnd = weekEnd?.takeIf { it.isNotBlank() } ?: weeklyEndDate(weekStart)
+    return if (resolvedEnd != null) {
+        context.getString(R.string.weekly_entry_range, startLabel, formatWeeklyDate(context, resolvedEnd))
+    } else {
+        startLabel
+    }
+}
+
+/** 将倒序的周一日期列表按年份分组(保持原顺序;解析失败的日期归入 null 组)。 */
+internal fun groupWeeksByYear(dates: List<String>): List<Pair<Int?, List<String>>> {
+    if (dates.isEmpty()) return emptyList()
+    val grouped = LinkedHashMap<Int?, MutableList<String>>()
+    dates.forEach { date ->
+        val year = runCatching { LocalDate.parse(date).year }.getOrNull()
+        grouped.getOrPut(year) { mutableListOf() }.add(date)
+    }
+    return grouped.entries.map { (year, list) -> year to list.toList() }
+}
