@@ -81,6 +81,111 @@ suspend fun evaluateJs(webView: WebView, js: String): String? =
     }
 
 /**
+ * Readability 解析前的克隆 DOM 预处理脚本：
+ *  1. 还原常见懒加载图片属性（`data-src`/`data-original`/`data-actualsrc` 等，覆盖微信 `mmbiz.qpic.cn`
+ *     无扩展名 URL 与 `data:image/svg+xml` 占位图场景，弥补 Readability `_fixLazyImages` 漏处理）；
+ *  2. 还原 `<source data-srcset>` 及紧邻 `<noscript>` 内的降级 `<img>`；
+ *  3. 规范化图片相对路径为绝对 URL，并移除懒加载占位引起的 `visibility: hidden` / `hidden` / `loading="lazy"`，
+ *     避免后台离屏 WebView（未滚动且禁图）提取快照时图片被 Readability `_isProbablyVisible` 误删。
+ */
+internal const val READER_PREPROCESS_IMAGES_JS: String = """
+    function normalizeUrl(raw, baseUri) {
+      if (!raw) return '';
+      var trimmed = String(raw).trim();
+      if (!trimmed || /^(?:data:|javascript:|about:|blob:)/i.test(trimmed)) return '';
+      try { return new URL(trimmed, baseUri).href; } catch (e) { return trimmed; }
+    }
+    function isPlaceholderSrc(src, pageHref) {
+      if (!src) return true;
+      var s = String(src).trim();
+      if (!s) return true;
+      if (/^(?:data:|javascript:|about:blank)/i.test(s)) return true;
+      if (pageHref && s === pageHref) return true;
+      return false;
+    }
+    function pickLazyAttr(el, attrs) {
+      for (var i = 0; i < attrs.length; i++) {
+        var v = el.getAttribute(attrs[i]);
+        if (v && v.trim() && !/^(?:data:|javascript:|about:)/i.test(v.trim())) {
+          return v.trim();
+        }
+      }
+      return '';
+    }
+    function extractNoscriptImgSrc(el, baseUri) {
+      var siblings = [el.nextElementSibling, el.previousElementSibling];
+      for (var i = 0; i < siblings.length; i++) {
+        var sib = siblings[i];
+        if (!sib || sib.tagName !== 'NOSCRIPT') continue;
+        var html = sib.textContent || sib.innerHTML || '';
+        var m = html.match(/<img[^>]+src\s*=\s*["']([^"']+)["']/i);
+        if (m && m[1]) {
+          var abs = normalizeUrl(m[1], baseUri);
+          if (abs) return abs;
+        }
+      }
+      return '';
+    }
+    function preprocessLazyImages(doc, baseUri, pageHref) {
+      var jsContent = doc.getElementById('js_content');
+      if (jsContent && jsContent.style && jsContent.style.visibility === 'hidden') {
+        jsContent.style.visibility = '';
+      }
+      var lazySrcAttrs = [
+        'data-src', 'data-original', 'data-actualsrc', 'data-lazy-src',
+        'data-lazy', 'data-url', 'data-echo', 'data-hi-res-src',
+        'data-img', 'data-image-src', 'data-original-src', 'data-lazyload',
+        'data-src-retina', 'data-ks-lazyload'
+      ];
+      var lazySrcsetAttrs = ['data-srcset', 'data-lazy-srcset', 'data-original-srcset'];
+      var imgs = doc.querySelectorAll('img');
+      for (var i = 0; i < imgs.length; i++) {
+        var img = imgs[i];
+        var rawSrc = img.getAttribute('src') || '';
+        var lazySrc = pickLazyAttr(img, lazySrcAttrs);
+        var resolvedSrc = '';
+        if (lazySrc && isPlaceholderSrc(rawSrc, pageHref)) {
+          resolvedSrc = normalizeUrl(lazySrc, baseUri);
+        } else if (!isPlaceholderSrc(rawSrc, pageHref)) {
+          resolvedSrc = normalizeUrl(rawSrc, baseUri);
+        } else if (lazySrc) {
+          resolvedSrc = normalizeUrl(lazySrc, baseUri);
+        } else {
+          resolvedSrc = extractNoscriptImgSrc(img, baseUri);
+        }
+        if (resolvedSrc) {
+          img.setAttribute('src', resolvedSrc);
+        }
+        var rawSrcset = img.getAttribute('srcset') || '';
+        if (!rawSrcset || rawSrcset === 'null' || /^data:/i.test(rawSrcset.trim())) {
+          var lazySrcset = pickLazyAttr(img, lazySrcsetAttrs);
+          if (lazySrcset) img.setAttribute('srcset', lazySrcset);
+        }
+        var hasValidImg = !isPlaceholderSrc(img.getAttribute('src'), pageHref) ||
+          !!(img.getAttribute('srcset') && img.getAttribute('srcset') !== 'null');
+        if (hasValidImg) {
+          img.removeAttribute('hidden');
+          img.removeAttribute('loading');
+          if (img.style) {
+            if (img.style.visibility === 'hidden') img.style.visibility = '';
+            if (img.style.opacity === '0') img.style.opacity = '';
+            if (lazySrc && img.style.display === 'none') img.style.display = '';
+          }
+        }
+      }
+      var sources = doc.querySelectorAll('picture source');
+      for (var j = 0; j < sources.length; j++) {
+        var source = sources[j];
+        var curSrcset = source.getAttribute('srcset') || '';
+        if (!curSrcset || /^data:/i.test(curSrcset.trim())) {
+          var lss = pickLazyAttr(source, lazySrcsetAttrs);
+          if (lss) source.setAttribute('srcset', lss);
+        }
+      }
+    }
+"""
+
+/**
  * 在当前页 DOM 上跑 Readability,解析出正文。返回 null 表示该页不是文章页
  * (或页面结构不兼容),调用方据此提示「未能提取正文」。
  */
@@ -88,7 +193,10 @@ suspend fun extractReaderArticle(webView: WebView, readabilityJs: String): Reade
     val extractJs = """
         ;(function(){
           try {
-            var article = new Readability(document.cloneNode(true)).parse();
+            $READER_PREPROCESS_IMAGES_JS
+            var cloned = document.cloneNode(true);
+            preprocessLazyImages(cloned, document.baseURI || location.href, location.href);
+            var article = new Readability(cloned).parse();
             if (!article || !article.content) return null;
             return JSON.stringify({
               title: article.title || '',
@@ -132,6 +240,7 @@ fun buildReaderHtml(article: ReaderArticle): String {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
 <title>${htmlEscape(article.title)}</title>
 <style>
 :root { color-scheme: light dark; --fg:#1B1A17; --bg:#FBFAF7; --muted:#57534A;

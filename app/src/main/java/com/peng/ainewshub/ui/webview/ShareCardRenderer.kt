@@ -164,7 +164,7 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     val normalizedQuote = if (summary == null) data.quote?.let { normalizeSelectionQuote(it) } else null
     val articleTitleText = data.title.trim().ifBlank { displayHost.ifBlank { cleanUrl } }
 
-    // AI 总结卡片版式预排布局
+    // AI 总结卡片版式预排布局（内容完整渲染，不截断行数或条目数）
     val summaryTitleLayout = if (summary != null) {
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = fgColor
@@ -175,7 +175,7 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
             text = articleTitleText,
             paint = titlePaint,
             width = contentWidth,
-            maxLines = 3,
+            maxLines = Int.MAX_VALUE,
             lineSpacingMult = 1.32f
         )
     } else null
@@ -192,7 +192,7 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
             text = summary.tldr.trim(),
             paint = tldrPaint,
             width = (contentWidth - summaryTldrPaddingH * 2 - 8f).toInt(),
-            maxLines = 4,
+            maxLines = Int.MAX_VALUE,
             lineSpacingMult = 1.48f
         )
     } else null
@@ -204,12 +204,12 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
             textSize = 31f
             typeface = serifNormal
         }
-        summary.keyPoints.take(5).map { point ->
+        summary.keyPoints.filter { it.isNotBlank() }.map { point ->
             buildStaticLayout(
-                text = buildInlineBoldSpannable(point),
+                text = buildInlineBoldSpannable(point.trim()),
                 paint = pointPaint,
                 width = (contentWidth - summaryBulletIndent).toInt(),
-                maxLines = 3,
+                maxLines = Int.MAX_VALUE,
                 lineSpacingMult = 1.46f
             )
         }
@@ -217,20 +217,32 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
 
     val summaryInsightPaddingH = 26f
     val summaryInsightPaddingV = 20f
-    val summaryInsightLayout = if (summary != null && summary.isStructured && summary.contextNotes.isNotEmpty()) {
+    val summaryInsightGap = 16f
+    val summaryInsightBulletIndent = 26f
+    val summaryInsightNotes = if (summary != null && summary.isStructured) {
+        summary.contextNotes.map { it.trim() }.filter { it.isNotEmpty() }
+    } else emptyList()
+    val summaryInsightShowDash = summaryInsightNotes.size > 1
+    val summaryInsightLayouts = if (summaryInsightNotes.isNotEmpty()) {
         val insightPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = fgColor
             textSize = 29f
             typeface = serifNormal
         }
-        buildStaticLayout(
-            text = buildInlineBoldSpannable(summary.contextNotes.first()),
-            paint = insightPaint,
-            width = (contentWidth - summaryInsightPaddingH * 2).toInt(),
-            maxLines = 3,
-            lineSpacingMult = 1.46f
-        )
-    } else null
+        val insightWidth = (
+            contentWidth - summaryInsightPaddingH * 2 -
+                if (summaryInsightShowDash) summaryInsightBulletIndent else 0f
+            ).toInt()
+        summaryInsightNotes.map { note ->
+            buildStaticLayout(
+                text = buildInlineBoldSpannable(note),
+                paint = insightPaint,
+                width = insightWidth,
+                maxLines = Int.MAX_VALUE,
+                lineSpacingMult = 1.46f
+            )
+        }
+    } else emptyList()
 
     val summaryFallbackLayout = if (summary != null && !summary.isStructured && summary.fallbackText.isNotBlank()) {
         val fallbackPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -242,7 +254,7 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
             text = summary.fallbackText.trim(),
             paint = fallbackPaint,
             width = contentWidth,
-            maxLines = 10,
+            maxLines = Int.MAX_VALUE,
             lineSpacingMult = 1.48f
         )
     } else null
@@ -357,11 +369,13 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
         summaryCursorY += 32f
     }
     val summaryInsightTopY = summaryCursorY
-    val summaryInsightBoxH = if (summaryInsightLayout != null) {
+    val summaryInsightBoxH = if (summaryInsightLayouts.isNotEmpty()) {
         val labelBlock = if (data.summaryInsightLabel.isNotBlank()) summarySectionLabelH + 10f else 0f
-        labelBlock + summaryInsightLayout.height + summaryInsightPaddingV * 2
+        val notesHeight = summaryInsightLayouts.sumOf { it.height }.toFloat() +
+            (summaryInsightLayouts.size - 1).coerceAtLeast(0) * summaryInsightGap
+        labelBlock + notesHeight + summaryInsightPaddingV * 2
     } else 0f
-    if (summaryInsightLayout != null) {
+    if (summaryInsightLayouts.isNotEmpty()) {
         summaryCursorY += summaryInsightBoxH
     }
     val summaryFallbackTopY = summaryCursorY
@@ -546,7 +560,7 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
             }
         }
 
-        if (summaryInsightLayout != null) {
+        if (summaryInsightLayouts.isNotEmpty()) {
             val insightRect = RectF(
                 CONTENT_PADDING_X,
                 summaryInsightTopY,
@@ -569,10 +583,24 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
                 )
                 innerY += summarySectionLabelH + 10f
             }
-            canvas.save()
-            canvas.translate(CONTENT_PADDING_X + summaryInsightPaddingH, innerY)
-            summaryInsightLayout.draw(canvas)
-            canvas.restore()
+            val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentColor
+                textSize = 29f
+                typeface = serifBold
+            }
+            summaryInsightLayouts.forEachIndexed { idx, layout ->
+                val textX = CONTENT_PADDING_X + summaryInsightPaddingH +
+                    if (summaryInsightShowDash) summaryInsightBulletIndent else 0f
+                if (summaryInsightShowDash) {
+                    canvas.drawText("–", CONTENT_PADDING_X + summaryInsightPaddingH, innerY + 28f, dashPaint)
+                }
+                canvas.save()
+                canvas.translate(textX, innerY)
+                layout.draw(canvas)
+                canvas.restore()
+                innerY += layout.height
+                if (idx < summaryInsightLayouts.lastIndex) innerY += summaryInsightGap
+            }
         }
 
         if (summaryFallbackLayout != null) {
@@ -746,8 +774,12 @@ private fun buildStaticLayout(
     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
     .setLineSpacing(0f, lineSpacingMult)
     .setIncludePad(false)
-    .setMaxLines(maxLines)
-    .setEllipsize(TextUtils.TruncateAt.END)
+    .apply {
+        if (maxLines < Int.MAX_VALUE) {
+            setMaxLines(maxLines)
+            setEllipsize(TextUtils.TruncateAt.END)
+        }
+    }
     .build()
 
 /** 将 `**小标题**` 转为 Android Spannable 粗体,供 Canvas StaticLayout 渲染。 */

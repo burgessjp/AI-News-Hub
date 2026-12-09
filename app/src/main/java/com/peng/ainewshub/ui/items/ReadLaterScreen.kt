@@ -376,6 +376,7 @@ private fun ReadLaterRow(
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val externalSourceLabel = stringResource(R.string.read_later_source_external)
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = {
             if (it == SwipeToDismissBoxValue.EndToStart) {
@@ -410,7 +411,12 @@ private fun ReadLaterRow(
         },
         enableDismissFromStartToEnd = false
     ) {
-        Row(
+        val sourceLabel = remember(entity.host, entity.source, externalSourceLabel) {
+            resolveReadLaterSourceLabel(entity.host, entity.source, externalSourceLabel)
+        }
+        val progressDisplay = resolveReadLaterProgress(visited, progress)
+
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(functionalCardColor())
@@ -419,126 +425,138 @@ private fun ReadLaterRow(
                     indication = androidx.compose.material3.ripple(),
                     onClick = onClick
                 )
-                .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 8.dp)
         ) {
-            // 未读状态指示点：未打开过为实心主色点，已读过为淡色轮廓点
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (!visited) cs.primary else cs.outlineVariant.copy(alpha = AppAlpha.hairlineOverlay)
-                    )
-            )
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = entity.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (visited) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
+            // 第一层（眉标）：未读圆点 + 唯一来源标识 + 时间（左），阅读进度（右，仅阅读中/已读完显示）
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (entity.host.isNotBlank()) {
-                        ReadLaterMetaText(entity.host, modifier = Modifier.weight(1f, fill = false))
-                        ReadLaterMetaDot()
+                    if (!visited) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(cs.primary)
+                        )
                     }
-                    if (!entity.source.isNullOrBlank()) {
-                        ReadLaterMetaText(entity.source)
+                    if (sourceLabel.isNotEmpty()) {
+                        ReadLaterMetaText(sourceLabel, modifier = Modifier.weight(1f, fill = false))
                         ReadLaterMetaDot()
                     }
                     ReadLaterMetaText(formatReadLaterTime(context, entity.addedAt))
-                    when (val display = resolveReadLaterProgress(visited, progress)) {
-                        ReadLaterProgressDisplay.Unread -> Unit
-                        ReadLaterProgressDisplay.Zero -> {
-                            ReadLaterMetaDot()
-                            Text(
-                                text = stringResource(R.string.read_later_progress_zero),
-                                style = AppText.caption,
-                                fontWeight = FontWeight.Medium,
-                                color = cs.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                        is ReadLaterProgressDisplay.InProgress -> {
-                            ReadLaterMetaDot()
-                            Text(
-                                text = stringResource(R.string.read_later_progress, display.percent),
-                                style = AppText.caption,
-                                fontWeight = FontWeight.Medium,
-                                color = cs.primary,
-                                maxLines = 1
-                            )
-                        }
-                        ReadLaterProgressDisplay.Finished -> {
-                            ReadLaterMetaDot()
-                            Text(
-                                text = stringResource(R.string.read_later_progress_finished),
-                                style = AppText.caption,
-                                fontWeight = FontWeight.Medium,
-                                color = cs.primary,
-                                maxLines = 1
-                            )
-                        }
+                }
+                when (progressDisplay) {
+                    is ReadLaterProgressDisplay.InProgress -> {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.read_later_progress, progressDisplay.percent),
+                            style = AppText.caption,
+                            fontWeight = FontWeight.Medium,
+                            color = cs.primary,
+                            maxLines = 1
+                        )
                     }
-                    if (hasSnapshot) {
-                        SnapshotSavedBadge(modifier = Modifier.padding(start = 6.dp))
+                    ReadLaterProgressDisplay.Finished -> {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.read_later_progress_finished),
+                            style = AppText.caption,
+                            fontWeight = FontWeight.Medium,
+                            color = cs.primary,
+                            maxLines = 1
+                        )
                     }
+                    ReadLaterProgressDisplay.Unread,
+                    ReadLaterProgressDisplay.Zero -> Unit
                 }
             }
 
-            // 快捷操作：AI 总结复看（若已有）+ 转入收藏 + 标为已读并移出
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (hasSummary && onOpenSummary != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onOpenSummary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "✦",
-                            style = AppText.titleItem,
-                            color = cs.primary
-                        )
+            Spacer(Modifier.height(6.dp))
+
+            // 第二层（主体）：通栏标题，避免被右侧按钮或元信息挤压
+            Text(
+                text = entity.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (visited) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(6.dp))
+
+            // 第三层（底栏）：左放离线快照 / AI 总结状态徽章，右放转入收藏与标为已读快捷操作
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (hasSnapshot) {
+                        SnapshotSavedBadge()
+                    }
+                    if (hasSummary && onOpenSummary != null) {
+                        val badgeShape = MaterialTheme.shapes.extraSmall
+                        Box(
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                                .border(0.5.dp, cs.primary.copy(alpha = AppAlpha.badgeOutline), badgeShape)
+                                .clickable(onClick = onOpenSummary)
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.webview_action_summary),
+                                style = AppText.caption,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.primary,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onMoveToFavorites),
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.StarOutline,
-                        contentDescription = stringResource(R.string.read_later_action_move_favorite),
-                        tint = cs.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onMarkDone),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.CheckCircleOutline,
-                        contentDescription = stringResource(R.string.read_later_action_done),
-                        tint = cs.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onMoveToFavorites),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.StarOutline,
+                            contentDescription = stringResource(R.string.read_later_action_move_favorite),
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onMarkDone),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircleOutline,
+                            contentDescription = stringResource(R.string.read_later_action_done),
+                            tint = cs.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -588,6 +606,28 @@ private fun ReadLaterMetaDot() {
         style = AppText.caption,
         color = MaterialTheme.colorScheme.outlineVariant
     )
+}
+
+/**
+ * 解析稍后读卡片的唯一来源标识，避免同时堆叠域名与「外部链接」造成信息冗余：
+ *  - App 内聚合源（如 HackerNews / GitHub Trending）优先展示源名；
+ *  - 外部分享/手动添加链接（「外部链接」/ Shared link 或无源名）优先展示域名。
+ */
+internal fun resolveReadLaterSourceLabel(
+    host: String,
+    source: String?,
+    externalSourceLabel: String
+): String {
+    val cleanSource = source?.trim().orEmpty()
+    val cleanHost = host.trim()
+    val isExternalPlaceholder = cleanSource.equals(externalSourceLabel, ignoreCase = true) ||
+        cleanSource.equals("外部链接", ignoreCase = true) ||
+        cleanSource.equals("Shared link", ignoreCase = true)
+    return when {
+        cleanSource.isNotEmpty() && !isExternalPlaceholder -> cleanSource
+        cleanHost.isNotEmpty() -> cleanHost
+        else -> cleanSource
+    }
 }
 
 /** 稍后读条目进度展示态：未读不标 / 已打开未滑动标 0% / 阅读中标百分比 / 到达底端标「已读完」。 */

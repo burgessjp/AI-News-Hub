@@ -24,11 +24,22 @@ class ReaderModeTest {
             )
         )
         assertTrue(html.contains("""data-tr-mode="bilingual""""))
+        assertTrue(html.contains("""<meta name="referrer" content="no-referrer">"""))
         assertTrue(html.contains(".ainewshub-tr"))
         assertTrue(html.contains("""body[data-tr-mode="translated"]"""))
         assertTrue(html.contains("""body[data-tr-mode="original"]"""))
         assertTrue(html.contains("AI &lt;script&gt;alert(1)&lt;/script&gt; &amp; News"))
         assertFalse(html.contains("<script>alert(1)</script>"))
+    }
+
+    @Test
+    fun `READER_PREPROCESS_IMAGES_JS 覆盖微信与通用懒加载图片还原逻辑`() {
+        assertTrue(READER_PREPROCESS_IMAGES_JS.contains("data-src"))
+        assertTrue(READER_PREPROCESS_IMAGES_JS.contains("data-original"))
+        assertTrue(READER_PREPROCESS_IMAGES_JS.contains("data-actualsrc"))
+        assertTrue(READER_PREPROCESS_IMAGES_JS.contains("data-srcset"))
+        assertTrue(READER_PREPROCESS_IMAGES_JS.contains("js_content"))
+        assertTrue(READER_PREPROCESS_IMAGES_JS.contains("NOSCRIPT"))
     }
 
     @Test

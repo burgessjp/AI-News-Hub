@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -210,27 +211,46 @@ internal fun ShareSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 杂志卡片预览框
+            // 杂志卡片预览框（长图支持框内纵向滚动浏览完整内容，短图居中适配）
             val bmp = cardBitmap
+            val isTallCard = bmp != null && (summary != null || bmp.height > bmp.width * 1.35f)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 180.dp, max = if (summary != null) 360.dp else 300.dp)
+                    .heightIn(min = 180.dp, max = if (summary != null) 420.dp else 300.dp)
                     .clip(MaterialTheme.shapes.medium)
                     .background(cs.surfaceContainerLow)
                     .border(1.dp, cs.outlineVariant, MaterialTheme.shapes.medium)
                     .padding(10.dp),
-                contentAlignment = Alignment.Center
+                contentAlignment = if (isTallCard) Alignment.TopCenter else Alignment.Center
             ) {
                 if (bmp != null) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = stringResource(R.string.webview_share_card_preview_cd),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.small)
-                    )
+                    if (isTallCard) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = stringResource(R.string.webview_share_card_preview_cd),
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(bmp.width.toFloat() / bmp.height.toFloat())
+                                    .clip(MaterialTheme.shapes.small)
+                            )
+                        }
+                    } else {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = stringResource(R.string.webview_share_card_preview_cd),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                        )
+                    }
                 } else {
                     LoadingState()
                 }

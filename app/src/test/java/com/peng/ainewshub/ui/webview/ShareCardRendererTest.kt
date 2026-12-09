@@ -103,6 +103,65 @@ class ShareCardRendererTest {
     }
 
     @Test
+    fun `AI 总结卡片包含多条要点与多条洞察时不截断且高度随内容完整伸展`() {
+        val fivePoints = ShareCardData(
+            title = "AI 总结完整渲染测试",
+            url = "https://example.com/summary",
+            source = "HackerNews",
+            excerpt = null,
+            dateLabel = "2026.12.09",
+            brandLabel = "AI HubReader",
+            scanHint = "扫码阅读原文",
+            summary = com.peng.ainewshub.data.repo.ArticleSummary(
+                tldr = "核心结论第一行\n核心结论第二行",
+                keyPoints = (1..5).map { "**要点 $it**：内容说明" },
+                contextNotes = listOf("第一条洞察")
+            ),
+            summaryBadgeLabel = "✦ AI 总结",
+            summaryTldrLabel = "核心结论",
+            summaryPointsLabel = "核心要点",
+            summaryInsightLabel = "✦ AI 洞察"
+        )
+        val eightPoints = fivePoints.copy(
+            summary = fivePoints.summary!!.copy(
+                keyPoints = (1..8).map { "**要点 $it**：内容说明" }
+            )
+        )
+        val multiInsights = eightPoints.copy(
+            summary = eightPoints.summary!!.copy(
+                contextNotes = listOf("第一条洞察", "第二条洞察", "第三条洞察")
+            )
+        )
+        val shortFallback = fivePoints.copy(
+            summary = com.peng.ainewshub.data.repo.ArticleSummary(
+                tldr = "",
+                keyPoints = emptyList(),
+                contextNotes = emptyList(),
+                fallbackText = (1..6).joinToString("\n") { "第 $it 行" }
+            )
+        )
+        val longFallback = fivePoints.copy(
+            summary = com.peng.ainewshub.data.repo.ArticleSummary(
+                tldr = "",
+                keyPoints = emptyList(),
+                contextNotes = emptyList(),
+                fallbackText = (1..15).joinToString("\n") { "第 $it 行" }
+            )
+        )
+
+        val bmpFive = renderShareCard(fivePoints, darkStyle = false)
+        val bmpEight = renderShareCard(eightPoints, darkStyle = false)
+        val bmpMultiInsights = renderShareCard(multiInsights, darkStyle = false)
+        val bmpShortFallback = renderShareCard(shortFallback, darkStyle = false)
+        val bmpLongFallback = renderShareCard(longFallback, darkStyle = false)
+
+        assertEquals(1080, bmpMultiInsights.width)
+        assertTrue("超过 5 条要点不应截断", bmpEight.height > bmpFive.height)
+        assertTrue("多条 AI 洞察不应只取首条", bmpMultiInsights.height > bmpEight.height)
+        assertTrue("超过 10 行非结构化总结不应截断", bmpLongFallback.height > bmpShortFallback.height)
+    }
+
+    @Test
     fun `外部链接占位来源与底栏副文案开关均能正常渲染`() {
         val withSubtitle = ShareCardData(
             title = "一篇从外部浏览器分享进来的技术长文",

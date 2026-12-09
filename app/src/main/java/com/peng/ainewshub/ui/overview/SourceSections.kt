@@ -236,6 +236,8 @@ internal fun SourceListSheet(
                         accent = accent,
                         isRead = item.url.isNotBlank() && item.url in readUrls,
                         onClick = {
+                            // 先关闭弹层再推入 WebView，避免返回预测手势期间底层页面恢复弹层抢占焦点打断手势
+                            onDismiss()
                             onOpenUrl(item.url, item.title, SummaryRepository.titleOf(context, source))
                         },
                         onLongClick = if (onLongClickItem != null && item.url.isNotBlank()) {

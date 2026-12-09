@@ -2,6 +2,7 @@ package com.peng.ainewshub.ui.webview
 
 import com.peng.ainewshub.ui.items.ReadLaterProgressDisplay
 import com.peng.ainewshub.ui.items.resolveReadLaterProgress
+import com.peng.ainewshub.ui.items.resolveReadLaterSourceLabel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -74,5 +75,29 @@ class ReadingProgressTest {
         assertEquals(ReadLaterProgressDisplay.Finished, resolveReadLaterProgress(visited = true, progress = 99))
         assertEquals(ReadLaterProgressDisplay.Finished, resolveReadLaterProgress(visited = true, progress = 100))
         assertEquals(ReadLaterProgressDisplay.Finished, resolveReadLaterProgress(visited = true, progress = 150))
+    }
+
+    @Test
+    fun `稍后读来源标识去重：聚合源优先源名，外部链接优先域名`() {
+        assertEquals(
+            "HackerNews",
+            resolveReadLaterSourceLabel(host = "openrouter.ai", source = "HackerNews", externalSourceLabel = "外部链接")
+        )
+        assertEquals(
+            "mp.weixin.qq.com",
+            resolveReadLaterSourceLabel(host = "mp.weixin.qq.com", source = "外部链接", externalSourceLabel = "外部链接")
+        )
+        assertEquals(
+            "x.com",
+            resolveReadLaterSourceLabel(host = "x.com", source = "Shared link", externalSourceLabel = "外部链接")
+        )
+        assertEquals(
+            "developer.android.com",
+            resolveReadLaterSourceLabel(host = "developer.android.com", source = null, externalSourceLabel = "外部链接")
+        )
+        assertEquals(
+            "外部链接",
+            resolveReadLaterSourceLabel(host = "", source = "外部链接", externalSourceLabel = "外部链接")
+        )
     }
 }
