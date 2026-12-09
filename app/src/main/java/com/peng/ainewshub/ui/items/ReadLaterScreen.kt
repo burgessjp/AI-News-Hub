@@ -38,10 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -82,6 +79,7 @@ import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppDialog
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.DampedSwipeActionBox
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.SnapshotSavedBadge
 import com.peng.ainewshub.ui.components.TopBarBackButton
@@ -377,39 +375,16 @@ private fun ReadLaterRow(
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val externalSourceLabel = stringResource(R.string.read_later_source_external)
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = {
-            if (it == SwipeToDismissBoxValue.EndToStart) {
-                onMarkDone()
-                true
-            } else false
-        },
-        positionalThreshold = { distance -> distance * 0.5f }
-    )
 
-    SwipeToDismissBox(
-        state = dismissState,
+    DampedSwipeActionBox(
+        actionLabel = stringResource(R.string.read_later_action_done),
+        activeContainerColor = cs.primaryContainer,
+        activeContentColor = cs.onPrimaryContainer,
+        onTrigger = onMarkDone,
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(MaterialTheme.shapes.medium)
-            .border(BorderStroke(1.dp, cs.outlineVariant), MaterialTheme.shapes.medium),
-        backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(cs.primaryContainer)
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Text(
-                    text = stringResource(R.string.read_later_action_done),
-                    style = AppText.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = cs.onPrimaryContainer
-                )
-            }
-        },
-        enableDismissFromStartToEnd = false
+            .border(BorderStroke(1.dp, cs.outlineVariant), MaterialTheme.shapes.medium)
     ) {
         val sourceLabel = remember(entity.host, entity.source, externalSourceLabel) {
             resolveReadLaterSourceLabel(entity.host, entity.source, externalSourceLabel)

@@ -1,5 +1,12 @@
 package com.peng.ainewshub.ui.more
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +14,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,43 +27,48 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import com.peng.ainewshub.ui.components.AppActionButton
-import com.peng.ainewshub.ui.components.AppActionButtonStyle
-import com.peng.ainewshub.ui.components.AppBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
-import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.data.net.UpdateChecker
 import com.peng.ainewshub.data.net.UpdateDownloadService
 import com.peng.ainewshub.data.net.UpdateDownloadState
 import com.peng.ainewshub.data.net.UpdateDownloader
+import com.peng.ainewshub.data.source.DEFAULT_SOURCE_ORDER
+import com.peng.ainewshub.ui.UiToasts
+import com.peng.ainewshub.ui.components.AppActionButton
+import com.peng.ainewshub.ui.components.AppActionButtonStyle
+import com.peng.ainewshub.ui.components.AppBottomSheet
 import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.BrandWordmark
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.SettingsRow
@@ -65,23 +78,19 @@ import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.theme.AppText
 import kotlinx.coroutines.launch
 import java.io.File
-import com.peng.ainewshub.data.source.DEFAULT_SOURCE_ORDER
+import kotlin.math.roundToInt
 
 /**
- * 关于页 —— 居中品牌头 + 两组入口。
+ * 关于页 —— 纸墨版权页(Editorial Colophon):无框纸面刊头 + 两组极简入口卡 + 底部报尾落款。
  *
- * 重构后的信息架构(长清单下沉到二级页,主页只留入口):
- *  - 品牌头([BrandHeader]):居中 logo / 名称 / 版本胶囊 / slogan / 版权
- *  - 「资源」组:数据来源 → [AboutSourcesScreen](8 源官网)、
- *    开源依赖 → [AboutOssScreen](清单 + license)
+ * 信息架构(长清单下沉到二级页,主页只留入口):
+ *  - 品牌刊头([BrandHeader]):无外卡直接落在纸面,展示折页朱印应用图标 / [BrandWordmark] / slogan / 轻量版本胶囊
+ *  - 「资源」组:数据来源 → [AboutSourcesScreen](8 源官网)、开源依赖 → [AboutOssScreen](清单 + license)
  *  - 「项目」组:检查更新 / 更新日志 / 项目源码
+ *  - 底部报尾([AboutColophonFooter]):短发丝线 + 版权与 MIT 开源声明
  *
- * 入口行复用 [SettingsRow](36dp 强调色图标块),与设置页同语言;数据源顺序与开源
- * 清单均不在本页展开(细节见两个二级页)。
- *
- * 链接统一走内置 WebView([onOpenUrl],计入浏览历史),不跳外部浏览器 ——
- * 与全 App openUrl 策略一致。
- *
+ * 入口行复用无图标极简 [SettingsRow](对齐设置页),把图形焦点留给顶部图标与品牌字标。
+ * 链接统一走内置 WebView([onOpenUrl],计入浏览历史),不跳外部浏览器 —— 与全 App openUrl 策略一致。
  * 版本号取自 build.gradle.kts 的 versionName(运行时 PackageManager 读取,避免硬编码漂移)。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -197,7 +206,7 @@ fun AboutScreen(
             modifier = Modifier.fillMaxWidth().padding(padding),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            // 居中品牌头(全页唯一卡片)
+            // 无框纸面品牌刊头
             item { BrandHeader(versionName = versionName) }
 
             // 资源 —— 长清单入口下沉二级页,数量跟随数据自动同步
@@ -287,6 +296,9 @@ fun AboutScreen(
                     )
                 }
             }
+
+            // 底部报尾落款
+            item { AboutColophonFooter() }
         }
     }
 
@@ -416,73 +428,102 @@ fun AboutScreen(
 }
 
 /**
- * 居中品牌头卡片 —— logo / 名称 / 版本胶囊 / slogan / 版权,纵向居中排布。
- *
- * 版本胶囊:secondaryContainer 实底小胶囊,让版本号从纯文本升级为可扫读的标签。
+ * 纸面品牌刊头 —— 无外卡包裹,纵向居中排布:折页朱印 App 图标 / [BrandWordmark] / slogan / 轻量版本胶囊。
  */
 @Composable
 private fun BrandHeader(versionName: String) {
     val cs = MaterialTheme.colorScheme
-    AppCard(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 24.dp)
+            .padding(top = 24.dp, bottom = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        AppBrandIcon(modifier = Modifier.size(64.dp))
+        Spacer(Modifier.height(14.dp))
+        BrandWordmark()
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.about_slogan),
+            style = AppText.bodySmall,
+            color = cs.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(12.dp))
+        Surface(
+            shape = CircleShape,
+            color = cs.surfaceContainerLow,
+            border = BorderStroke(0.5.dp, cs.outlineVariant)
         ) {
-            Surface(
-                color = cs.primaryContainer,
-                shape = CircleShape,
-                modifier = Modifier.size(64.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "AI",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = cs.onPrimaryContainer
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
             Text(
-                text = "AI HubReader",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = cs.onSurface,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(8.dp))
-            Surface(
-                shape = CircleShape,
-                color = cs.secondaryContainer
-            ) {
-                Text(
-                    text = "v$versionName",
-                    style = AppText.caption,
-                    color = cs.onSecondaryContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.about_slogan),
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.about_license),
+                text = "v$versionName",
                 style = AppText.caption,
                 color = cs.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }
+    }
+}
+
+/**
+ * 折页朱印 App 图标预览 —— 渲染当前包的 `R.mipmap.ic_launcher`,自动区分 Debug(红底)/ Release(墨底)。
+ * Android 8+ 的 AdaptiveIconDrawable 内置 108dp 画布、中间 72dp 可见区,绘制时外扩 25% 以完整填满圆角框。
+ */
+@Composable
+private fun AppBrandIcon(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val sizePx = with(LocalDensity.current) { 64.dp.roundToPx() }
+    val iconBitmap = remember(context, sizePx) {
+        val drawable = ContextCompat.getDrawable(context, R.mipmap.ic_launcher) ?: return@remember null
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val isAdaptive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && drawable is AdaptiveIconDrawable
+        val inset = if (isAdaptive) (sizePx * 0.25f).roundToInt() else 0
+        drawable.setBounds(-inset, -inset, sizePx + inset, sizePx + inset)
+        drawable.draw(canvas)
+        bmp.asImageBitmap()
+    }
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = cs.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, cs.outlineVariant),
+        modifier = modifier
+    ) {
+        if (iconBitmap != null) {
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = stringResource(R.string.app_name),
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+/** 底部报尾落款 —— 短发丝线 + 版权与开源协议声明。 */
+@Composable
+private fun AboutColophonFooter() {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .padding(top = 24.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 28.dp, height = 1.dp)
+                .background(cs.outlineVariant)
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = stringResource(R.string.about_license),
+            style = AppText.caption,
+            color = cs.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

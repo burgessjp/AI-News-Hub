@@ -182,4 +182,20 @@ class ShareCardRendererTest {
         assertEquals(1080, bmp2.width)
         assertEquals(bmp1.height, bmp2.height)
     }
+
+    @Test
+    fun `非默认品牌文案回退纯衬线绘制不崩溃`() {
+        val customBrand = ShareCardData(
+            title = "自定义品牌报头回退测试",
+            url = "https://example.com/custom-brand",
+            source = "HackerNews",
+            excerpt = null,
+            dateLabel = "2026.12.09",
+            brandLabel = "Custom Reader",
+            scanHint = "扫码阅读原文"
+        )
+        val bmp = renderShareCard(customBrand, darkStyle = false)
+        assertEquals(1080, bmp.width)
+        assertTrue(bmp.height >= 600)
+    }
 }

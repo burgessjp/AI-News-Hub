@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 品牌字标([AI] HubReader)—— 今天页报头的字标(2026-11-29 去底栏后只剩这一处使用)。
+ * 品牌字标([AI] HubReader)—— 今天页报头与关于页刊头共用(分享卡片在 Canvas 层同构复刻)。
  *
  * 方案 1(朱印方章 + 粗细对比衬线):
  *  - 左侧报纸红实心圆角小方章「AI」(primary / onPrimary),呼应桌面「折页朱印」图标

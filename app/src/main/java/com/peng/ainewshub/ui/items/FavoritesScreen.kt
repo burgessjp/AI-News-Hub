@@ -57,11 +57,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -108,6 +105,7 @@ import com.peng.ainewshub.ui.components.AppDropdownMenu
 import com.peng.ainewshub.ui.components.AppDropdownMenuItem
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.DampedSwipeActionBox
 import com.peng.ainewshub.ui.components.SnapshotSavedBadge
 import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.TopBarIconButton
@@ -939,42 +937,16 @@ private fun FavoriteRow(
     val entity = item.entity
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val haptics = rememberHaptics()
-    val currentOnRequestDelete by rememberUpdatedState(onRequestDelete)
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = {
-            if (it == SwipeToDismissBoxValue.EndToStart) {
-                haptics.tick()
-                currentOnRequestDelete()
-                false
-            } else false
-        },
-        positionalThreshold = { distance -> distance * 0.4f }
-    )
 
-    SwipeToDismissBox(
-        state = dismissState,
+    DampedSwipeActionBox(
+        actionLabel = stringResource(R.string.history_delete),
+        activeContainerColor = cs.errorContainer,
+        activeContentColor = cs.onErrorContainer,
+        onTrigger = onRequestDelete,
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(MaterialTheme.shapes.medium)
-            .border(BorderStroke(1.dp, cs.outlineVariant), MaterialTheme.shapes.medium),
-        backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(cs.errorContainer)
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Text(
-                    text = stringResource(R.string.history_delete),
-                    style = AppText.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = cs.onErrorContainer
-                )
-            }
-        },
-        enableDismissFromStartToEnd = false
+            .border(BorderStroke(1.dp, cs.outlineVariant), MaterialTheme.shapes.medium)
     ) {
         Row(
             modifier = Modifier

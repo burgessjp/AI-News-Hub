@@ -145,6 +145,7 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     val mutedColor = scheme.onSurfaceVariant.toArgb()
     val lineColor = scheme.outlineVariant.toArgb()
     val accentColor = scheme.primary.toArgb()
+    val onAccentColor = scheme.onPrimary.toArgb()
     val accentSoftBgColor = scheme.primary.copy(alpha = AppAlpha.badgeOverlay).toArgb()
 
     val cleanUrl = cleanShareUrl(data.url)
@@ -160,6 +161,7 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     val contentWidth = (CARD_WIDTH - CONTENT_PADDING_X * 2).toInt()
     val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
     val serifNormal = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+    val serifItalic = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
 
     val normalizedQuote = if (summary == null) data.quote?.let { normalizeSelectionQuote(it) } else null
     val articleTitleText = data.title.trim().ifBlank { displayHost.ifBlank { cleanUrl } }
@@ -327,9 +329,8 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     }
 
     // 计算动态总高度
-    val topAccentBarY = 76f
-    val mastheadRowY = topAccentBarY + 52f
-    val mastheadDividerY = mastheadRowY + 28f
+    val mastheadRowY = 116f
+    val mastheadDividerY = mastheadRowY + 30f
 
     val bodyTopY = mastheadDividerY + 48f
     val quoteMarkBaselineY = bodyTopY + 72f
@@ -416,26 +417,18 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
         framePaint
     )
 
-    // 2. 刊头左上角短粗主题色横条(与正文竖条/金句短线统一的杂志视觉锚点)
-    val accentBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = accentColor
-        style = Paint.Style.FILL
-    }
-    canvas.drawRoundRect(
-        RectF(CONTENT_PADDING_X, topAccentBarY, CONTENT_PADDING_X + 64f, topAccentBarY + 8f),
-        4f,
-        4f,
-        accentBarPaint
+    // 2. 报头:左品牌字标(对齐首页 BrandWordmark 朱印方章 + 粗细对比衬线),右日期 + 来源标签
+    drawCardBrandWordmark(
+        canvas = canvas,
+        startX = CONTENT_PADDING_X,
+        baselineY = mastheadRowY,
+        brandLabel = data.brandLabel,
+        fgColor = fgColor,
+        accentColor = accentColor,
+        onAccentColor = onAccentColor,
+        serifBold = serifBold,
+        serifItalic = serifItalic
     )
-
-    // 3. 报头文字:左品牌字标,右日期 + 来源标签
-    val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = fgColor
-        textSize = 26f
-        typeface = serifBold
-        letterSpacing = 0.14f
-    }
-    canvas.drawText(data.brandLabel.uppercase(Locale.US), CONTENT_PADDING_X, mastheadRowY, brandPaint)
 
     val metaRightX = CARD_WIDTH - CONTENT_PADDING_X
     val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -719,6 +712,88 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     return bitmap
 }
 
+/**
+ * 绘制分享卡片左上品牌字标 —— 与首页 [com.peng.ainewshub.ui.components.BrandWordmark] 视觉同构:
+ * 左侧报纸红实心圆角小方章「AI」 + 右侧「Hub」(粗衬线) + 「Reader」(斜体衬线)。
+ * 非默认品牌文案时回退纯衬线大写绘制。
+ */
+private fun drawCardBrandWordmark(
+    canvas: Canvas,
+    startX: Float,
+    baselineY: Float,
+    brandLabel: String,
+    fgColor: Int,
+    accentColor: Int,
+    onAccentColor: Int,
+    serifBold: Typeface,
+    serifItalic: Typeface
+) {
+    if (!brandLabel.trim().equals("AI HubReader", ignoreCase = true)) {
+        val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fgColor
+            textSize = 28f
+            typeface = serifBold
+            letterSpacing = 0.14f
+        }
+        canvas.drawText(brandLabel.uppercase(Locale.US), startX, baselineY, fallbackPaint)
+        return
+    }
+
+    val wordTextSize = 36f
+    val hubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fgColor
+        textSize = wordTextSize
+        typeface = serifBold
+        letterSpacing = 0.01f
+    }
+    val readerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fgColor
+        textSize = wordTextSize
+        typeface = serifItalic
+        letterSpacing = 0.01f
+    }
+    val aiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = onAccentColor
+        textSize = 21f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        letterSpacing = 0.08f
+    }
+
+    val capBounds = android.graphics.Rect()
+    hubPaint.getTextBounds("H", 0, 1, capBounds)
+    val visualCenterY = if (capBounds.height() > 0) {
+        baselineY + (capBounds.top + capBounds.bottom) / 2f
+    } else {
+        baselineY - wordTextSize * 0.36f
+    }
+
+    val aiText = "AI"
+    val aiWidth = aiPaint.measureText(aiText)
+    val badgePadH = 12f
+    val badgeWidth = aiWidth + badgePadH * 2f
+    val badgeHeight = 36f
+    val badgeRect = RectF(
+        startX,
+        visualCenterY - badgeHeight / 2f,
+        startX + badgeWidth,
+        visualCenterY + badgeHeight / 2f
+    )
+    val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
+        style = Paint.Style.FILL
+    }
+    canvas.drawRoundRect(badgeRect, 8f, 8f, badgeBgPaint)
+
+    val aiFm = aiPaint.fontMetrics
+    val aiBaselineY = visualCenterY - (aiFm.ascent + aiFm.descent) / 2f
+    canvas.drawText(aiText, startX + badgePadH, aiBaselineY, aiPaint)
+
+    val wordX = startX + badgeWidth + 14f
+    canvas.drawText("Hub", wordX, baselineY, hubPaint)
+    val hubWidth = hubPaint.measureText("Hub")
+    canvas.drawText("Reader", wordX + hubWidth, baselineY, readerPaint)
+}
+
 /** 绘制高对比度白底二维码方块(深色卡片亦保扫码识别率)。 */
 private fun drawQrBox(
     canvas: Canvas,
@@ -848,7 +923,7 @@ internal suspend fun shareCardBitmap(context: Context, bitmap: Bitmap, title: St
  * API ≥ 29 走 MediaStore 无需存储权限; API < 29 需调用方先确保 WRITE_EXTERNAL_STORAGE。
  */
 internal suspend fun saveCardBitmapToGallery(context: Context, bitmap: Bitmap) {
-    val filename = "AINewsHub_${System.currentTimeMillis()}.png"
+    val filename = "AIHubReader_${System.currentTimeMillis()}.png"
     val ok = withContext(Dispatchers.IO) {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
