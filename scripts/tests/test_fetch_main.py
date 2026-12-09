@@ -445,16 +445,22 @@ def test_main_out残留旧快照_总览只认本批_失败源如实进missingSou
     assert "hackernews 最新快照不属于本批(2026-08-28/08-00)" in capsys.readouterr().err
 
 
-def test_check_already_run_today(monkeypatch):
-    from datetime import datetime
-    from common import BEIJING_TZ
+def test_check_already_run_today(requests_mock):
+    import requests as req
+
     now = datetime(2026, 12, 6, 12, 0, tzinfo=BEIJING_TZ)
+    url = "https://api.example/index.json"
+    # 走真实 httpio.fetch_text 链路(不 monkeypatch fetch_text,防止签名漂移漏测)
     # 今日已有产出 → 返回 EXIT_SKIP_TODAY(10)
-    monkeypatch.setattr(fd, "fetch_text", lambda url, timeout=15: json.dumps({"updated_at": "2026-12-06T08:12:00+0800"}))
-    assert fd.check_already_run_today("https://api.example/index.json", now=now) == fd.EXIT_SKIP_TODAY
+    requests_mock.get(url, json={"updated_at": "2026-12-06T08:12:00+0800"})
+    assert fd.check_already_run_today(url, now=now) == fd.EXIT_SKIP_TODAY
+    assert requests_mock.last_request.headers.get("Accept") == "application/json"
     # 昨日产出 → 返回 0(放行)
-    monkeypatch.setattr(fd, "fetch_text", lambda url, timeout=15: json.dumps({"updated_at": "2026-12-05T08:12:00+0800"}))
-    assert fd.check_already_run_today("https://api.example/index.json", now=now) == 0
-    # 拉取异常 → 返回 0(不静默拦截,交下游 fail-closed 处理)
-    monkeypatch.setattr(fd, "fetch_text", lambda url, timeout=15: (_ for _ in ()).throw(RuntimeError("net err")))
-    assert fd.check_already_run_today("https://api.example/index.json", now=now) == 0
+    requests_mock.get(url, json={"updated_at": "2026-12-05T08:12:00+0800"})
+    assert fd.check_already_run_today(url, now=now) == 0
+    # 网络异常 → 返回 0(不静默拦截,交下游 fail-closed 处理)
+    requests_mock.get(url, exc=req.exceptions.ConnectionError("net err"))
+    assert fd.check_already_run_today(url, now=now) == 0
+    # 被 CF 返回 HTML 而非 JSON → 返回 0(放行交下游处理)
+    requests_mock.get(url, text="<html>Just a moment</html>")
+    assert fd.check_already_run_today(url, now=now) == 0

@@ -618,9 +618,9 @@ def check_already_run_today(index_url, now=None):
     if not index_url:
         return 0
     try:
-        raw = fetch_text(index_url, timeout=15)
+        raw = fetch_text(index_url, extra_headers={"Accept": "application/json"}, expect_json=True)
         data = json.loads(raw)
-    except Exception as e:
+    except (requests.RequestException, RuntimeError, ValueError) as e:
         print(f"[WARN] --check-today 拉取 index.json 失败(放行交下游处理):{type(e).__name__}: {e}",
               file=sys.stderr)
         return 0

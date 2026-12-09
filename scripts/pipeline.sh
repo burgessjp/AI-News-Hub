@@ -88,6 +88,8 @@ elif [ "$FORCE" -eq 0 ]; then
   set -e
   if [ "$check_rc" -eq 10 ]; then
     exit 0
+  elif [ "$check_rc" -ne 0 ]; then
+    exit "$check_rc"
   fi
 fi
 
