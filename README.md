@@ -75,6 +75,7 @@ Every link in the app opens in-app, never in an external browser, keeping long E
   - **Clean closure**: one-tap mark-as-read & remove (with undo) or move to Favorites; leaving WebView at ≥ 90% progress prompts once to remove the article from Read Later
 - **Favorites (permanent archive)**: star any page from WebView, organize with **single-level groups** and **flat `#tags`** in a lightweight bottom sheet, and filter across the entire database by group + tag + keyword
 - **AI Summaries history**: every generated web AI summary is persisted in Room and browsable from its own list — tap to reopen the summary sheet or jump straight to the original article
+- **Local backup & export**: export Read Later, Favorites (with groups & tags), and AI Summaries from Settings as lossless JSON (for non-destructive merge restore via SAF or file share) or clean Markdown notes (ready for Obsidian / Notion), strictly excluding API keys and caches
 - **Dynamic App Shortcuts**: long-press the app icon to jump directly to Read Later, Favorites, or AI Summaries (labels sync with the in-app language)
 
 ### Pipeline-generated AI digests

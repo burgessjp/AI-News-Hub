@@ -41,6 +41,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
+import com.peng.ainewshub.data.backup.BackupRepository
+import com.peng.ainewshub.data.db.AppDatabase
 import com.peng.ainewshub.data.diagnostics.DiagnosticsLog
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.CacheManager
@@ -137,6 +139,7 @@ fun SettingsScreen(
     val cardColor = functionalCardColor()
     val clipboardLinkDetect by settingsStore.clipboardLinkDetectFlow
         .collectAsStateWithLifecycle(initialValue = false)
+    val backupRepo = remember(context) { BackupRepository(AppDatabase.get(context)) }
 
     Scaffold(
         containerColor = functionalPageColor(),
@@ -249,6 +252,22 @@ fun SettingsScreen(
                             scope.launch { settingsStore.setClipboardLinkDetect(!clipboardLinkDetect) }
                         }
                     )
+                }
+            }
+
+            // 数据备份与导出分组卡（稍后读 / 收藏 / AI 总结）
+            item(key = "sec_backup") {
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(stringResource(R.string.settings_section_backup))
+            }
+            item(key = "card_backup") {
+                AppCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    containerColor = cardColor
+                ) {
+                    BackupSection(backupRepo = backupRepo)
                 }
             }
 

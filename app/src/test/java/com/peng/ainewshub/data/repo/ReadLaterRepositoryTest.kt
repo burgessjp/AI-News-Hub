@@ -43,6 +43,9 @@ class ReadLaterRepositoryTest {
 
         override suspend fun getAllUrls(): List<String> = store.value.keys.toList()
 
+        override suspend fun getAll(): List<ReadLaterEntity> =
+            store.value.values.sortedByDescending { it.addedAt }
+
         override suspend fun upsert(entity: ReadLaterEntity) {
             store.value = store.value + (entity.url to entity)
         }

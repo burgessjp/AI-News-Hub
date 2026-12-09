@@ -119,6 +119,14 @@ interface FavoriteDao {
     @Query("SELECT url FROM favorites")
     suspend fun getAllUrls(): List<String>
 
+    /** 一次性读取全部收藏记录（按收藏时间倒序，供数据备份导出与导入合并使用）。 */
+    @Query("SELECT * FROM favorites ORDER BY savedAt DESC")
+    suspend fun getAll(): List<FavoriteEntity>
+
+    /** 一次性读取全部标签关联行（供数据备份导出与导入合并使用）。 */
+    @Query("SELECT * FROM favorite_tags ORDER BY favoriteUrl ASC, tag ASC")
+    suspend fun getAllTags(): List<FavoriteTagEntity>
+
     /** 插入或整体替换（主键冲突时 REPLACE）。 */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: FavoriteEntity)

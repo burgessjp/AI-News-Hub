@@ -42,6 +42,10 @@ interface ReadLaterDao {
     @Query("SELECT url FROM read_later")
     suspend fun getAllUrls(): List<String>
 
+    /** 一次性读取全部稍后读条目（按加入时间倒序，供数据备份导出与导入合并使用）。 */
+    @Query("SELECT * FROM read_later ORDER BY addedAt DESC")
+    suspend fun getAll(): List<ReadLaterEntity>
+
     /** 插入或整体替换。 */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: ReadLaterEntity)

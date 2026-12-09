@@ -22,6 +22,10 @@ interface ArticleSummaryDao {
     @Query("SELECT * FROM article_summaries ORDER BY generatedAt DESC")
     fun observeAll(): Flow<List<ArticleSummaryEntity>>
 
+    /** 一次性读取全部总结记录（按生成时间倒序，供数据备份导出与导入合并使用）。 */
+    @Query("SELECT * FROM article_summaries ORDER BY generatedAt DESC")
+    suspend fun getAll(): List<ArticleSummaryEntity>
+
     /** 按复合主键查单条缓存。 */
     @Query("SELECT * FROM article_summaries WHERE cleanUrl = :cleanUrl AND lang = :lang LIMIT 1")
     suspend fun get(cleanUrl: String, lang: String): ArticleSummaryEntity?
