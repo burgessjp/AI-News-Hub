@@ -60,6 +60,7 @@ class TodayBundleReposTest {
         server.dispatcher = dispatcher
         server.start()
         ArchiveDiskCache.init(RuntimeEnvironment.getApplication())
+        ArchiveDiskCache.clearForTest()
         ArchiveHttpClient.reconfigureForTest(server.url(pathPrefix.trimEnd('/')).toString())
     }
 

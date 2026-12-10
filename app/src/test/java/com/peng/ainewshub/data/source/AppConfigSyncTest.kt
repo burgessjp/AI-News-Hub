@@ -56,8 +56,9 @@ class AppConfigSyncTest {
         dispatcher = ConfigDispatcher()
         server.dispatcher = dispatcher
         server.start()
-        // 磁盘缓存初始化到 Robolectric 应用(断网兜底用例依赖真实落盘)
+        // 磁盘缓存初始化到 Robolectric 应用(断网兜底用例依赖真实落盘),每用例前清空隔离
         ArchiveDiskCache.init(RuntimeEnvironment.getApplication())
+        ArchiveDiskCache.clearForTest()
         ArchiveHttpClient.reconfigureForTest(server.url(pathPrefix.trimEnd('/')).toString())
     }
 

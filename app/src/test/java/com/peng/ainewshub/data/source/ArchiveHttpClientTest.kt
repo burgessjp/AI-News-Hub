@@ -67,8 +67,9 @@ class ArchiveHttpClientTest {
         dispatcher = FixtureDispatcher()
         server.dispatcher = dispatcher
         server.start()
-        // 磁盘缓存初始化到 Robolectric 应用(断网兜底用例依赖真实落盘)
+        // 磁盘缓存初始化到 Robolectric 应用(断网兜底与当日缓存用例依赖真实落盘),每用例前清空隔离
         ArchiveDiskCache.init(RuntimeEnvironment.getApplication())
+        ArchiveDiskCache.clearForTest()
         ArchiveHttpClient.reconfigureForTest(server.url(pathPrefix.trimEnd('/')).toString())
     }
 
@@ -235,5 +236,112 @@ class ArchiveHttpClientTest {
         val overview = ArchiveHttpClient.fetchOverviewHistory()
         assertEquals(3, overview.size)
         assertEquals("2026-08-29/11-01-data.json", overview.getValue("2026-08-29"))
+    }
+
+    @Test
+    fun `每日合刊索引 404 返回空 map 且 fetchDailyBundle 返回 null`() = runBlocking {
+        dispatcher.overrides["daily_history.json"] = MockResponse().setResponseCode(404)
+        assertTrue(ArchiveHttpClient.fetchDailyHistory().isEmpty())
+        assertNull(ArchiveHttpClient.fetchDailyBundle("2026-08-29"))
+    }
+
+    @Test
+    fun `fetchDailyBundle 命中后按路径缓存复用不重复打网络`() = runBlocking {
+        dispatcher.overrides["daily_history.json"] = MockResponse()
+            .setResponseCode(200)
+            .setBody("""{"2026-08-29":"2026-08-29/11-01-data.json"}""")
+        dispatcher.overrides["daily/2026-08-29/11-01-data.json"] = MockResponse()
+            .setResponseCode(200)
+            .setBody(
+                """{"schemaVersion":1,"date":"2026-08-29","generatedAt":100,"dataFetchedAt":100,""" +
+                    """"overview":{"digest":"d","items":[{"title":"t","url":"https://a.com","source":"hackernews"}]},""" +
+                    """"sources":{"hackernews":{"fetchedAtMs":100,"summary":[{"title":"s","desc":"d","url":"https://a.com"}]}}}"""
+            )
+
+        val before = server.requestCount
+        val first = ArchiveHttpClient.fetchDailyBundle("2026-08-29")
+        val second = ArchiveHttpClient.fetchDailyBundle("2026-08-29")
+        assertNotNull(first)
+        assertNotNull(second)
+        assertEquals("2026-08-29", first!!.getString("date"))
+        assertTrue(first.has("overview"))
+        assertTrue(first.has("sources"))
+        // daily_history.json 1 次 + daily/2026-08-29/11-01-data.json 1 次 = 共 2 次
+        assertEquals(2, server.requestCount - before)
+        // 不在索引中的日期直接返回 null 且不打新请求
+        assertNull(ArchiveHttpClient.fetchDailyBundle("2026-08-01"))
+        assertEquals(2, server.requestCount - before)
+    }
+
+    @Test
+    fun `今日聚合包 当日再次冷启动直接读磁盘缓存不打网络也不置offlineMode`() = runBlocking {
+        // 1) 当日首次请求 → 真实打网络 1 次并 write-through 落盘
+        val first = ArchiveHttpClient.fetchTodayBundle()
+        assertNotNull(first)
+        val afterFirst = server.requestCount
+
+        // 2) 清内存缓存模拟进程冷启动重启(磁盘缓存保留)→ 直接命中当日盘缓存,0 网络请求且非离线态
+        ArchiveHttpClient.reconfigureForTest(server.url(pathPrefix.trimEnd('/')).toString())
+        val second = ArchiveHttpClient.fetchTodayBundle()
+        assertNotNull(second)
+        assertTrue(second!!.has("overview"))
+        assertEquals(afterFirst, server.requestCount)
+        assertFalse(ArchiveHttpClient.offlineMode.value)
+
+        // 3) 命中当日磁盘缓存后立刻手动下拉刷新(无需等待 2s 去重窗口),应马上真实重打网络
+        val refreshed = ArchiveHttpClient.fetchTodayBundle(force = true)
+        assertNotNull(refreshed)
+        assertEquals(afterFirst + 1, server.requestCount)
+
+        // 4) 模拟跨天(磁盘缓存 lastModified 改为昨天)再冷启动 → 自动重新打网络
+        ArchiveDiskCache.setLastModifiedForTest("today.json", System.currentTimeMillis() - 25L * 3600 * 1000)
+        ArchiveHttpClient.reconfigureForTest(server.url(pathPrefix.trimEnd('/')).toString())
+        val nextDay = ArchiveHttpClient.fetchTodayBundle()
+        assertNotNull(nextDay)
+        assertEquals(afterFirst + 2, server.requestCount)
+    }
+
+    @Test
+    fun `不可变归档本体跨冷启动直读磁盘缓存不打网络且不受7天过期限制`() = runBlocking {
+        dispatcher.overrides["daily_history.json"] = MockResponse()
+            .setResponseCode(200)
+            .setBody("""{"2026-08-29":"2026-08-29/11-01-data.json"}""")
+        dispatcher.overrides["daily/2026-08-29/11-01-data.json"] = MockResponse()
+            .setResponseCode(200)
+            .setBody("""{"schemaVersion":1,"date":"2026-08-29","overview":{"items":[{"title":"t","url":"https://a.com"}]}}""")
+
+        // 1) 首次请求落盘
+        assertNotNull(ArchiveHttpClient.fetchDailyBundle("2026-08-29"))
+        val afterFirst = server.requestCount
+
+        // 2) 模拟 30 天后冷启动(归档本体路径不可变,仍应 0 网络请求直接复用)
+        ArchiveDiskCache.setLastModifiedForTest(
+            "daily/2026-08-29/11-01-data.json",
+            System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+        )
+        ArchiveHttpClient.reconfigureForTest(server.url(pathPrefix.trimEnd('/')).toString())
+        // 直接按路径拉归档本体(如周刊/过刊/历史热词已看过的期次)
+        val cached = ArchiveHttpClient.fetchSnapshot("daily", "2026-08-29/11-01-data.json", arrayField = null)
+        assertEquals("2026-08-29", cached.getString("date"))
+        assertEquals(afterFirst, server.requestCount)
+        assertFalse(ArchiveHttpClient.offlineMode.value)
+    }
+
+    @Test
+    fun `滚动索引与热词当日再次冷启动直读磁盘缓存不打网络`() = runBlocking {
+        dispatcher.overrides["weekly_history.json"] = MockResponse()
+            .setResponseCode(200)
+            .setBody("""{"2026-08-24":"2026-08-24/08-00-data.json"}""")
+
+        assertNotNull(ArchiveHttpClient.fetchLatestTrends())
+        assertEquals(1, ArchiveHttpClient.fetchWeeklyHistory().size)
+        val afterFirst = server.requestCount
+
+        // 清内存缓存模拟当日再次冷启动 → 均命中当日盘缓存,0 网络请求
+        ArchiveHttpClient.reconfigureForTest(server.url(pathPrefix.trimEnd('/')).toString())
+        assertNotNull(ArchiveHttpClient.fetchLatestTrends())
+        assertEquals(1, ArchiveHttpClient.fetchWeeklyHistory().size)
+        assertEquals(afterFirst, server.requestCount)
+        assertFalse(ArchiveHttpClient.offlineMode.value)
     }
 }

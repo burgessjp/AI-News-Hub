@@ -32,32 +32,61 @@ internal class ArchiveJsonCache(
     private val cacheKey: String,
     private val url: () -> String,
     private val hint: String,
-    private val absentAsNull: Boolean = false
+    private val absentAsNull: Boolean = false,
+    /**
+     * 当日缓存优先(首页冷启动载体用):非 force 请求时,只要今天内已成功落盘(或内存缓存
+     * 为今天拉取),直接返回缓存、不再打网络(且不触发 offlineMode 离线提示);
+     * 用户下拉刷新(force=true)或跨过自然日后照常打网络。
+     */
+    private val preferSameDayDiskCache: Boolean = false
 ) {
 
     private val mutex = Mutex()
     private var cached: JSONObject? = null
     private var cachedAt: Long = 0L
+    /** 最近一次真实网络拉取成功的时刻(供 force 去重窗口使用,命中当日磁盘缓存不更新它)。 */
+    private var lastNetworkFetchAt: Long = 0L
 
     /**
      * 拉取(带缓存与并发去重)。
      *
-     * @param force true 绕过 TTL 强制打网络(手动刷新路径),锁内去重窗口仍生效
+     * @param force true 绕过 TTL 与当日缓存强制打网络(手动刷新路径),锁内去重窗口仍生效
      * @return 解析后的 JSON;[absentAsNull] 且文件 404(尚未生成)时返回 null
      */
     suspend fun fetch(force: Boolean = false): JSONObject? = mutex.withLock {
+        val now = System.currentTimeMillis()
         val c = cached
-        val freshWithin = if (force) FORCE_DEDUP_MS else TTL_MS
-        if (c != null && System.currentTimeMillis() - cachedAt < freshWithin) {
-            return@withLock c
+        if (force) {
+            if (c != null && now - lastNetworkFetchAt < FORCE_DEDUP_MS) {
+                return@withLock c
+            }
+        } else {
+            if (preferSameDayDiskCache) {
+                if (c != null && ArchiveDiskCache.isSameDay(cachedAt, now)) {
+                    return@withLock c
+                }
+                val disk = withContext(Dispatchers.IO) {
+                    ArchiveDiskCache.readIfSameDay(cacheKey, now)
+                }
+                val parsedDisk = disk?.let { runCatching { JSONObject(it) }.getOrNull() }
+                if (parsedDisk != null) {
+                    cached = parsedDisk
+                    cachedAt = now
+                    return@withLock parsedDisk
+                }
+            } else if (c != null && now - cachedAt < TTL_MS) {
+                return@withLock c
+            }
         }
         val parsed = fetcher.fetchJsonWithDiskFallback(
             cacheKey, url(), hint,
             tolerateMissing = absentAsNull
         )
             ?: return@withLock null
+        val fetchedAt = System.currentTimeMillis()
         cached = parsed
-        cachedAt = System.currentTimeMillis()
+        cachedAt = fetchedAt
+        lastNetworkFetchAt = fetchedAt
         parsed
     }
 
@@ -65,6 +94,7 @@ internal class ArchiveJsonCache(
     fun clearForTest() {
         cached = null
         cachedAt = 0L
+        lastNetworkFetchAt = 0L
     }
 
     companion object {
@@ -94,12 +124,13 @@ internal class ArchiveSnapshotCache(private val fetcher: ArchiveFetcher) {
     /**
      * 按相对路径拉归档文件,返回解析后的顶层 JSON。
      *
-     * @param source 目录标识(源目录 / `overview` / `trends`)
+     * @param source 目录标识(源目录 / `overview` / `trends` / `daily`)
      * @param relPath 相对该目录的归档文件路径(形如 `2026-07-19/10-12-data.json`)
      * @param arrayField 顶级内容数组字段名:源快照与总览归档为 `items`,趋势归档为
-     *        `keywords`(字段缺失或为空视为无数据,抛 [AppException.NoData])
+     *        `keywords`(字段缺失或为空视为无数据,抛 [AppException.NoData]);为 null
+     *        时不做顶层数组校验(供 `daily/` 每日合刊对象等非数组顶层结构使用)
      */
-    suspend fun fetch(source: String, relPath: String, arrayField: String = "items"): JSONObject {
+    suspend fun fetch(source: String, relPath: String, arrayField: String? = "items"): JSONObject {
         val cacheKey = "$source/$relPath"
         snapshotCache[cacheKey]?.let { return it }
         val lock = snapshotLocks.computeIfAbsent(cacheKey) { Mutex() }
@@ -107,15 +138,27 @@ internal class ArchiveSnapshotCache(private val fetcher: ArchiveFetcher) {
             // 二次检查:等锁期间可能已被同 URL 的并发请求拉完
             snapshotCache[cacheKey]
                 ?: withContext(Dispatchers.IO) {
+                    // 路径不可变归档 Disk-First:跨冷启动直接复用盘上缓存(0 网络请求、不置 offlineMode)
+                    val diskCached = ArchiveDiskCache.readImmutable(cacheKey)
+                        ?.let { runCatching { JSONObject(it) }.getOrNull() }
+                        ?.takeIf { obj ->
+                            arrayField == null || (obj.optJSONArray(arrayField)?.length() ?: 0) > 0
+                        }
+                    if (diskCached != null) {
+                        return@withContext diskCached
+                    }
+
                     val snapshot = fetcher.fetchJsonWithDiskFallback(
                         cacheKey, ArchiveEndpoints.fileUrl(source, relPath), "读取归档快照失败($cacheKey)"
                     )
                         ?: throw AppException.NoData()
 
                     // 顶级内容数组为空视为无数据(失败不缓存,下次重试)
-                    val arr = snapshot.optJSONArray(arrayField)
-                    if (arr == null || arr.length() == 0) {
-                        throw AppException.NoData()
+                    if (arrayField != null) {
+                        val arr = snapshot.optJSONArray(arrayField)
+                        if (arr == null || arr.length() == 0) {
+                            throw AppException.NoData()
+                        }
                     }
                     snapshot
                 }.also {

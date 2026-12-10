@@ -92,22 +92,30 @@ class OverviewRepository {
     }
 
     /**
-     * 可选日期列表(「历史总览」日期列表页):index `overview_history` 索引键,倒序。
-     * 索引缺失/为空返回空列表(UI 走空态)。
+     * 可选日期列表(「过刊」日期列表页):优先 `daily_history`(90 天全量合刊索引,避免
+     * 首次进入多拉旧索引);缺失/为空(404)时回退 `overview_history`。
      */
-    suspend fun availableDates(): List<String> =
-        ArchiveHttpClient.fetchOverviewHistory().keys.sortedDescending()
+    suspend fun availableDates(): List<String> {
+        val dailyDates = ArchiveHttpClient.fetchDailyHistory().keys
+        if (dailyDates.isNotEmpty()) return dailyDates.sortedDescending()
+        return ArchiveHttpClient.fetchOverviewHistory().keys.sortedDescending()
+    }
 
     /**
      * 加载指定日期的历史总览。
      *
-     * 经 index `overview_history` 索引按日期寻址,归档文件内容与当日 latest_overview
-     * 同构(流水线逐批次落盘 + 一次性回填),复用 [parseDigest] 反序列化。
+     * **每日合刊包优先**:先读 `daily/<relPath>` 的 `overview` 字段(与过刊分源摘要共享
+     * 同一份单请求缓存,切日 9 → 1 请求);合刊索引缺失 / 该日不在合刊中 / 缺 overview
+     * 字段时回退 `overview_history` + `overview/<relPath>` 旧路径。
      *
      * @param date YYYY-MM-DD(北京时间)
      * @return 成功为 [OverviewDigest];日期不在索引/归档缺失 → [AppException.NoData]
      */
     suspend fun loadDigestOn(date: String): Result<OverviewDigest> = runCatching {
+        val dailyOverview = ArchiveHttpClient.fetchDailyBundle(date)?.optJSONObject("overview")
+        if (dailyOverview != null) {
+            return@runCatching parseDigest(dailyOverview)
+        }
         val relPath = ArchiveHttpClient.fetchOverviewHistory()[date]
             ?: throw AppException.NoData()
         parseDigest(ArchiveHttpClient.fetchSnapshot(ARCHIVE_DIR, relPath))

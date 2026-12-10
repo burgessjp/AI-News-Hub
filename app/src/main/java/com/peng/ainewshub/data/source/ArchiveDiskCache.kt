@@ -2,6 +2,8 @@ package com.peng.ainewshub.data.source
 
 import android.content.Context
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * 归档数据磁盘缓存 —— 断网/冷启动兜底([ArchiveHttpClient] 网络失败时回退读取盘上旧数据)。
@@ -52,6 +54,44 @@ object ArchiveDiskCache {
         fileOf(key).takeIf { it.isFile && System.currentTimeMillis() - it.lastModified() <= MAX_AGE_MS }
             ?.readText()
     }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /**
+     * 读路径不可变归档缓存(过刊 daily/、往期周刊 weekly/、历史热词 trends/、各源快照):
+     * 路径本身含日期+时间指纹、内容永不变化,只要文件存在且非空即可直接复用(不受 7 天
+     * [MAX_AGE_MS] 限制,由 64MB [MAX_BYTES] 最旧淘汰与「清理缓存」托底)。
+     */
+    fun readImmutable(key: String): String? = runCatching {
+        fileOf(key).takeIf { it.isFile }?.readText()
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /**
+     * 读当日缓存:文件存在且 lastModified 与 [nowMs] 处于同一本地自然日时返回正文,
+     * 否则返回 null。用于首页冷启动「当日已拉过则直接用缓存、不再重打网络」策略。
+     */
+    fun readIfSameDay(key: String, nowMs: Long = System.currentTimeMillis()): String? = runCatching {
+        fileOf(key).takeIf { it.isFile && isSameDay(it.lastModified(), nowMs) }
+            ?.readText()
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /** 判断两个毫秒时间戳是否处于同一本地自然日。 */
+    internal fun isSameDay(tsA: Long, tsB: Long): Boolean {
+        if (tsA <= 0L || tsB <= 0L) return false
+        val zone = ZoneId.systemDefault()
+        return Instant.ofEpochMilli(tsA).atZone(zone).toLocalDate() ==
+            Instant.ofEpochMilli(tsB).atZone(zone).toLocalDate()
+    }
+
+    /** 单测专用:清空磁盘缓存目录(跨用例隔离)。生产代码不得调用。 */
+    internal fun clearForTest() {
+        runCatching {
+            dir?.listFiles()?.forEach { it.delete() }
+        }
+    }
+
+    /** 单测专用:修改缓存文件的 lastModified(模拟跨天)。生产代码不得调用。 */
+    internal fun setLastModifiedForTest(key: String, timeMs: Long) {
+        runCatching { fileOf(key).setLastModified(timeMs) }
+    }
 
     /** 写缓存(write-through);失败静默。 */
     fun write(key: String, text: String) {

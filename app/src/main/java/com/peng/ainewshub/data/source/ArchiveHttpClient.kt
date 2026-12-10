@@ -50,38 +50,41 @@ object ArchiveHttpClient {
         hint = "读取归档索引失败"
     )
 
-    /** 根级独立历史索引(拆出 index.json,内容与原内联字段同构)。 */
+    /** 根级独立历史索引(拆出 index.json,当日缓存优先:每日一更,当日再次冷启动 0 请求)。 */
     private val historyFileCache = ArchiveJsonCache(
         fetcher = ArchiveFetcher,
         cacheKey = "history.json",
         url = { ArchiveEndpoints.rootUrl("history.json") },
-        hint = "读取历史索引失败"
+        hint = "读取历史索引失败",
+        preferSameDayDiskCache = true
     )
 
     private val overviewHistoryFileCache = ArchiveJsonCache(
         fetcher = ArchiveFetcher,
         cacheKey = "overview_history.json",
         url = { ArchiveEndpoints.rootUrl("overview_history.json") },
-        hint = "读取总览历史索引失败"
+        hint = "读取总览历史索引失败",
+        preferSameDayDiskCache = true
     )
 
     private val trendsHistoryFileCache = ArchiveJsonCache(
         fetcher = ArchiveFetcher,
         cacheKey = "trends_history.json",
         url = { ArchiveEndpoints.rootUrl("trends_history.json") },
-        hint = "读取热词历史索引失败"
+        hint = "读取热词历史索引失败",
+        preferSameDayDiskCache = true
     )
 
     // trends.json 由 write_trends「成功才写」,生成失败的批次会暂缺文件(下次自愈),
-    // 404 是正常暂态 → absentAsNull 返回 null(UI 走 NoData 空态);history 两索引
-    // 由流水线无条件恒写,404 属异常,应抛错走错误态。trends_cloud.json 与 trends.json
-    // 同批生成、同为「成功才写」语义(词云文件写入失败仅告警,热词榜不受影响)。
+    // 404 是正常暂态 → absentAsNull 返回 null(UI 走 NoData 空态);当日缓存优先,
+    // 下拉刷新(force=true)或跨天自动重打网络。
     private val trendsFileCache = ArchiveJsonCache(
         fetcher = ArchiveFetcher,
         cacheKey = "trends.json",
         url = { ArchiveEndpoints.rootUrl("trends.json") },
         hint = "读取趋势数据失败",
-        absentAsNull = true
+        absentAsNull = true,
+        preferSameDayDiskCache = true
     )
 
     private val trendsCloudFileCache = ArchiveJsonCache(
@@ -89,40 +92,45 @@ object ArchiveHttpClient {
         cacheKey = "trends_cloud.json",
         url = { ArchiveEndpoints.rootUrl("trends_cloud.json") },
         hint = "读取趋势词云失败",
-        absentAsNull = true
+        absentAsNull = true,
+        preferSameDayDiskCache = true
     )
 
     // app_config.json 是人工维护、可能尚未创建的远程配置(批次时刻表等):
-    // 404 = 正常暂态 → absentAsNull 返回 null,调用方(AppConfigSync)保持当前值
+    // 404 = 正常暂态 → absentAsNull 返回 null,调用方(AppConfigSync)保持当前值;
+    // 开启当日磁盘缓存优先:当日已拉过则下次冷启动直接复用,不再打网络
     private val appConfigFileCache = ArchiveJsonCache(
         fetcher = ArchiveFetcher,
         cacheKey = "app_config.json",
         url = { ArchiveEndpoints.rootUrl("app_config.json") },
         hint = "读取应用配置失败",
-        absentAsNull = true
+        absentAsNull = true,
+        preferSameDayDiskCache = true
     )
 
-    // weekly.json / weekly_history.json 与 trends 同款「成功才写」语义:周刊是
-    // 每周一首批 push 生成的上周刊(幂等,失败缺刊下批自愈),404 = 尚未生成
-    // 的正常暂态 → absentAsNull 返回 null(weekly.json 缺失时 Today 入口行隐藏)
+    // weekly.json / weekly_history.json 与 trends 同款「成功才写」+ 当日缓存优先语义
     private val weeklyFileCache = ArchiveJsonCache(
         fetcher = ArchiveFetcher,
         cacheKey = "weekly.json",
         url = { ArchiveEndpoints.rootUrl("weekly.json") },
         hint = "读取周刊失败",
-        absentAsNull = true
+        absentAsNull = true,
+        preferSameDayDiskCache = true
     )
 
     // today.json 聚合包:「今天」页冷启动单请求载体(latest_overview + 各源
     // ai_summary_v2 + 最新周刊,push 阶段组装)。404 = 流水线旧版本/组装失败
     // 未写 → absentAsNull 返回 null,调用方(Overview/Summary/Weekly 三个
-    // Repository 的 bundle 优先路径)自动回退 index + 快照旧路径,灰度安全
+    // Repository 的 bundle 优先路径)自动回退 index + 快照旧路径,灰度安全;
+    // 开启当日磁盘缓存优先:今天内已请求到数据后,当日再次冷启动默认直接用缓存(不打网络、
+    // 不弹离线提示),用户手动下拉刷新(force=true)或跨天后照常拉取
     private val todayBundleFileCache = ArchiveJsonCache(
         fetcher = ArchiveFetcher,
         cacheKey = "today.json",
         url = { ArchiveEndpoints.rootUrl("today.json") },
         hint = "读取今日聚合包失败",
-        absentAsNull = true
+        absentAsNull = true,
+        preferSameDayDiskCache = true
     )
 
     private val weeklyHistoryFileCache = ArchiveJsonCache(
@@ -130,7 +138,20 @@ object ArchiveHttpClient {
         cacheKey = "weekly_history.json",
         url = { ArchiveEndpoints.rootUrl("weekly_history.json") },
         hint = "读取周刊索引失败",
-        absentAsNull = true
+        absentAsNull = true,
+        preferSameDayDiskCache = true
+    )
+
+    // daily_history.json:过刊每日合刊包(daily/<date>/<HH-MM>-data.json)的日期索引。
+    // 404 = 流水线尚未产出每日合刊 → absentAsNull 返回 null,调用方平滑回退
+    // overview_history.json + history.json 旧路径,灰度安全;当日缓存优先
+    private val dailyHistoryFileCache = ArchiveJsonCache(
+        fetcher = ArchiveFetcher,
+        cacheKey = "daily_history.json",
+        url = { ArchiveEndpoints.rootUrl("daily_history.json") },
+        hint = "读取每日合刊索引失败",
+        absentAsNull = true,
+        preferSameDayDiskCache = true
     )
 
     private val snapshotCache = ArchiveSnapshotCache(ArchiveFetcher)
@@ -155,6 +176,7 @@ object ArchiveHttpClient {
         weeklyFileCache.clearForTest()
         weeklyHistoryFileCache.clearForTest()
         todayBundleFileCache.clearForTest()
+        dailyHistoryFileCache.clearForTest()
         snapshotCache.clearForTest()
     }
 
@@ -389,6 +411,35 @@ object ArchiveHttpClient {
     }
 
     /**
+     * 读根级独立索引文件 `daily_history.json`(过刊每日合刊包按日期寻址)。
+     *
+     * @return date(YYYY-MM-DD) → 相对 daily/ 目录的归档文件路径(形如
+     *         `2026-12-10/08-00-data.json`);索引尚未生成(404)或为空返回空 map
+     */
+    suspend fun fetchDailyHistory(): Map<String, String> = withContext(Dispatchers.IO) {
+        val history = dailyHistoryFileCache.fetch() ?: return@withContext emptyMap()
+        val result = mutableMapOf<String, String>()
+        history.keys().forEach { date ->
+            val rel = history.optString(date)
+            if (rel.isNotBlank()) result[date] = rel
+        }
+        result
+    }
+
+    /**
+     * 按日期拉取每日合刊包 `daily/<relPath>`(overview + 8 源 ai_summary_v2,
+     * 过刊页单请求载体)。
+     *
+     * 索引缺失(404)或该日期不在索引中返回 null(调用方回退 overview_history / history
+     * 旧路径);命中索引后走 [snapshotCache] 路径不可变缓存 + 同 URL in-flight 去重
+     * (过刊页总览 + 8 源并发切日共享恰好 1 次网络请求)。网络/5xx 错误照常抛出。
+     */
+    suspend fun fetchDailyBundle(date: String): JSONObject? = withContext(Dispatchers.IO) {
+        val relPath = fetchDailyHistory()[date] ?: return@withContext null
+        snapshotCache.fetch("daily", relPath, arrayField = null)
+    }
+
+    /**
      * 按相对路径拉归档文件,返回解析后的顶层 JSON(历史日期寻址入口)。
      * 带路径缓存(内容不可变)与同 URL in-flight 去重:重进 tab / 历史日期页
      * 来回翻不再重复下载同一归档。
@@ -400,7 +451,7 @@ object ArchiveHttpClient {
      *                `keywords`(字段缺失或为空视为无数据,抛 [AppException.NoData])
      * @return 该归档文件的 JSON 对象
      */
-    suspend fun fetchSnapshot(source: String, relPath: String, arrayField: String = "items"): JSONObject =
+    suspend fun fetchSnapshot(source: String, relPath: String, arrayField: String? = "items"): JSONObject =
         snapshotCache.fetch(source, relPath, arrayField)
 
     /**

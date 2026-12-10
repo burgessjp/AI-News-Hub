@@ -156,15 +156,33 @@ class SummaryRepository {
     }
 
     /**
-     * 读取某归档源指定日期的 AI 摘要(「更多 → 历史摘要」用)。
+     * 读取某归档源指定日期的 AI 摘要(「过刊」页用)。
+     *
+     * **每日合刊包优先**:先读 `daily/<relPath>` 的 `sources.<key>`(与过刊总览及其他
+     * 7 源共享同 URL in-flight 去重缓存,切日 9 → 1 请求);合刊索引缺失 / 该日不在合刊 /
+     * 该源键缺席时回退 `history.json` + 单源完整快照旧路径。取包网络/5xx 失败如实返回,
+     * 不重复打旧路径。
      *
      * @param source 归档源 key
-     * @param date 北京日期,形如 2026-07-19;经 index.json 的 history 索引寻址,
-     * 该日期无数据(源起步晚 / 当天抓取失败)或 ai_summary 缺失时返回失败
+     * @param date 北京日期,形如 2026-07-19
      */
     suspend fun summarizeOn(source: String, date: String): Result<SourceSummary> {
         val src = SummarySource.fromKey(source)
             ?: return Result.failure(IllegalArgumentException("未知源:$source"))
+
+        val dailyBundle = runCatching { ArchiveHttpClient.fetchDailyBundle(date) }
+            .getOrElse { return Result.failure(it) }
+        dailyBundle?.optJSONObject("sources")
+            ?.optJSONObject(src.key)
+            ?.let { entry ->
+                val content = parseBundleSummary(entry.optJSONArray("summary"))
+                if (content != null) {
+                    indexStructured(src.key, content)
+                    return Result.success(
+                        SourceSummary(content = content, fetchedAtMs = entry.optLong("fetchedAtMs", 0L))
+                    )
+                }
+            }
 
         val history = runCatching { ArchiveHttpClient.fetchHistory() }
             .getOrElse { return Result.failure(it) }
@@ -227,10 +245,14 @@ class SummaryRepository {
     }
 
     /**
-     * 「历史摘要」可选日期列表:全源 history 索引的日期并集按倒序,
-     * 每项为 (日期, 当天有归档数据的源数量)。history 索引为空时返回空列表。
+     * 「过刊」分源摘要可选日期列表:优先 `daily_history`(90 天全量合刊索引,避免首次
+     * 进入多拉 `history.json`);缺失/为空(404)时回退 `history`(31 天单源索引)。
      */
     suspend fun availableDates(): List<Pair<String, Int>> {
+        val dailyDates = ArchiveHttpClient.fetchDailyHistory().keys
+        if (dailyDates.isNotEmpty()) {
+            return dailyDates.sortedDescending().map { it to SOURCE_KEYS.size }
+        }
         val history = ArchiveHttpClient.fetchHistory()
         val counts = mutableMapOf<String, Int>()
         SOURCE_KEYS.forEach { key ->
