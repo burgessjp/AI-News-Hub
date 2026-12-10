@@ -20,7 +20,7 @@ class MarkdownLinesTest {
             * feat: add background download by @burgessjp in #12
             * fix: sheet state loss by @burgessjp in #13
 
-            **Full Changelog:** https://github.com/burgessjp/AI-News-Hub/compare/v1.2.0...v1.3.0
+            **Full Changelog:** https://github.com/burgessjp/AIHubReader/compare/v1.2.0...v1.3.0
         """.trimIndent()
 
         val lines = markdownLines(md)
@@ -33,7 +33,7 @@ class MarkdownLinesTest {
         )
         // 加粗标记原样保留,由渲染层(renderBoldLine)转 AnnotatedString
         assertEquals(
-            MarkdownishLine(heading = false, text = "**Full Changelog:** https://github.com/burgessjp/AI-News-Hub/compare/v1.2.0...v1.3.0"),
+            MarkdownishLine(heading = false, text = "**Full Changelog:** https://github.com/burgessjp/AIHubReader/compare/v1.2.0...v1.3.0"),
             lines[3]
         )
     }

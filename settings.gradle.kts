@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AI-News-Hub"
+rootProject.name = "AIHubReader"
 include(":app")

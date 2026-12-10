@@ -31,10 +31,10 @@ object UpdateChecker {
 
     /** 发版仓库(响应数组内每项的 assets 带 APK 直链,html_url 是无资产时的网页兜底)。 */
     private const val RELEASES_LIST_URL =
-        "https://api.github.com/repos/burgessjp/AI-News-Hub/releases?per_page=20"
+        "https://api.github.com/repos/burgessjp/AIHubReader/releases?per_page=20"
 
     private const val RELEASES_PAGE_URL =
-        "https://github.com/burgessjp/AI-News-Hub/releases/latest"
+        "https://github.com/burgessjp/AIHubReader/releases/latest"
 
     /** 单个版本的更新说明(Release body 原文,CHANGELOG.md 版本节格式)。 */
     data class UpdateNote(

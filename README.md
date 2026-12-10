@@ -4,8 +4,8 @@
 
 > A quiet, paper-ink Android client for daily AI news, Read Later triage, and distraction-free deep reading with restrained AI — zero accounts, zero telemetry.
 
-[![Build](https://github.com/burgessjp/AI-News-Hub/actions/workflows/build.yml/badge.svg)](https://github.com/burgessjp/AI-News-Hub/actions/workflows/build.yml)
-[![Release](https://github.com/burgessjp/AI-News-Hub/actions/workflows/release.yml/badge.svg)](https://github.com/burgessjp/AI-News-Hub/releases)
+[![Build](https://github.com/burgessjp/AIHubReader/actions/workflows/build.yml/badge.svg)](https://github.com/burgessjp/AIHubReader/actions/workflows/build.yml)
+[![Release](https://github.com/burgessjp/AIHubReader/actions/workflows/release.yml/badge.svg)](https://github.com/burgessjp/AIHubReader/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF.svg)](https://kotlinlang.org)
 [![minSdk](https://img.shields.io/badge/minSDK-24%20(Android%207.0)-green.svg)](https://developer.android.com/about/versions/nougat)
@@ -15,10 +15,10 @@
 
 ## Download
 
-[![Release](https://img.shields.io/github/v/release/burgessjp/AI-News-Hub?label=Latest%20release)](https://github.com/burgessjp/AI-News-Hub/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/burgessjp/AI-News-Hub/total?label=APK%20downloads)](https://github.com/burgessjp/AI-News-Hub/releases/latest)
+[![Release](https://img.shields.io/github/v/release/burgessjp/AIHubReader?label=Latest%20release)](https://github.com/burgessjp/AIHubReader/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/burgessjp/AIHubReader/total?label=APK%20downloads)](https://github.com/burgessjp/AIHubReader/releases/latest)
 
-Download the latest APK from the [Releases](https://github.com/burgessjp/AI-News-Hub/releases/latest) page.
+Download the latest APK from the [Releases](https://github.com/burgessjp/AIHubReader/releases/latest) page.
 
 ## Philosophy & Why use it
 
@@ -123,7 +123,7 @@ Opened from the More icon in the Today masthead, organized into three clear grou
 
 ```bash
 git clone <this-repo-url>
-cd AI-News-Hub
+cd AIHubReader
 cp local.properties.example local.properties   # edit the SDK path if needed (if no sample exists, set sdk.dir manually)
 ./gradlew assembleDebug                        # output: app/build/outputs/apk/debug/app-debug.apk
 ./gradlew installDebug                         # install directly onto a connected device/emulator

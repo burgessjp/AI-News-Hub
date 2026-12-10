@@ -10,7 +10,7 @@
 
 ## 支持版本
 
-仅对 [最新 Release](https://github.com/burgessjp/AI-News-Hub/releases) 提供安全更新，旧版本不再维护。
+仅对 [最新 Release](https://github.com/burgessjp/AIHubReader/releases) 提供安全更新，旧版本不再维护。
 
 ## 已知安全边界
 

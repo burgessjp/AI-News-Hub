@@ -130,7 +130,7 @@ gh run list --workflow=release.yml --limit 3
 Once finished, you can verify the published asset with:
 
 ```bash
-gh api repos/burgessjp/AI-News-Hub/releases/tags/vX.Y.Z --jq '.assets[].name'
+gh api repos/burgessjp/AIHubReader/releases/tags/vX.Y.Z --jq '.assets[].name'
 ```
 
 ## Guardrails

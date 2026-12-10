@@ -141,7 +141,7 @@ git push origin v1.0.1
 ## 常见问题
 
 **推送 tag 时 SSH 连接被中断(`Connection closed by 198.18.0.19 port 22`)**
-本地代理(如 Clash/Surge 的 fake-ip)对 github.com 的 SSH 流量拦截。解法:放行代理对 github.com 的 SSH 规则,或改用 HTTPS + token(`git remote set-url origin https://<token>@github.com/burgessjp/AI-News-Hub.git`,推送后改回)。
+本地代理(如 Clash/Surge 的 fake-ip)对 github.com 的 SSH 流量拦截。解法:放行代理对 github.com 的 SSH 规则,或改用 HTTPS + token(`git remote set-url origin https://<token>@github.com/burgessjp/AIHubReader.git`,推送后改回)。
 
 **versionCode 没生效,装出来还是 1**
 `build.gradle.kts` 用 `findProperty(...) as? String` 读版本号,CI 必须以字符串形式传参(带引号:`-PversionCode="$vc"`),release.yml 已正确处理。本地手动跑若去掉引号可能失效。
