@@ -35,9 +35,9 @@ android {
         applicationId = "com.peng.ainewshub"
         minSdk = 24
         targetSdk = 35
-        // 版本号默认 2.3.1(20301),发版时同步此兜底值;release.yml 从 tag 经 -PversionName/-PversionCode 注入
-        versionCode = (findProperty("versionCode") as? String)?.toIntOrNull() ?: 20301
-        versionName = findProperty("versionName") as? String ?: "2.3.1"
+        // 版本号默认 2.3.2(20302),发版时同步此兜底值;release.yml 从 tag 经 -PversionName/-PversionCode 注入
+        versionCode = (findProperty("versionCode") as? String)?.toIntOrNull() ?: 20302
+        versionName = findProperty("versionName") as? String ?: "2.3.2"
     }
 
     signingConfigs {
