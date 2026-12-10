@@ -50,13 +50,30 @@ object ArchiveHttpClient {
         hint = "读取归档索引失败"
     )
 
+    /** 日更内容载体新鲜度判定:数据自身 `generatedAt` 已是今天(北京时间)才免重拉,避免凌晨拉到昨日旧数据被锁一整天。 */
+    private val freshByGeneratedAt: (JSONObject, Long, Long) -> Boolean = { json, _, now ->
+        ArchiveDiskCache.isSameBeijingDay(json.optLong("generatedAt", 0L), now)
+    }
+
+    /** 日更日期索引新鲜度判定:索引键已含今日北京日期(`YYYY-MM-DD`)才免重拉。 */
+    private val freshByTodayKey: (JSONObject, Long, Long) -> Boolean = { json, _, now ->
+        json.has(ArchiveDiskCache.beijingDateString(now))
+    }
+
+    /** 分源历史索引(`history.json`,双层 `{source: {date: rel}}`)新鲜度判定:任一源已含今日北京日期才免重拉。 */
+    private val freshByNestedTodayKey: (JSONObject, Long, Long) -> Boolean = { json, _, now ->
+        val today = ArchiveDiskCache.beijingDateString(now)
+        json.keys().asSequence().any { json.optJSONObject(it)?.has(today) == true }
+    }
+
     /** 根级独立历史索引(拆出 index.json,当日缓存优先:每日一更,当日再次冷启动 0 请求)。 */
     private val historyFileCache = ArchiveJsonCache(
         fetcher = ArchiveFetcher,
         cacheKey = "history.json",
         url = { ArchiveEndpoints.rootUrl("history.json") },
         hint = "读取历史索引失败",
-        preferSameDayDiskCache = true
+        preferSameDayDiskCache = true,
+        isSameDayFresh = freshByNestedTodayKey
     )
 
     private val overviewHistoryFileCache = ArchiveJsonCache(
@@ -64,7 +81,8 @@ object ArchiveHttpClient {
         cacheKey = "overview_history.json",
         url = { ArchiveEndpoints.rootUrl("overview_history.json") },
         hint = "读取总览历史索引失败",
-        preferSameDayDiskCache = true
+        preferSameDayDiskCache = true,
+        isSameDayFresh = freshByTodayKey
     )
 
     private val trendsHistoryFileCache = ArchiveJsonCache(
@@ -72,7 +90,8 @@ object ArchiveHttpClient {
         cacheKey = "trends_history.json",
         url = { ArchiveEndpoints.rootUrl("trends_history.json") },
         hint = "读取热词历史索引失败",
-        preferSameDayDiskCache = true
+        preferSameDayDiskCache = true,
+        isSameDayFresh = freshByTodayKey
     )
 
     // trends.json 由 write_trends「成功才写」,生成失败的批次会暂缺文件(下次自愈),
@@ -84,7 +103,8 @@ object ArchiveHttpClient {
         url = { ArchiveEndpoints.rootUrl("trends.json") },
         hint = "读取趋势数据失败",
         absentAsNull = true,
-        preferSameDayDiskCache = true
+        preferSameDayDiskCache = true,
+        isSameDayFresh = freshByGeneratedAt
     )
 
     private val trendsCloudFileCache = ArchiveJsonCache(
@@ -93,7 +113,8 @@ object ArchiveHttpClient {
         url = { ArchiveEndpoints.rootUrl("trends_cloud.json") },
         hint = "读取趋势词云失败",
         absentAsNull = true,
-        preferSameDayDiskCache = true
+        preferSameDayDiskCache = true,
+        isSameDayFresh = freshByGeneratedAt
     )
 
     // app_config.json 是人工维护、可能尚未创建的远程配置(批次时刻表等):
@@ -122,15 +143,16 @@ object ArchiveHttpClient {
     // ai_summary_v2 + 最新周刊,push 阶段组装)。404 = 流水线旧版本/组装失败
     // 未写 → absentAsNull 返回 null,调用方(Overview/Summary/Weekly 三个
     // Repository 的 bundle 优先路径)自动回退 index + 快照旧路径,灰度安全;
-    // 开启当日磁盘缓存优先:今天内已请求到数据后,当日再次冷启动默认直接用缓存(不打网络、
-    // 不弹离线提示),用户手动下拉刷新(force=true)或跨天后照常拉取
+    // 当日缓存优先(按 generatedAt 是否已是今日判定):凌晨拉到昨日旧数据不锁死,
+    // 拿到今日新批次后当日再次冷启动 0 请求(不弹离线提示),下拉刷新(force=true)照常拉取
     private val todayBundleFileCache = ArchiveJsonCache(
         fetcher = ArchiveFetcher,
         cacheKey = "today.json",
         url = { ArchiveEndpoints.rootUrl("today.json") },
         hint = "读取今日聚合包失败",
         absentAsNull = true,
-        preferSameDayDiskCache = true
+        preferSameDayDiskCache = true,
+        isSameDayFresh = freshByGeneratedAt
     )
 
     private val weeklyHistoryFileCache = ArchiveJsonCache(
@@ -144,14 +166,15 @@ object ArchiveHttpClient {
 
     // daily_history.json:过刊每日合刊包(daily/<date>/<HH-MM>-data.json)的日期索引。
     // 404 = 流水线尚未产出每日合刊 → absentAsNull 返回 null,调用方平滑回退
-    // overview_history.json + history.json 旧路径,灰度安全;当日缓存优先
+    // overview_history.json + history.json 旧路径,灰度安全;按今日日期键判定当日缓存
     private val dailyHistoryFileCache = ArchiveJsonCache(
         fetcher = ArchiveFetcher,
         cacheKey = "daily_history.json",
         url = { ArchiveEndpoints.rootUrl("daily_history.json") },
         hint = "读取每日合刊索引失败",
         absentAsNull = true,
-        preferSameDayDiskCache = true
+        preferSameDayDiskCache = true,
+        isSameDayFresh = freshByTodayKey
     )
 
     private val snapshotCache = ArchiveSnapshotCache(ArchiveFetcher)

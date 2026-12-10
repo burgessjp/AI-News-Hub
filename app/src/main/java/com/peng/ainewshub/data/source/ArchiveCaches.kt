@@ -34,11 +34,13 @@ internal class ArchiveJsonCache(
     private val hint: String,
     private val absentAsNull: Boolean = false,
     /**
-     * 当日缓存优先(首页冷启动载体用):非 force 请求时,只要今天内已成功落盘(或内存缓存
-     * 为今天拉取),直接返回缓存、不再打网络(且不触发 offlineMode 离线提示);
-     * 用户下拉刷新(force=true)或跨过自然日后照常打网络。
+     * 当日缓存优先:非 force 请求时,若缓存经 [isSameDayFresh] 判定已代表今日最新数据,
+     * 直接返回缓存、不再打网络(且不触发 offlineMode 离线提示);若数据尚属昨日(如凌晨
+     * 新批次尚未产出),同进程仅按 2 分钟 TTL 防抖,下次冷启动自动重打网络直到拿到今日批次。
      */
-    private val preferSameDayDiskCache: Boolean = false
+    private val preferSameDayDiskCache: Boolean = false,
+    private val isSameDayFresh: (json: JSONObject, cachedAtMs: Long, nowMs: Long) -> Boolean =
+        { _, cachedAtMs, nowMs -> ArchiveDiskCache.isSameDay(cachedAtMs, nowMs) }
 ) {
 
     private val mutex = Mutex()
@@ -62,17 +64,20 @@ internal class ArchiveJsonCache(
             }
         } else {
             if (preferSameDayDiskCache) {
-                if (c != null && ArchiveDiskCache.isSameDay(cachedAt, now)) {
+                if (c != null && (isSameDayFresh(c, cachedAt, now) || now - cachedAt < TTL_MS)) {
                     return@withLock c
                 }
-                val disk = withContext(Dispatchers.IO) {
-                    ArchiveDiskCache.readIfSameDay(cacheKey, now)
+                val diskEntry = withContext(Dispatchers.IO) {
+                    ArchiveDiskCache.readWithLastModified(cacheKey)
                 }
-                val parsedDisk = disk?.let { runCatching { JSONObject(it) }.getOrNull() }
-                if (parsedDisk != null) {
-                    cached = parsedDisk
-                    cachedAt = now
-                    return@withLock parsedDisk
+                if (diskEntry != null) {
+                    val (diskText, lastMod) = diskEntry
+                    val parsedDisk = runCatching { JSONObject(diskText) }.getOrNull()
+                    if (parsedDisk != null && isSameDayFresh(parsedDisk, lastMod, now)) {
+                        cached = parsedDisk
+                        cachedAt = lastMod
+                        return@withLock parsedDisk
+                    }
                 }
             } else if (c != null && now - cachedAt < TTL_MS) {
                 return@withLock c

@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * 归档数据磁盘缓存 —— 断网/冷启动兜底([ArchiveHttpClient] 网络失败时回退读取盘上旧数据)。
@@ -32,6 +33,11 @@ object ArchiveDiskCache {
 
     /** 时效护栏:读取时超过此年龄的条目视为过期(数据 2 批/天,7 天已足够离线出行用)。 */
     private const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
+
+    /** 北京时区(流水线日期与索引键统一口径)。 */
+    private val BEIJING_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
+
+    private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 
     @Volatile
     private var dir: File? = null
@@ -65,13 +71,13 @@ object ArchiveDiskCache {
     }.getOrNull()?.takeIf { it.isNotBlank() }
 
     /**
-     * 读当日缓存:文件存在且 lastModified 与 [nowMs] 处于同一本地自然日时返回正文,
-     * 否则返回 null。用于首页冷启动「当日已拉过则直接用缓存、不再重打网络」策略。
+     * 读缓存文件正文与 lastModified(不按时间过滤,交由上层按数据内容新鲜度或写入日判定)。
      */
-    fun readIfSameDay(key: String, nowMs: Long = System.currentTimeMillis()): String? = runCatching {
-        fileOf(key).takeIf { it.isFile && isSameDay(it.lastModified(), nowMs) }
-            ?.readText()
-    }.getOrNull()?.takeIf { it.isNotBlank() }
+    fun readWithLastModified(key: String): Pair<String, Long>? = runCatching {
+        val f = fileOf(key).takeIf { it.isFile } ?: return@runCatching null
+        val text = f.readText().takeIf { it.isNotBlank() } ?: return@runCatching null
+        text to f.lastModified()
+    }.getOrNull()
 
     /** 判断两个毫秒时间戳是否处于同一本地自然日。 */
     internal fun isSameDay(tsA: Long, tsB: Long): Boolean {
@@ -80,6 +86,17 @@ object ArchiveDiskCache {
         return Instant.ofEpochMilli(tsA).atZone(zone).toLocalDate() ==
             Instant.ofEpochMilli(tsB).atZone(zone).toLocalDate()
     }
+
+    /** 判断两个毫秒时间戳是否处于同一北京自然日(对齐流水线日期口径)。 */
+    internal fun isSameBeijingDay(tsA: Long, tsB: Long): Boolean {
+        if (tsA <= 0L || tsB <= 0L) return false
+        return Instant.ofEpochMilli(tsA).atZone(BEIJING_ZONE).toLocalDate() ==
+            Instant.ofEpochMilli(tsB).atZone(BEIJING_ZONE).toLocalDate()
+    }
+
+    /** 将毫秒时间戳格式化为北京日期串 `YYYY-MM-DD`。 */
+    internal fun beijingDateString(tsMs: Long): String =
+        Instant.ofEpochMilli(tsMs).atZone(BEIJING_ZONE).toLocalDate().format(DATE_FMT)
 
     /** 单测专用:清空磁盘缓存目录(跨用例隔离)。生产代码不得调用。 */
     internal fun clearForTest() {

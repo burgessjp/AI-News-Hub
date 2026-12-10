@@ -274,31 +274,37 @@ class ArchiveHttpClientTest {
     }
 
     @Test
-    fun `今日聚合包 当日再次冷启动直接读磁盘缓存不打网络也不置offlineMode`() = runBlocking {
-        // 1) 当日首次请求 → 真实打网络 1 次并 write-through 落盘
-        val first = ArchiveHttpClient.fetchTodayBundle()
-        assertNotNull(first)
-        val afterFirst = server.requestCount
+    fun `今日聚合包 按数据generatedAt判定当日缓存 凌晨旧数据不锁死 今日新批次冷启动0请求`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val yesterday = now - 25L * 3600 * 1000
 
-        // 2) 清内存缓存模拟进程冷启动重启(磁盘缓存保留)→ 直接命中当日盘缓存,0 网络请求且非离线态
+        // 1) 凌晨新批次尚未生成:远端返回的仍是昨日数据(generatedAt = 昨天)
+        dispatcher.overrides["today.json"] = MockResponse().setResponseCode(200)
+            .setBody("""{"schema":1,"generatedAt":$yesterday,"overview":{"digest":"old","items":[]}}""")
+        val earlyMorning = ArchiveHttpClient.fetchTodayBundle()
+        assertEquals("old", earlyMorning!!.getJSONObject("overview").getString("digest"))
+        val afterEarly = server.requestCount
+
+        // 2) 早上流水线产出今日新批次(generatedAt = 今天),用户再次冷启动:
+        //    盘上旧数据虽然是今天凌晨落盘的,但 generatedAt 是昨天 → 自动重新打网拿到今日新数据
+        dispatcher.overrides["today.json"] = MockResponse().setResponseCode(200)
+            .setBody("""{"schema":1,"generatedAt":$now,"overview":{"digest":"fresh","items":[]}}""")
         ArchiveHttpClient.reconfigureForTest(server.url(pathPrefix.trimEnd('/')).toString())
-        val second = ArchiveHttpClient.fetchTodayBundle()
-        assertNotNull(second)
-        assertTrue(second!!.has("overview"))
-        assertEquals(afterFirst, server.requestCount)
+        val morning = ArchiveHttpClient.fetchTodayBundle()
+        assertEquals("fresh", morning!!.getJSONObject("overview").getString("digest"))
+        assertEquals(afterEarly + 1, server.requestCount)
+
+        // 3) 当日再次冷启动:盘上数据 generatedAt 已是今天 → 直接命中盘缓存,0 网络请求且非离线态
+        ArchiveHttpClient.reconfigureForTest(server.url(pathPrefix.trimEnd('/')).toString())
+        val secondToday = ArchiveHttpClient.fetchTodayBundle()
+        assertEquals("fresh", secondToday!!.getJSONObject("overview").getString("digest"))
+        assertEquals(afterEarly + 1, server.requestCount)
         assertFalse(ArchiveHttpClient.offlineMode.value)
 
-        // 3) 命中当日磁盘缓存后立刻手动下拉刷新(无需等待 2s 去重窗口),应马上真实重打网络
+        // 4) 命中当日盘缓存后立刻手动下拉刷新(force=true),无需等 2s 去重窗口,马上真实重打网络
         val refreshed = ArchiveHttpClient.fetchTodayBundle(force = true)
         assertNotNull(refreshed)
-        assertEquals(afterFirst + 1, server.requestCount)
-
-        // 4) 模拟跨天(磁盘缓存 lastModified 改为昨天)再冷启动 → 自动重新打网络
-        ArchiveDiskCache.setLastModifiedForTest("today.json", System.currentTimeMillis() - 25L * 3600 * 1000)
-        ArchiveHttpClient.reconfigureForTest(server.url(pathPrefix.trimEnd('/')).toString())
-        val nextDay = ArchiveHttpClient.fetchTodayBundle()
-        assertNotNull(nextDay)
-        assertEquals(afterFirst + 2, server.requestCount)
+        assertEquals(afterEarly + 2, server.requestCount)
     }
 
     @Test
@@ -329,17 +335,27 @@ class ArchiveHttpClientTest {
 
     @Test
     fun `滚动索引与热词当日再次冷启动直读磁盘缓存不打网络`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val today = ArchiveDiskCache.beijingDateString(now)
+        dispatcher.overrides["trends.json"] = MockResponse()
+            .setResponseCode(200)
+            .setBody("""{"generatedAt":$now,"keywords":[{"term":"ai","display":"AI","total":10,"daysActive":2,"daily":[5,5],"trend":"flat","items":[]}]}""")
+        dispatcher.overrides["daily_history.json"] = MockResponse()
+            .setResponseCode(200)
+            .setBody("""{"$today":"$today/08-00-data.json"}""")
         dispatcher.overrides["weekly_history.json"] = MockResponse()
             .setResponseCode(200)
             .setBody("""{"2026-08-24":"2026-08-24/08-00-data.json"}""")
 
         assertNotNull(ArchiveHttpClient.fetchLatestTrends())
+        assertEquals(1, ArchiveHttpClient.fetchDailyHistory().size)
         assertEquals(1, ArchiveHttpClient.fetchWeeklyHistory().size)
         val afterFirst = server.requestCount
 
         // 清内存缓存模拟当日再次冷启动 → 均命中当日盘缓存,0 网络请求
         ArchiveHttpClient.reconfigureForTest(server.url(pathPrefix.trimEnd('/')).toString())
         assertNotNull(ArchiveHttpClient.fetchLatestTrends())
+        assertEquals(1, ArchiveHttpClient.fetchDailyHistory().size)
         assertEquals(1, ArchiveHttpClient.fetchWeeklyHistory().size)
         assertEquals(afterFirst, server.requestCount)
         assertFalse(ArchiveHttpClient.offlineMode.value)
