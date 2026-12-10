@@ -29,10 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -106,7 +104,7 @@ import java.util.Locale
  *
  * 与收藏的区分：
  *  - 展示阅读状态（未读小圆点 / 已读进度百分比）；
- *  - 行尾一键「转入收藏」或「标为已读并移出」（左滑同效，均支持撤销）。
+ *  - 左滑「标为已读并移出」（支持撤销），右滑「转入收藏」（顶部轻提示提供「归类」直达分组与标签弹层）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -141,9 +139,19 @@ fun ReadLaterScreen(
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var activeSummary by remember { mutableStateOf<ArticleSummaryEntity?>(null) }
+    var organizingItem by remember { mutableStateOf<Pair<String, String>?>(null) }
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val externalSourceLabel = stringResource(R.string.read_later_source_external)
+
+    organizingItem?.let { (url, title) ->
+        FavoriteOrganizeSheet(
+            url = url,
+            fallbackTitle = title,
+            repo = favoritesRepo,
+            onDismiss = { organizingItem = null }
+        )
+    }
 
     activeSummary?.let { entity ->
         val summary = remember(entity) { entity.toArticleSummary(fromCache = true) }
@@ -264,13 +272,12 @@ fun ReadLaterScreen(
                     },
                     onMoveToFavorites = { e ->
                         haptics.confirm()
-                        vm.moveToFavoritesWithUndo(e) { undo ->
-                            UiToasts.show(
-                                context.getString(R.string.read_later_moved_to_favorites),
-                                context.getString(R.string.history_undo),
-                                onAction = undo
-                            )
-                        }
+                        vm.moveToFavorites(e)
+                        UiToasts.show(
+                            context.getString(R.string.read_later_moved_to_favorites),
+                            context.getString(R.string.favorites_organize_action),
+                            onAction = { organizingItem = e.url to e.title }
+                        )
                     },
                     onLoadMore = vm::loadMore
                 )
@@ -381,6 +388,10 @@ private fun ReadLaterRow(
         activeContainerColor = cs.primaryContainer,
         activeContentColor = cs.onPrimaryContainer,
         onTrigger = onMarkDone,
+        startActionLabel = stringResource(R.string.read_later_action_move_favorite),
+        startActiveContainerColor = cs.tertiaryContainer,
+        startActiveContentColor = cs.onTertiaryContainer,
+        onStartTrigger = onMoveToFavorites,
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(MaterialTheme.shapes.medium)
@@ -390,6 +401,8 @@ private fun ReadLaterRow(
             resolveReadLaterSourceLabel(entity.host, entity.source, externalSourceLabel)
         }
         val progressDisplay = resolveReadLaterProgress(visited, progress)
+        val showSummaryBadge = hasSummary && onOpenSummary != null
+        val showBottomBadges = hasSnapshot || showSummaryBadge
 
         Column(
             modifier = Modifier
@@ -400,7 +413,7 @@ private fun ReadLaterRow(
                     indication = androidx.compose.material3.ripple(),
                     onClick = onClick
                 )
-                .padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 8.dp)
+                .padding(horizontal = 14.dp, vertical = 11.dp)
         ) {
             // 第一层（眉标）：未读圆点 + 唯一来源标识 + 时间（左），阅读进度（右，仅阅读中/已读完显示）
             Row(
@@ -465,15 +478,12 @@ private fun ReadLaterRow(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(Modifier.height(6.dp))
+            if (showBottomBadges) {
+                Spacer(Modifier.height(6.dp))
 
-            // 第三层（底栏）：左放离线快照 / AI 总结状态徽章，右放转入收藏与标为已读快捷操作
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+                // 第三层（底栏，按需展示）：离线快照 / AI 总结状态徽章
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -498,39 +508,6 @@ private fun ReadLaterRow(
                                 maxLines = 1
                             )
                         }
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onMoveToFavorites),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.StarOutline,
-                            contentDescription = stringResource(R.string.read_later_action_move_favorite),
-                            tint = cs.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onMarkDone),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CheckCircleOutline,
-                            contentDescription = stringResource(R.string.read_later_action_done),
-                            tint = cs.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
                 }
             }

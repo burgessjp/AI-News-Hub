@@ -37,12 +37,13 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * 带分段物理阻尼的左滑动作容器 —— 替代 Material3 [androidx.compose.material3.SwipeToDismissBox]，
+ * 带分段物理阻尼的滑动动作容器 —— 替代 Material3 [androidx.compose.material3.SwipeToDismissBox]，
  * 消除其内置 velocityThreshold 导致的轻甩误触：
+ *  - 默认支持左滑主动作，按需传入 [startActionLabel] + [onStartTrigger] 可开启对称的右滑动作；
  *  - 未达 [triggerThreshold] 时施加 0.55 阻尼（稳重防误触），越过阈值加重阻尼至 0.22（橡皮筋手感）；
- *  - 右推回退保持 1:1 跟手，方便反悔；
- *  - 跨过阈值瞬间给一次轻触觉反馈，底槽由中性浅灰切为 [activeContainerColor] 且文字轻微放大；
- *  - 松手仅按真实视觉位移判断是否触发 [onTrigger]，并弹簧回弹归位。
+ *  - 反向推回保持 1:1 跟手，方便反悔；
+ *  - 跨过阈值瞬间给一次轻触觉反馈，底槽由中性浅灰切为对应激活色且文字轻微放大；
+ *  - 松手仅按真实视觉位移判断是否触发回调，并弹簧回弹归位。
  */
 @Composable
 fun DampedSwipeActionBox(
@@ -51,6 +52,10 @@ fun DampedSwipeActionBox(
     activeContentColor: Color,
     onTrigger: () -> Unit,
     modifier: Modifier = Modifier,
+    startActionLabel: String? = null,
+    startActiveContainerColor: Color = activeContainerColor,
+    startActiveContentColor: Color = activeContentColor,
+    onStartTrigger: (() -> Unit)? = null,
     triggerThreshold: Dp = 96.dp,
     maxReveal: Dp = 148.dp,
     content: @Composable () -> Unit
@@ -60,46 +65,87 @@ fun DampedSwipeActionBox(
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     val currentOnTrigger by rememberUpdatedState(onTrigger)
+    val currentOnStartTrigger by rememberUpdatedState(onStartTrigger)
+    val hasStartAction = onStartTrigger != null && !startActionLabel.isNullOrEmpty()
 
     val triggerThresholdPx = with(density) { triggerThreshold.toPx() }
     val maxRevealPx = with(density) { maxReveal.toPx() }
     val offsetX = remember { Animatable(0f) }
-    val reachedThreshold by remember(triggerThresholdPx) {
+    val reachedEndThreshold by remember(triggerThresholdPx) {
         derivedStateOf { -offsetX.value >= triggerThresholdPx }
     }
-    LaunchedEffect(reachedThreshold) {
-        if (reachedThreshold) haptics.tick()
+    val reachedStartThreshold by remember(triggerThresholdPx, hasStartAction) {
+        derivedStateOf { hasStartAction && offsetX.value >= triggerThresholdPx }
+    }
+    LaunchedEffect(reachedEndThreshold) {
+        if (reachedEndThreshold) haptics.tick()
+    }
+    LaunchedEffect(reachedStartThreshold) {
+        if (reachedStartThreshold) haptics.tick()
     }
 
-    val revealBgColor by animateColorAsState(
-        targetValue = if (reachedThreshold) activeContainerColor else cs.surfaceContainerHigh,
+    val endBgColor by animateColorAsState(
+        targetValue = if (reachedEndThreshold) activeContainerColor else cs.surfaceContainerHigh,
         animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
-        label = "dampedSwipeBg"
+        label = "dampedSwipeEndBg"
     )
-    val revealLabelColor by animateColorAsState(
-        targetValue = if (reachedThreshold) activeContentColor else cs.onSurfaceVariant,
+    val endLabelColor by animateColorAsState(
+        targetValue = if (reachedEndThreshold) activeContentColor else cs.onSurfaceVariant,
         animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
-        label = "dampedSwipeLabel"
+        label = "dampedSwipeEndLabel"
     )
-    val revealLabelScale by animateFloatAsState(
-        targetValue = if (reachedThreshold) 1.06f else 0.94f,
+    val endLabelScale by animateFloatAsState(
+        targetValue = if (reachedEndThreshold) 1.06f else 0.94f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Motion.SPRING_STIFFNESS
         ),
-        label = "dampedSwipeLabelScale"
+        label = "dampedSwipeEndLabelScale"
+    )
+
+    val startBgColor by animateColorAsState(
+        targetValue = if (reachedStartThreshold) startActiveContainerColor else cs.surfaceContainerHigh,
+        animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
+        label = "dampedSwipeStartBg"
+    )
+    val startLabelColor by animateColorAsState(
+        targetValue = if (reachedStartThreshold) startActiveContentColor else cs.onSurfaceVariant,
+        animationSpec = spring(stiffness = Motion.SPRING_STIFFNESS),
+        label = "dampedSwipeStartLabel"
+    )
+    val startLabelScale by animateFloatAsState(
+        targetValue = if (reachedStartThreshold) 1.06f else 0.94f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Motion.SPRING_STIFFNESS
+        ),
+        label = "dampedSwipeStartLabelScale"
     )
 
     val draggableState = rememberDraggableState { delta ->
         scope.launch {
             val current = offsetX.value
-            val dampedDelta = if (delta < 0f) {
-                val resistance = if (-current < triggerThresholdPx) 0.55f else 0.22f
-                delta * resistance
-            } else {
-                delta
+            val dampedDelta = when {
+                current < 0f || (current == 0f && delta < 0f) -> {
+                    if (delta < 0f) {
+                        val resistance = if (-current < triggerThresholdPx) 0.55f else 0.22f
+                        delta * resistance
+                    } else {
+                        delta
+                    }
+                }
+                hasStartAction && (current > 0f || (current == 0f && delta > 0f)) -> {
+                    if (delta > 0f) {
+                        val resistance = if (current < triggerThresholdPx) 0.55f else 0.22f
+                        delta * resistance
+                    } else {
+                        delta
+                    }
+                }
+                else -> 0f
             }
-            val next = (current + dampedDelta).coerceIn(-maxRevealPx, 0f)
+            val maxRight = if (hasStartAction) maxRevealPx else 0f
+            val next = (current + dampedDelta).coerceIn(-maxRevealPx, maxRight)
             offsetX.snapTo(next)
         }
     }
@@ -109,7 +155,8 @@ fun DampedSwipeActionBox(
             state = draggableState,
             orientation = Orientation.Horizontal,
             onDragStopped = {
-                val shouldTrigger = -offsetX.value >= triggerThresholdPx
+                val shouldTriggerEnd = -offsetX.value >= triggerThresholdPx
+                val shouldTriggerStart = hasStartAction && offsetX.value >= triggerThresholdPx
                 scope.launch {
                     offsetX.animateTo(
                         targetValue = 0f,
@@ -119,8 +166,9 @@ fun DampedSwipeActionBox(
                         )
                     )
                 }
-                if (shouldTrigger) {
-                    currentOnTrigger()
+                when {
+                    shouldTriggerEnd -> currentOnTrigger()
+                    shouldTriggerStart -> currentOnStartTrigger?.invoke()
                 }
             }
         )
@@ -129,7 +177,7 @@ fun DampedSwipeActionBox(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(revealBgColor)
+                    .background(endBgColor)
                     .padding(horizontal = 18.dp),
                 contentAlignment = Alignment.CenterEnd
             ) {
@@ -137,10 +185,29 @@ fun DampedSwipeActionBox(
                     text = actionLabel,
                     style = AppText.caption,
                     fontWeight = FontWeight.SemiBold,
-                    color = revealLabelColor,
+                    color = endLabelColor,
                     modifier = Modifier.graphicsLayer {
-                        scaleX = revealLabelScale
-                        scaleY = revealLabelScale
+                        scaleX = endLabelScale
+                        scaleY = endLabelScale
+                    }
+                )
+            }
+        } else if (hasStartAction && offsetX.value > 0.5f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(startBgColor)
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = startActionLabel.orEmpty(),
+                    style = AppText.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = startLabelColor,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = startLabelScale
+                        scaleY = startLabelScale
                     }
                 )
             }
