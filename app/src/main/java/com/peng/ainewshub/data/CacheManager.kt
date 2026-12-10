@@ -11,6 +11,7 @@ import java.io.File
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.TRANSLATION_CACHE_FILE
 import com.peng.ainewshub.data.prefs.SettingsStore
+import com.peng.ainewshub.data.source.ArchiveHttpClient
 
 /**
  * 缓存统一清理入口 —— 集中处理 App 所有「可安全清理」的本地数据。
@@ -88,6 +89,8 @@ object CacheManager {
                     f.deleteRecursively()
                 }
             }
+            // 同步清空归档内存缓存:避免磁盘已删但同进程内仍命中当日/不可变内存缓存
+            runCatching { ArchiveHttpClient.clearMemoryCaches() }
             // 浏览历史(Room,默认保留,勾选才清)
             if (includeBrowseHistory) {
                 runCatching { browseHistoryRepository.clearAll() }

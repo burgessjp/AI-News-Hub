@@ -344,4 +344,16 @@ class ArchiveHttpClientTest {
         assertEquals(afterFirst, server.requestCount)
         assertFalse(ArchiveHttpClient.offlineMode.value)
     }
+
+    @Test
+    fun `clearMemoryCaches 配合清理磁盘后同进程内立即重新请求网络`() = runBlocking {
+        assertNotNull(ArchiveHttpClient.fetchTodayBundle())
+        val afterFirst = server.requestCount
+
+        ArchiveDiskCache.clearForTest()
+        ArchiveHttpClient.clearMemoryCaches()
+
+        assertNotNull(ArchiveHttpClient.fetchTodayBundle())
+        assertEquals(afterFirst + 1, server.requestCount)
+    }
 }

@@ -90,8 +90,8 @@ internal class ArchiveJsonCache(
         parsed
     }
 
-    /** 清空内存缓存(仅 [ArchiveHttpClient.reconfigureForTest] 使用)。 */
-    fun clearForTest() {
+    /** 清空内存缓存(「清理缓存」与单测重置共用)。 */
+    fun clear() {
         cached = null
         cachedAt = 0L
         lastNetworkFetchAt = 0L
@@ -174,8 +174,8 @@ internal class ArchiveSnapshotCache(private val fetcher: ArchiveFetcher) {
         return snapshot
     }
 
-    /** 清空全部缓存(仅 [ArchiveHttpClient.reconfigureForTest] 使用)。 */
-    fun clearForTest() {
+    /** 清空全部快照内存缓存(「清理缓存」与单测重置共用)。 */
+    fun clear() {
         snapshotCache.clear()
         snapshotLocks.clear()
     }

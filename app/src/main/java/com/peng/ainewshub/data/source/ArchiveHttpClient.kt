@@ -160,24 +160,32 @@ object ArchiveHttpClient {
     val offlineMode: StateFlow<Boolean> get() = ArchiveFetcher.offlineMode
 
     /**
+     * 清空全部归档内存缓存(供 [com.peng.ainewshub.data.CacheManager.clear] 在删除磁盘缓存后
+     * 同步调用,确保用户不重启进程也能立即重新拉取最新数据)。
+     */
+    fun clearMemoryCaches() {
+        indexCache.clear()
+        historyFileCache.clear()
+        overviewHistoryFileCache.clear()
+        trendsHistoryFileCache.clear()
+        trendsFileCache.clear()
+        trendsCloudFileCache.clear()
+        appConfigFileCache.clear()
+        weeklyFileCache.clear()
+        weeklyHistoryFileCache.clear()
+        todayBundleFileCache.clear()
+        dailyHistoryFileCache.clear()
+        snapshotCache.clear()
+    }
+
+    /**
      * 单测专用:把 API 基址指向测试服务器(如 MockWebServer)并整体重置内存态,
      * 保证 object 单例跨用例无残留。生产代码不得调用;各用例在 @Before 中先调本方法。
      */
     internal fun reconfigureForTest(baseUrl: String) {
         ArchiveEndpoints.resetForTest()
         ArchiveEndpoints.apiBase = baseUrl
-        indexCache.clearForTest()
-        historyFileCache.clearForTest()
-        overviewHistoryFileCache.clearForTest()
-        trendsHistoryFileCache.clearForTest()
-        trendsFileCache.clearForTest()
-        trendsCloudFileCache.clearForTest()
-        appConfigFileCache.clearForTest()
-        weeklyFileCache.clearForTest()
-        weeklyHistoryFileCache.clearForTest()
-        todayBundleFileCache.clearForTest()
-        dailyHistoryFileCache.clearForTest()
-        snapshotCache.clearForTest()
+        clearMemoryCaches()
     }
 
     /**
