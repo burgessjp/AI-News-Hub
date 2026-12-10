@@ -146,3 +146,94 @@ def test_组装异常_保持上一版(tmp_path):
     assert today_bundle.write_today_bundle(str(tmp_path)) is False
     # 上一版原样保留(「成功才写」:组装失败不覆盖、不留半截)
     assert json.load(open(os.path.join(tmp_path, "today.json"))) == {"schema": 1, "overview": {"old": True}}
+
+
+def test_同步写入每日合刊归档与索引(tmp_path, frozen_now):
+    overview = {
+        "generatedAt": 111, "dataFetchedAt": 1500, "digest": "综述",
+        "items": [{"source": "hackernews", "title": "t", "url": "u", "comment": "c"}],
+        "missingSources": [],
+    }
+    _write_repo(tmp_path, _bundle_files(
+        overview=overview,
+        latest={"hackernews": "2026-08-29/11-01-data.json"},
+        snapshots={("hackernews", "2026-08-29/11-01-data.json"): _snapshot(SUMMARY_HN, fetched_ms=1200)},
+    ))
+
+    assert today_bundle.write_today_bundle(str(tmp_path)) is True
+
+    daily_hist = json.load(open(os.path.join(tmp_path, "daily_history.json")))
+    assert daily_hist == {"2026-08-29": "2026-08-29/11-01-data.json"}
+    daily = json.load(open(os.path.join(tmp_path, "daily", "2026-08-29", "11-01-data.json")))
+    assert daily["schemaVersion"] == 1
+    assert daily["date"] == "2026-08-29"
+    assert daily["dataFetchedAt"] == 1500
+    assert daily["overview"] == overview
+    assert daily["sources"]["hackernews"] == {"fetchedAtMs": 1200, "summary": SUMMARY_HN}
+    assert "weekly" not in daily
+
+
+def test_每日合刊索引继承旧日期并截断90天(tmp_path, frozen_now):
+    # 种入 95 天旧索引(早于 2026-08-29)
+    old_hist = {f"2026-05-{i:02d}": f"2026-05-{i:02d}/08-00-data.json" for i in range(1, 32)}
+    old_hist.update({f"2026-06-{i:02d}": f"2026-06-{i:02d}/08-00-data.json" for i in range(1, 31)})
+    old_hist.update({f"2026-07-{i:02d}": f"2026-07-{i:02d}/08-00-data.json" for i in range(1, 32)})
+    old_hist.update({f"2026-08-{i:02d}": f"2026-08-{i:02d}/08-00-data.json" for i in range(1, 4)})
+    files = _bundle_files(
+        overview={"digest": "d", "items": [], "dataFetchedAt": 100},
+        latest={"hackernews": "2026-08-29/11-01-data.json"},
+        snapshots={("hackernews", "2026-08-29/11-01-data.json"): _snapshot(SUMMARY_HN)},
+    )
+    files["daily_history.json"] = old_hist
+    _write_repo(tmp_path, files)
+
+    assert today_bundle.write_today_bundle(str(tmp_path)) is True
+    hist = json.load(open(os.path.join(tmp_path, "daily_history.json")))
+    assert len(hist) == today_bundle.DAILY_RETENTION_DAYS
+    assert list(hist.keys())[0] == "2026-08-29"
+
+
+def test_每日合刊归档失败不阻断today写出(tmp_path, monkeypatch):
+    _write_repo(tmp_path, _bundle_files(
+        overview={"digest": "d", "items": [], "dataFetchedAt": 100},
+        latest={"hackernews": "2026-10-29/08-00-data.json"},
+        snapshots={("hackernews", "2026-10-29/08-00-data.json"): _snapshot(SUMMARY_HN)},
+    ))
+    monkeypatch.setattr(today_bundle, "_write_daily_archive", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+
+    assert today_bundle.write_today_bundle(str(tmp_path)) is True
+    assert os.path.isfile(os.path.join(tmp_path, "today.json"))
+
+
+def test_backfill_daily_按overview和分源快照组装(tmp_path):
+    import backfill_daily
+
+    _write_repo(tmp_path, {
+        "overview_history.json": {
+            "2026-08-29": "2026-08-29/18-00-data.json",
+            "2026-08-28": "2026-08-28/08-00-data.json",
+        },
+        "overview/2026-08-29/18-00-data.json": {
+            "generatedAt": 2000, "dataFetchedAt": 1900, "digest": "d29", "items": [{"title": "a"}],
+        },
+        "overview/2026-08-28/08-00-data.json": {
+            "generatedAt": 1000, "dataFetchedAt": 900, "digest": "d28", "items": [{"title": "b"}],
+        },
+        # 29 日两批:backfill 应取最后一批 18-00
+        "hackernews/2026-08-29/08-00-data.json": _snapshot([{"title": "old", "desc": "x", "url": "u"}], fetched_ms=1100),
+        "hackernews/2026-08-29/18-00-data.json": _snapshot(SUMMARY_HN, fetched_ms=1950),
+    })
+
+    stats = backfill_daily.backfill_daily(str(tmp_path))
+    assert stats == {"written": 2, "skipped": 0, "failed": 0, "total_index": 2}
+    hist = json.load(open(os.path.join(tmp_path, "daily_history.json")))
+    assert hist == {
+        "2026-08-29": "2026-08-29/18-00-data.json",
+        "2026-08-28": "2026-08-28/08-00-data.json",
+    }
+    d29 = json.load(open(os.path.join(tmp_path, "daily/2026-08-29/18-00-data.json")))
+    assert d29["sources"]["hackernews"]["summary"] == SUMMARY_HN
+    assert d29["dataFetchedAt"] == 1950
+    # 再次运行幂等跳过
+    stats2 = backfill_daily.backfill_daily(str(tmp_path))
+    assert stats2["written"] == 0 and stats2["skipped"] == 2

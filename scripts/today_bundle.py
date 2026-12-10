@@ -27,14 +27,23 @@ Top10 / 分源摘要 / 关注语料 / 周刊入口),未命中(404 = 流水线旧
 import json
 import os
 import sys
-import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import now_cst
 
 BUNDLE_NAME = "today.json"
+DAILY_DIR = "daily"
+DAILY_HISTORY_NAME = "daily_history.json"
+DAILY_RETENTION_DAYS = 90
 SCHEMA = 1
+DAILY_SCHEMA_VERSION = 1
 
 
 def write_today_bundle(repo_dir):
-    """组装并写根级 today.json。成功返回 True;任何失败告警返回 False(不抛)。"""
+    """组装并写根级 today.json，并同步落盘每日合刊归档 daily/ 与 daily_history.json。
+
+    成功返回 True;任何失败告警返回 False(不抛)。
+    """
     try:
         return _write(repo_dir)
     except Exception as e:  # noqa: BLE001 —— 挂载点约定:只告警不阻断推送
@@ -55,12 +64,15 @@ def _write(repo_dir):
         print("[TODAY] 无 overview 也无任何源快照,不写 today.json", file=sys.stderr)
         return False
 
+    now = now_cst()
+    now_ms = int(now.timestamp() * 1000)
+    data_fetched_at = max(
+        [fetched_max] + ([overview.get("dataFetchedAt", 0)] if overview else [])
+    )
     bundle = {
         "schema": SCHEMA,
-        "generatedAt": int(time.time() * 1000),
-        "dataFetchedAt": max(
-            [fetched_max] + ([overview.get("dataFetchedAt", 0)] if overview else [])
-        ),
+        "generatedAt": now_ms,
+        "dataFetchedAt": data_fetched_at,
     }
     if overview is not None:
         bundle["overview"] = overview
@@ -70,12 +82,70 @@ def _write(repo_dir):
     if weekly is not None:
         bundle["weekly"] = weekly
 
-    _atomic_write(repo_dir, bundle)
+    _atomic_write_path(os.path.join(repo_dir, BUNDLE_NAME), bundle)
     n_src = len(sources)
     print(f"[TODAY] today.json 已组装:{n_src} 源,overview "
           f"{'✓' if overview is not None else '✗'},weekly "
           f"{'✓' if weekly is not None else '✗'}")
+
+    # 每日合刊归档(过刊单请求载体):独立容错,失败只告警不影响 today.json
+    try:
+        _write_daily_archive(repo_dir, overview, sources, data_fetched_at, now)
+    except Exception as e:  # noqa: BLE001
+        print(f"[DAILY] 每日合刊归档失败(不阻断,today.json 已写入):"
+              f"{type(e).__name__}: {e}", file=sys.stderr)
     return True
+
+
+def build_daily_payload(date_str, overview, sources, data_fetched_at, generated_at_ms):
+    """组装每日合刊对象(与 today.json 去掉 weekly 同构,严格 camelCase + schemaVersion)。"""
+    payload = {
+        "schemaVersion": DAILY_SCHEMA_VERSION,
+        "date": date_str,
+        "generatedAt": generated_at_ms,
+        "dataFetchedAt": data_fetched_at,
+    }
+    if overview is not None:
+        payload["overview"] = overview
+    if sources:
+        payload["sources"] = sources
+    return payload
+
+
+def load_daily_history(repo_dir):
+    """读根级 daily_history.json:{date: relpath}。缺失/损坏返回 {}。"""
+    data = _load_json(repo_dir, DAILY_HISTORY_NAME)
+    if not isinstance(data, dict):
+        return {}
+    return {
+        d: p for d, p in data.items()
+        if isinstance(d, str) and d and isinstance(p, str) and p
+    }
+
+
+def _write_daily_archive(repo_dir, overview, sources, data_fetched_at, now):
+    """写 daily/<YYYY-MM-DD>/<HH-MM>-data.json 并更新根级 daily_history.json(保留 90 天)。"""
+    date_str = now.strftime("%Y-%m-%d")
+    rel = f"{date_str}/{now.strftime('%H-%M')}-data.json"
+    arc_path = os.path.join(repo_dir, DAILY_DIR, *rel.split("/"))
+    os.makedirs(os.path.dirname(arc_path), exist_ok=True)
+    payload = build_daily_payload(
+        date_str=date_str,
+        overview=overview,
+        sources=sources,
+        data_fetched_at=data_fetched_at,
+        generated_at_ms=int(now.timestamp() * 1000),
+    )
+    _atomic_write_path(arc_path, payload)
+
+    history = load_daily_history(repo_dir)
+    history[date_str] = rel
+    keep = sorted(history, reverse=True)[:DAILY_RETENTION_DAYS]
+    _atomic_write_path(
+        os.path.join(repo_dir, DAILY_HISTORY_NAME),
+        {d: history[d] for d in keep},
+    )
+    print(f"[DAILY] 每日合刊已归档 → {DAILY_DIR}/{rel} (索引 {len(keep)} 天)")
 
 
 def _collect_sources(repo_dir, latest):
@@ -112,10 +182,9 @@ def _load_json(repo_dir, relpath):
         return None
 
 
-def _atomic_write(repo_dir, bundle):
+def _atomic_write_path(path, payload):
     """tmp 写 + os.replace:中断不会留半截文件(半截会被 App 当损坏回退)。"""
-    path = os.path.join(repo_dir, BUNDLE_NAME)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(bundle, f, ensure_ascii=False, indent=2)
+        json.dump(payload, f, ensure_ascii=False, indent=2)
     os.replace(tmp, path)

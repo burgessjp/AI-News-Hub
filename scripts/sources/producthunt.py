@@ -9,9 +9,21 @@ thumbnailUrl。返回 (items, {});token 走环境变量 PH_TOKEN_ENV(PRODUCT_HUN
 
 import os
 from datetime import datetime
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from .httpio import SESSION, TIMEOUT
+
+
+def _strip_utm_params(url):
+    """剥离 URL 中的 utm_* 跟踪参数,保留其余查询参数(空串或非 HTTP 原样返回)。"""
+    raw = (url or "").strip()
+    if not raw or "?" not in raw:
+        return raw
+    parts = urlsplit(raw)
+    kept = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if not k.lower().startswith("utm_")]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), parts.fragment))
 
 # ===== 数据源 6:Product Hunt 当日热门 =====
 
@@ -125,7 +137,7 @@ def fetch_producthunt():
         # 产品主图(thumbnail 是 Media 对象,取 .url;列表缩略图用,无则为空)
         thumbnail = node.get("thumbnail") or {}
         thumbnail_url = (thumbnail.get("url") or "").strip() if isinstance(thumbnail, dict) else ""
-        # website 是 PH 的跳转链接(含 utm),url 是 PH 产品页;两者都留,App 端优先用 url
+        # website 是 PH 的跳转链接,url 是 PH 产品页;剥离 utm_* 跟踪参数,防污染去重与收藏主键
         items.append({
             "rank": idx + 1,
             "id": pid,
@@ -134,8 +146,8 @@ def fetch_producthunt():
             "tagline": (node.get("tagline") or "").strip(),
             "votesCount": node.get("votesCount", 0) or 0,
             "commentsCount": node.get("commentsCount", 0) or 0,
-            "website": node.get("website") or "",
-            "url": node.get("url") or "",
+            "website": _strip_utm_params(node.get("website") or ""),
+            "url": _strip_utm_params(node.get("url") or ""),
             "createdAt": node.get("createdAt") or "",
             "dailyRank": node.get("dailyRank", 0) or 0,
             "topics": topics,

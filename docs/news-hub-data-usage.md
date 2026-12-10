@@ -7,8 +7,8 @@
 
 ## 更新频率
 
-- **定时**:每天两个批次(北京时间 08:00 / 18:00)。其中晚批由本仓库 GitHub Actions 触发,cron 刻意配在 UTC 10:17(北京 18:17)避开整点——GitHub 对整点 schedule 的排队延迟曾实测连续 28 天达 3~8 小时;产品档期仍是 18:00(数据仓 `app_config.json` 的 batch_slots 不跟 cron 错位);08:00 批由仓库外机器调度,不在本仓库 workflow 内
-- **手动**:workflow 支持 `workflow_dispatch`,可随时手动触发补抓
+- **定时**:每日一更(GitHub Actions `fetch-data.yml` cron 配在 UTC 23:30 = 北京时间 07:30,避开整点分钟减轻排队延迟);默认有每日防重跑闸(`--check-today`),人工触发后当日 schedule 自动跳过
+- **手动**:workflow 支持 `workflow_dispatch`(带 `force` 布尔开关可强制同日重跑)
 - 任何源抓取失败会自动重试最多 3 次(间隔 2s/4s);3 次全败才跳过,不影响其余源
 - 失败源的 `index.json` latest 指针会保留上一次成功的指向(见下「失败保留机制」)
 
@@ -17,17 +17,21 @@
 ```
 news-hub-data 分支/
 ├── index.json                          ← 入口:即时字段(updated_at / updated_at_ms /
-│                                         latest / latest_overview / latest_audio)
+│                                         latest / latest_overview)
 ├── history.json                        ← 摘要历史索引:{源名: {日期: relpath}}(每源 31 天)
 ├── overview_history.json               ← 总览归档索引:{日期: relpath}(保留 90 天)
-├── trends.json                         ← 热词趋势榜(纯统计,每次批次整文件覆盖)
+├── daily_history.json                  ← 每日合刊归档索引:{日期: relpath}(保留 90 天,App 过刊单请求寻址)
+├── trends.json                         ← 热词趋势榜(统计+可选 AI 精修,每次批次整文件覆盖)
 ├── trends_cloud.json                   ← 趋势词云(纯统计 top ~60 词云候选,专用文件,不归档)
 ├── trends_history.json                 ← 趋势归档索引:{日期: relpath}(保留 90 天;App 热词页「历史热词」按日期寻址,流水线亦用作排名变化基准)
 ├── weekly.json                         ← AI 周刊最新一期(每周一首批生成上周刊,成功才写)
 ├── weekly_history.json                 ← 周刊归档索引:{周一日期: relpath}(倒序,保留 52 期;App 周刊页往期按周寻址)
 ├── today.json                          ← 今日聚合包(App「今天」页单请求载体:latest_overview + 各源
 │                                         ai_summary_v2 + 最新周刊,每次批次组装覆盖,成功才写)
-├── manifest.json                       ← 最近一次运行总览(成功/失败状态)
+├── manifest.json                       ← 最近一次运行总览(成功/失败状态 + 全链路 AI 用量)
+├── daily/                              ← 每日合刊按日归档(与 today.json 去掉 weekly 同构,过刊单请求载体)
+│   └── 2026-12-10/
+│       └── 07-30-data.json
 ├── overview/                           ← 今日总览按日归档(内容与 index 的 latest_overview 同构)
 │   └── 2026-08-15/
 │       └── 11-49-data.json
@@ -37,9 +41,6 @@ news-hub-data 分支/
 ├── weekly/                             ← AI 周刊按周归档(目录名 = 周一日期,内容与 weekly.json 同构)
 │   └── 2026-10-12/
 │       └── 21-40-data.json
-├── audio/                              ← 语音速报预生成 MP3(单声道 24kHz 48kbps,按日目录,保留 14 天;2026-09-19 起停产)
-│   └── 2026-08-15/
-│       └── broadcast.mp3
 ├── hackernews/
 │   ├── 2026-07-14/
 │   │   └── 08-00-data.json
@@ -437,6 +438,10 @@ print(hn['items'][0]['title'])
 - **失败语义**:成功才写(组装异常保持上一版),每次批次覆盖,无继承语义;体量 ≈50~150KB。
 - **App 回退完整保留**:文件 404(流水线旧版本/组装失败)时 App 自动走既有 index + 快照多请求路径,新旧两态并存,灰度安全。
 
+## 每日合刊归档(daily/ 目录 + daily_history.json 独立索引)
+
+与 `today.json` 同批落盘(`scripts/today_bundle.py`):把当日 `overview` + 8 源 `sources.<key>.{fetchedAtMs, summary}` 打包为 `daily/<YYYY-MM-DD>/<HH-MM>-data.json`(与 `today.json` 去掉 `weekly` 后完全同构,顶层带 `schemaVersion: 1` 与 `date`,单文件 ≈30KB),并维护根级索引 `daily_history.json`(倒序保留 90 天)。App「过刊」页切日优先读此合刊包(9 → 1 次请求,且分源摘要窗口由 31 天拉齐到 90 天),索引 404 或缺日时平滑回退 `overview_history.json` + `history.json` 旧路径。历史日期可通过 `scripts/backfill_daily.py` 从已有归档一次性回填。
+
 ## 语音速报音频(audio/ 目录 + index.json 顶层 latest_audio 字段)
 
 > ⚠️ **当前停产**(2026-09-19 起):App 端语音速报已随 v1.4.0 移除,本仓库 workflow 以 `AI_NEWS_HUB_TTS_DISABLE=1` 跳过整个 TTS 阶段,新批次不再产出 `latest_audio` 与 `audio/` 文件(存量文件仍可按下文格式消费)。引擎与缓存链路完好,恢复仅需去掉该环境变量;以下格式说明保留备查。
@@ -627,7 +632,7 @@ The Rundown AI(beehiiv 托管的头部英文 AI 日更 newsletter)文章列表�
 
 第三方服务 `aihot.news` 的「精选」列表 TOP20,来自 `/api/v1/items?mode=selected&limit=20` 公开 JSON API(无 token,UA 必填否则 nginx 403;2026-11 迁移到 v1,原域名 `aihot.virxact.com` 的旧链接仍可 301 到达)。该服务已聚合多源 RSS/X 等并人工/算法筛选,v1 嵌套字段(`links.original`/`links.aihot`/`source.name`/`originalTitle`)由抓取器映射为下方归档 schema,对齐 App 端 `NewsItem.fromJson`。
 
-> 📌 **此源特殊性**:aihot-featured 与其它第三方源一样都是第三方源,但它是 App 唯一「只取归档供摘要 Tab、二级页仍走实时接口」的源。归档仅供 App 摘要 Tab 消费(`ai_summary_v2`,兼容旧 `ai_summary`);App「AIHot 精选」二级页本身继续实时拉该服务分页接口(数据更新鲜),不走此归档。
+> 📌 **归档口径**:App「AIHot 精选」二级页与摘要区均统一走归档快照(`AiHotFeaturedArchiveRepository`),与其余 7 源口径一致。
 
 | 字段 | 类型 | 说明 |
 |------|------|------|

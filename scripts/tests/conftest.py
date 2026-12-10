@@ -25,6 +25,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import fetch_data  # noqa: E402  (需先完成 sys.path 注入)
 import push_data  # noqa: E402
+import today_bundle  # noqa: E402
 import trend_keywords  # noqa: E402
 from common import BEIJING_TZ  # noqa: E402
 
@@ -54,7 +55,7 @@ def frozen_now(monkeypatch):
     (import 时拷贝,patch common.now_cst 不生效):fetch_data(main 的时间戳)、
     trend_keywords(generatedAt/归档日期)与
     sources 包内绑定了 now_cst 的模块(vendor 源的 2 天窗口)一并冻结。"""
-    for mod in [fetch_data, trend_keywords, *_iter_sources_modules()]:
+    for mod in [fetch_data, trend_keywords, today_bundle, *_iter_sources_modules()]:
         if hasattr(mod, "now_cst"):
             monkeypatch.setattr(mod, "now_cst", lambda: FROZEN_NOW)
     return FROZEN_NOW

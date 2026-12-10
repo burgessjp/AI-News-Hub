@@ -198,3 +198,94 @@ def test_push_e2e_无改动跳过且不新增提交(frozen_push_datetime, monkey
     assert pd.push(str(out), str(remote), "news-hub-data") == 0
     assert _remote_count(remote) == before     # 同产物重推:无新提交
     assert "无改动,跳过提交" in capsys.readouterr().out
+
+
+# ===== 同日重复中间批次清理(全量留档:不删任何历史日期) =====
+
+def test_prune_早于今天同日多批只留最后一份且保护索引与当天(tmp_path):
+    # 早于今天(2026-08-29)的历史日期:同日 3 批,无索引指向 → 只留最后一份 18-00
+    d_old = tmp_path / "hackernews" / "2026-08-20"
+    d_old.mkdir(parents=True)
+    for fn in ("08-00-data.json", "12-30-data.json", "18-00-data.json"):
+        (d_old / fn).write_text("{}")
+
+    # 早于今天但有索引明确指向 12-00 → 保护 12-00,删 08-00 与 18-00
+    d_idx = tmp_path / "overview" / "2026-08-25"
+    d_idx.mkdir(parents=True)
+    for fn in ("08-00-data.json", "12-00-data.json", "18-00-data.json"):
+        (d_idx / fn).write_text("{}")
+    (tmp_path / "overview_history.json").write_text(
+        json.dumps({"2026-08-25": "2026-08-25/12-00-data.json"})
+    )
+
+    # 当天(2026-08-29)多批次 → 全部保留不删
+    d_today = tmp_path / "hackernews" / "2026-08-29"
+    d_today.mkdir(parents=True)
+    for fn in ("08-00-data.json", "11-01-data.json"):
+        (d_today / fn).write_text("{}")
+
+    # 未知目录 → 不触碰
+    d_other = tmp_path / "custom-other" / "2026-08-01"
+    d_other.mkdir(parents=True)
+    for fn in ("08-00-data.json", "18-00-data.json"):
+        (d_other / fn).write_text("{}")
+
+    removed = pd.prune_same_day_duplicates(str(tmp_path), "2026-08-29")
+    assert removed == 4
+    assert sorted(p.name for p in d_old.iterdir()) == ["18-00-data.json"]
+    assert sorted(p.name for p in d_idx.iterdir()) == ["12-00-data.json"]
+    assert sorted(p.name for p in d_today.iterdir()) == ["08-00-data.json", "11-01-data.json"]
+    assert sorted(p.name for p in d_other.iterdir()) == ["08-00-data.json", "18-00-data.json"]
+
+
+def test_prune_legacy_dirs清理linuxdo与audio且幂等(tmp_path):
+    (tmp_path / "linuxdo" / "2026-08-01").mkdir(parents=True)
+    (tmp_path / "linuxdo" / "2026-08-01" / "08-00-data.json").write_text("{}")
+    (tmp_path / "audio" / "2026-11-25").mkdir(parents=True)
+    (tmp_path / "audio" / "2026-11-25" / "broadcast.mp3").write_bytes(b"mp3")
+    (tmp_path / "hackernews").mkdir()
+
+    assert pd.prune_legacy_dirs(str(tmp_path)) == ["linuxdo", "audio"]
+    assert not (tmp_path / "linuxdo").exists()
+    assert not (tmp_path / "audio").exists()
+    assert (tmp_path / "hackernews").is_dir()
+    # 再次调用幂等返回空列表
+    assert pd.prune_legacy_dirs(str(tmp_path)) == []
+
+
+# ===== 前置 clone + 复用 + 全链路 AI 用量合并 =====
+
+def test_clone_only与reuse_repo复用同一checkout(frozen_push_datetime, monkeypatch, tmp_path):
+    trend_calls, weekly_calls = [], []
+    remote, out = _e2e_setup(monkeypatch, tmp_path, trend_calls, weekly_calls)
+    repo_dir = tmp_path / "repo"
+
+    assert pd.clone_repo(str(repo_dir), str(remote), "news-hub-data") == 0
+    assert (repo_dir / ".git").is_dir()
+
+    # 放一个标记文件验证 reuse_repo=True 时未删目录重新 clone
+    marker = repo_dir / ".reuse-marker"
+    marker.write_text("ok")
+    assert pd.push(str(out), str(remote), "news-hub-data", reuse_repo=True) == 0
+    assert marker.exists()
+    assert "index.json" in _remote_tree(remote)
+
+
+def test_merge_push_ai_usage累加到manifest(tmp_path, monkeypatch):
+    import ai_client
+
+    manifest = {
+        "run_at": "2026-08-29T11:01:00+0800",
+        "sources": {},
+        "ai_usage": {"calls": 8, "prompt_tokens": 1000, "completion_tokens": 500},
+    }
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    before = {"calls": 1, "prompt_tokens": 100, "completion_tokens": 50}
+    monkeypatch.setattr(ai_client, "usage_snapshot", lambda: {
+        "calls": 3, "prompt_tokens": 400, "completion_tokens": 200,
+    })
+
+    pd._merge_push_ai_usage(str(tmp_path), before)
+    updated = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    assert updated["ai_usage"] == {"calls": 10, "prompt_tokens": 1300, "completion_tokens": 650}
+    assert updated["push_ai_usage"] == {"calls": 2, "prompt_tokens": 300, "completion_tokens": 150}

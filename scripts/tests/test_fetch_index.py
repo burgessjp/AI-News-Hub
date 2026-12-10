@@ -279,3 +279,50 @@ def test_fixture_index_与生产结构同构():
     assert snap["source"] == "hackernews"
     assert snap["count"] == len(snap["items"]) == 2
     assert snap["ai_summary_v2"]  # 裁剪时保留摘要字段
+
+
+# ===== 本地 --repo-dir 直读基线(零 HTTP) =====
+
+def test_load_previous_index_from_dir_正常直读与fail_closed(tmp_path):
+    (tmp_path / "index.json").write_text(json.dumps({
+        "updated_at": "2026-08-29T08:00:00+0800",
+        "latest": {"hackernews": "2026-08-28/22-00-data.json"},
+        "latest_overview": {"generatedAt": 1, "items": [{"title": "a"}]},
+    }))
+    (tmp_path / "history.json").write_text(json.dumps({
+        "hackernews": {"2026-08-28": "2026-08-28/22-00-data.json"},
+    }))
+    (tmp_path / "overview_history.json").write_text(json.dumps({
+        "2026-08-28": "2026-08-28/22-00-data.json",
+    }))
+
+    latest, history, prev_ov, ov_hist = fd.load_previous_index_from_dir(str(tmp_path))
+    assert latest == {"hackernews": "2026-08-28/22-00-data.json"}
+    assert history == {"hackernews": {"2026-08-28": "2026-08-28/22-00-data.json"}}
+    assert prev_ov == {"generatedAt": 1, "items": [{"title": "a"}]}
+    assert ov_hist == {"2026-08-28": "2026-08-28/22-00-data.json"}
+
+    # check_already_run_today 本地命中今日返回 EXIT_SKIP_TODAY(10)
+    from datetime import datetime
+    from common import BEIJING_TZ
+    assert fd.check_already_run_today("", now=datetime(2026, 8, 29, 9, 0, tzinfo=BEIJING_TZ),
+                                      repo_dir=str(tmp_path)) == fd.EXIT_SKIP_TODAY
+    assert fd.check_already_run_today("", now=datetime(2026, 8, 30, 9, 0, tzinfo=BEIJING_TZ),
+                                      repo_dir=str(tmp_path)) == 0
+
+    # history.json 缺失且仓库已有历史 → fail-closed exit 1
+    (tmp_path / "history.json").unlink()
+    with pytest.raises(SystemExit) as e:
+        fd.load_previous_index_from_dir(str(tmp_path))
+    assert e.value.code == 1
+
+
+def test_load_recent_overviews_from_dir_取早于今日的最近N天(tmp_path):
+    for d in ("2026-08-26", "2026-08-27", "2026-08-28", "2026-08-29"):
+        p = tmp_path / "overview" / d
+        p.mkdir(parents=True)
+        (p / "08-00-data.json").write_text(json.dumps({"date": d, "items": [{"title": d}]}))
+    ov_hist = {d: f"{d}/08-00-data.json" for d in ("2026-08-26", "2026-08-27", "2026-08-28", "2026-08-29")}
+
+    got = fd.load_recent_overviews_from_dir(str(tmp_path), ov_hist, "2026-08-29", max_days=2)
+    assert [x["date"] for x in got] == ["2026-08-28", "2026-08-27"]

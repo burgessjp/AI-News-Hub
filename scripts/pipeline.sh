@@ -81,9 +81,19 @@ if [ "$DRY_RUN" -eq 1 ]; then
   rm -rf "$OUT_DIR"
   mkdir -p "$OUT_DIR"
   echo "=== [DRY-RUN] 输出目录: $OUT_DIR (将跳过 git commit 与 push) ==="
-elif [ "$FORCE" -eq 0 ]; then
+fi
+
+# 计算与 OUT_DIR 同级的 repo/ 目录(与 push_data.py 约定一致)
+mkdir -p "$(dirname "$OUT_DIR")"
+WORK_ROOT="$(cd "$(dirname "$OUT_DIR")" && pwd)"
+REPO_DIR="$WORK_ROOT/repo"
+
+echo "=== [0/2] 浅克隆数据仓库(前置基线,供 fetch 本地直读与 push 复用) ==="
+"$PYTHON" scripts/push_data.py --data-dir "$OUT_DIR" --clone-only
+
+if [ "$DRY_RUN" -eq 0 ] && [ "$FORCE" -eq 0 ]; then
   set +e
-  "$PYTHON" scripts/fetch_data.py --check-today
+  "$PYTHON" scripts/fetch_data.py --check-today --repo-dir "$REPO_DIR"
   check_rc=$?
   set -e
   if [ "$check_rc" -eq 10 ]; then
@@ -94,14 +104,14 @@ elif [ "$FORCE" -eq 0 ]; then
 fi
 
 echo "=== [1/2] 抓取数据 + AI 总结 ==="
-"$PYTHON" scripts/fetch_data.py --out-dir "$OUT_DIR"
+"$PYTHON" scripts/fetch_data.py --out-dir "$OUT_DIR" --repo-dir "$REPO_DIR"
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "=== [2/2] 本地模拟 overlay + 趋势/周刊/聚合包 (--dry-run) ==="
-  "$PYTHON" scripts/push_data.py --data-dir "$OUT_DIR" --dry-run
+  "$PYTHON" scripts/push_data.py --data-dir "$OUT_DIR" --reuse-repo --dry-run
 else
   echo "=== [2/2] 推送到 gitcode (news-hub-data) ==="
-  "$PYTHON" scripts/push_data.py --data-dir "$OUT_DIR"
+  "$PYTHON" scripts/push_data.py --data-dir "$OUT_DIR" --reuse-repo
 fi
 
 echo "=== 流水线完成 ==="

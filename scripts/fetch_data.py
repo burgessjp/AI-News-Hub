@@ -320,6 +320,97 @@ def _fetch_previous_snapshot(url):
         return None
 
 
+def _load_local_json(path):
+    """读本地 JSON 文件;不存在返回 None,损坏抛 ValueError/OSError。"""
+    if not os.path.isfile(path):
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def load_previous_index_from_dir(repo_dir):
+    """
+    从本地数据仓库 checkout 直读 index.json + history.json + overview_history.json,
+    返回与 load_previous_index 相同的 (latest, history, previous_overview,
+    previous_overview_history) 四元组(零 HTTP 请求,消除 WAF 限流风险)。
+
+    fail-closed 语义与 HTTP 路径完全一致:index.json 缺失/损坏,或仓库已有历史数据但
+    独立历史索引文件丢失时 sys.exit(1)。
+    """
+    index_path = os.path.join(repo_dir, "index.json")
+    try:
+        index = _load_local_json(index_path)
+    except Exception as e:
+        print(f"[INDEX] 读取本地 {index_path} 失败,中断本轮:{type(e).__name__}: {e}",
+              file=sys.stderr)
+        sys.exit(1)
+    if not isinstance(index, dict):
+        print(f"[INDEX] 本地 {index_path} 缺失或非对象,中断本轮", file=sys.stderr)
+        sys.exit(1)
+
+    latest = index.get("latest") or {}
+    if not isinstance(latest, dict):
+        latest = {}
+    latest = {k: v for k, v in latest.items() if isinstance(v, str) and v}
+    prev_overview = index.get("latest_overview")
+    if not isinstance(prev_overview, dict) or not isinstance(prev_overview.get("items"), list):
+        prev_overview = None
+
+    def _load_split_local(filename, inline_value, has_prior_data, validator):
+        fpath = os.path.join(repo_dir, filename)
+        try:
+            data = _load_local_json(fpath)
+        except Exception as e:
+            print(f"[FATAL] 读取本地 {fpath} 失败,中断本轮:{type(e).__name__}: {e}",
+                  file=sys.stderr)
+            sys.exit(1)
+        if data is not None:
+            return validator(data)
+        inline = validator(inline_value)
+        if inline:
+            return inline
+        if has_prior_data:
+            print(f"[FATAL] 本地 {filename} 不存在且 index 无内联字段,但仓库已有历史数据"
+                  f"(疑似文件丢失),中断本轮不推降级索引", file=sys.stderr)
+            sys.exit(1)
+        return {}
+
+    history = _load_split_local(
+        "history.json", index.get("history"), bool(latest), _valid_history_map
+    )
+    overview_history = _load_split_local(
+        "overview_history.json", index.get("overview_history"),
+        prev_overview is not None, _valid_date_map
+    )
+    print(f"[INDEX] 本地读取上次 index.json,{len(latest)} 个源旧指向,"
+          f"latest_overview {'有' if prev_overview else '无'},"
+          f"history 共 {sum(len(v) for v in history.values())} 天,"
+          f"overview_history {len(overview_history)} 天")
+    return latest, history, prev_overview, overview_history
+
+
+def load_recent_overviews_from_dir(repo_dir, overview_history, today_key,
+                                   max_days=overview_summary.COOLDOWN_DAYS):
+    """从本地数据仓直读早于 today_key 的最近 max_days 天总览归档(跨日冷却用)。"""
+    if not repo_dir or not isinstance(overview_history, dict) or not today_key:
+        return []
+    dates = sorted((d for d in overview_history if isinstance(d, str) and d < today_key), reverse=True)[:max_days]
+    out = []
+    for d in dates:
+        rel = overview_history.get(d)
+        if not isinstance(rel, str) or not rel:
+            continue
+        path = os.path.join(repo_dir, "overview", *rel.split("/"))
+        try:
+            ov = _load_local_json(path)
+            if isinstance(ov, dict) and isinstance(ov.get("items"), list):
+                out.append(ov)
+        except Exception as e:
+            print(f"[OVERVIEW] 本地读历史总览 {d} 失败(跳过):{type(e).__name__}: {e}",
+                  file=sys.stderr)
+    return out
+
+
 def load_recent_overviews(index_url, overview_history, today_key, max_days=overview_summary.COOLDOWN_DAYS):
     """
     best-effort 从数据仓拉取早于 today_key 的最近 max_days 天总览归档(跨日多期冷却用)。
@@ -609,20 +700,30 @@ def is_already_run_today(index_data, now=None):
     return updated_at.startswith(today), updated_at
 
 
-def check_already_run_today(index_url, now=None):
-    """拉取远端 index.json 检查今日是否已有批次产出。
+def check_already_run_today(index_url, now=None, repo_dir=""):
+    """检查今日是否已有批次产出(优先读本地 repo_dir/index.json,否则拉远端 URL)。
 
-    命中返回 EXIT_SKIP_TODAY(10);未命中或拉取失败返回 0(拉取失败不在此静默退出,
+    命中返回 EXIT_SKIP_TODAY(10);未命中或读取失败返回 0(读取失败不在此静默退出,
     交由正式 fetch 阶段按 fail-closed 策略处理)。
     """
-    if not index_url:
-        return 0
-    try:
-        raw = fetch_text(index_url, extra_headers={"Accept": "application/json"}, expect_json=True)
-        data = json.loads(raw)
-    except (requests.RequestException, RuntimeError, ValueError) as e:
-        print(f"[WARN] --check-today 拉取 index.json 失败(放行交下游处理):{type(e).__name__}: {e}",
-              file=sys.stderr)
+    data = None
+    if repo_dir:
+        index_path = os.path.join(repo_dir, "index.json")
+        try:
+            data = _load_local_json(index_path)
+        except Exception as e:
+            print(f"[WARN] --check-today 读本地 {index_path} 失败(放行交下游处理):"
+                  f"{type(e).__name__}: {e}", file=sys.stderr)
+            return 0
+    elif index_url:
+        try:
+            raw = fetch_text(index_url, extra_headers={"Accept": "application/json"}, expect_json=True)
+            data = json.loads(raw)
+        except (requests.RequestException, RuntimeError, ValueError) as e:
+            print(f"[WARN] --check-today 拉取 index.json 失败(放行交下游处理):{type(e).__name__}: {e}",
+                  file=sys.stderr)
+            return 0
+    else:
         return 0
     already, updated_at = is_already_run_today(data, now=now)
     if already:
@@ -659,6 +760,10 @@ def main():
         help="不拉上一次 index.json(失败源在本次 index 中直接缺省)",
     )
     parser.add_argument(
+        "--repo-dir", default="",
+        help="本地已克隆的数据仓库 checkout 目录(设置后直读本地历史基线与快照,零 HTTP 读取)",
+    )
+    parser.add_argument(
         "--check-today", action="store_true",
         help="仅检查远端 index.json 今日(北京日期)是否已有批次产出:已跑退出码 10,未跑退出码 0",
     )
@@ -666,7 +771,7 @@ def main():
 
     now = now_cst()
     if args.check_today:
-        return check_already_run_today(args.previous_index_url, now=now)
+        return check_already_run_today(args.previous_index_url, now=now, repo_dir=args.repo_dir)
 
     os.makedirs(args.out_dir, exist_ok=True)
     # 本批运行时刻(毫秒):同一批所有快照的 fetched_at_ms 都是它(write_snapshot 用同一个
@@ -691,11 +796,15 @@ def main():
     previous_history = {}
     previous_overview = None
     previous_overview_history = {}
-    if args.previous_index_url and not args.no_previous_index:
-        (previous_latest, previous_history, previous_overview,
-         previous_overview_history) = load_previous_index(
-            args.previous_index_url, args.previous_history_url,
-            args.previous_overview_history_url)
+    if not args.no_previous_index:
+        if args.repo_dir:
+            (previous_latest, previous_history, previous_overview,
+             previous_overview_history) = load_previous_index_from_dir(args.repo_dir)
+        elif args.previous_index_url:
+            (previous_latest, previous_history, previous_overview,
+             previous_overview_history) = load_previous_index(
+                args.previous_index_url, args.previous_history_url,
+                args.previous_overview_history_url)
 
     do_summary = not args.no_summary
     if do_summary and not ai_summary.config_ready():
@@ -773,9 +882,19 @@ def main():
         def _prev_snapshot_of(name):
             if name not in prev_snapshots:
                 relpath = previous_latest.get(name, "")
-                url = ("" if args.no_previous_index or not relpath else
-                       _previous_snapshot_url(args.previous_index_url, name, relpath))
-                prev_snapshots[name] = _fetch_previous_snapshot(url)
+                if args.no_previous_index or not relpath:
+                    prev_snapshots[name] = None
+                elif args.repo_dir:
+                    snap_path = os.path.join(args.repo_dir, name, *relpath.split("/"))
+                    try:
+                        prev_snapshots[name] = _load_local_json(snap_path)
+                    except Exception as e:
+                        print(f"[AI] 本地读上一期快照失败(退回重新摘要):{type(e).__name__}: {e}",
+                              file=sys.stderr)
+                        prev_snapshots[name] = None
+                else:
+                    url = _previous_snapshot_url(args.previous_index_url, name, relpath)
+                    prev_snapshots[name] = _fetch_previous_snapshot(url)
             return prev_snapshots[name]
 
         to_summarize = []
@@ -818,9 +937,14 @@ def main():
     # 上一次留下的旧快照顶上(见 overview_summary._load_snapshots)。
     overview = None
     if do_summary:
-        recent_overviews = load_recent_overviews(
-            args.previous_index_url, previous_overview_history, now.strftime("%Y-%m-%d")
-        )
+        if args.repo_dir:
+            recent_overviews = load_recent_overviews_from_dir(
+                args.repo_dir, previous_overview_history, now.strftime("%Y-%m-%d")
+            )
+        else:
+            recent_overviews = load_recent_overviews(
+                args.previous_index_url, previous_overview_history, now.strftime("%Y-%m-%d")
+            )
         overview = overview_summary.generate_overview(
             args.out_dir, now, previous_overview,
             batch_ms=run_ms, recent_overviews=recent_overviews,

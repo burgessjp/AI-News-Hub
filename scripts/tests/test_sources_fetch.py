@@ -251,3 +251,38 @@ def test_fetch_vendor_有子源失败且窗口内无新条目_按整源失败处
                   **{"Anthropic Eng": ("exc", requests.exceptions.ConnectionError())})
     with pytest.raises(RuntimeError, match="窗口内无新条目,且子源失败"):
         vendor.fetch_openai_anthropic_news()
+
+
+# ===== producthunt:utm_* 跟踪参数剥离 =====
+
+def test_producthunt_剥离utm参数并保留其他查询键(requests_mock, monkeypatch):
+    from sources import producthunt as ph
+
+    monkeypatch.setenv(ph.PH_TOKEN_ENV, "tok")
+    requests_mock.post(ph.PH_GQL_URL, json={
+        "data": {
+            "posts": {
+                "edges": [{
+                    "node": {
+                        "id": "101",
+                        "slug": "demo",
+                        "name": "Demo",
+                        "tagline": "tag",
+                        "votesCount": 10,
+                        "commentsCount": 2,
+                        "website": "https://demo.ai/?ref=ph&utm_source=producthunt&utm_medium=api-v2",
+                        "url": "https://www.producthunt.com/products/demo?utm_campaign=producthunt-api&utm_source=App",
+                        "createdAt": "2026-08-29T07:01:00Z",
+                        "dailyRank": 1,
+                        "topics": {"edges": []},
+                        "thumbnail": {"url": "https://img.example/1.png"},
+                    }
+                }]
+            }
+        }
+    })
+
+    items, _ = ph.fetch_producthunt()
+    assert len(items) == 1
+    assert items[0]["url"] == "https://www.producthunt.com/products/demo"
+    assert items[0]["website"] == "https://demo.ai/?ref=ph"
