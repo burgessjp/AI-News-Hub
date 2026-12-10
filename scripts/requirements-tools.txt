@@ -1,0 +1,3 @@
+# 本地设计资源生成工具专用依赖(gen_icon.py / gen_icon_svg.py),不进 CI 流水线。
+# 本地按需安装:scripts/.venv/bin/pip install -r scripts/requirements-tools.txt
+pillow>=10.0

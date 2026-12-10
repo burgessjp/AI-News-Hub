@@ -31,4 +31,4 @@ AI_NEWS_HUB_AI_BASE_URL / AI_NEWS_HUB_AI_MODEL / AI_NEWS_HUB_AI_API_KEY / GITCOD
 
 ## CI/CD
 
-`.github/workflows/`：`build.yml`（PR 跑 `assembleDebug` + 并行 `pipeline-tests` job 跑流水线 pytest）/ `release.yml`（`v*` tag 发版，从 secrets 还原 keystore，versionName/versionCode 从 tag 注入；Release body 从 CHANGELOG.md 提取对应版本节而非 GitHub 自动生成摘要——App 更新弹窗解析此 body 展示「本次更新了什么」，CHANGELOG.md 仍是唯一真相源）/ `fetch-data.yml`（每日定时跑数据流水线，支持 `workflow_dispatch` 传 `force` 开关强制同日重跑；timeout 30 分钟）。
+`.github/workflows/`：`build.yml`（PR/push 跑 `testDebugUnitTest assembleDebug` + 并行 `pipeline-tests` job 跑流水线 pytest，忽略纯文档路径改动，单测失败自动留存测试报告）/ `release.yml`（`v*` tag 发版，从 secrets 经 `env:` 还原 keystore，跑完 `testDebugUnitTest` 再打 release 包并按 `AIHubReader-<tag>.apk` 上传，versionName/versionCode 从 tag 注入；Release body 从 CHANGELOG.md 提取对应版本节而非 GitHub 自动生成摘要——App 更新弹窗解析此 body 展示「本次更新了什么」，CHANGELOG.md 仍是唯一真相源）/ `fetch-data.yml`（每日定时跑数据流水线，支持 `workflow_dispatch` 传 `force` 开关强制同日重跑；timeout 30 分钟，结束后将源健康度与 AI 用量写入 Job Summary）。

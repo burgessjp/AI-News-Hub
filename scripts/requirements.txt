@@ -7,5 +7,5 @@ beautifulsoup4>=4.12
 # 缺失时该子源直接 FeatureNotFound 失败(CI 曾因此长期静默跳过,latest 指针停更)
 lxml>=5.0
 
-# 设计资源生成脚本依赖(gen_icon.py / gen_icon_svg.py 使用 PIL/NumPy 跑本地图像生成)
-pillow>=10.0
+# 本地设计资源生成工具(gen_icon.py / gen_icon_svg.py)依赖已拆分至 requirements-tools.txt,
+# 避免 CI 数据流水线安装无关的图像处理扩展。

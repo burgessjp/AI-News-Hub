@@ -30,6 +30,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 # 定时与手动撞车时排队而非双双失败(push 非快进会报错丢本轮)
 concurrency:
   group: fetch-data
@@ -48,7 +51,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
+          python-version: '3.12'
           cache: pip
           cache-dependency-path: scripts/requirements.txt
 
@@ -62,7 +65,7 @@ jobs:
           AI_NEWS_HUB_AI_API_KEY: ${{ secrets.AI_NEWS_HUB_AI_API_KEY }}
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           # Product Hunt Developer Token(可选源:缺失时 producthunt 源失败跳过,
-          # 其余 5 源照常)。去 https://api.producthunt.com/v2/dashboard 拿。
+          # 其余 7 源照常)。去 https://api.producthunt.com/v2/dashboard 拿。
           PRODUCT_HUNT_KEY: ${{ secrets.PRODUCT_HUNT_KEY }}
         run: |
           if [ "${{ inputs.force }}" = "true" ]; then
@@ -70,3 +73,46 @@ jobs:
           else
             bash scripts/pipeline.sh
           fi
+
+      - name: Write job summary
+        if: always()
+        run: |
+          python3 - << 'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not summary_path:
+              raise SystemExit(0)
+
+          # 优先读 repo/manifest.json(push 阶段已合并趋势/周刊 AI 用量),否则退回 out/manifest.json
+          manifest_file = next(
+              (p for p in (Path("repo/manifest.json"), Path("out/manifest.json")) if p.is_file()),
+              None,
+          )
+
+          lines = ["## Fetch Hub Data 摘要", ""]
+          if manifest_file is None:
+              lines.append("- 未生成 `manifest.json`（今日可能已有批次而跳过，或在前置阶段失败）。")
+          else:
+              data = json.loads(manifest_file.read_text(encoding="utf-8"))
+              sources = data.get("sources", {})
+              ok_count = sum(1 for v in sources.values() if isinstance(v, dict) and v.get("status") == "ok")
+              failed = [k for k, v in sources.items() if isinstance(v, dict) and v.get("status") != "ok"]
+              lines.append(f"- **运行时间**：`{data.get('run_at', 'unknown')}`")
+              lines.append(f"- **源健康度**：`{ok_count}/{len(sources)}` 成功" + (f"（跳过：{', '.join(failed)}）" if failed else ""))
+              usage = data.get("ai_usage")
+              if isinstance(usage, dict) and usage.get("calls"):
+                  lines.append(
+                      f"- **AI 用量**：`{usage.get('calls', 0)}` 次调用，"
+                      f"输入 `{usage.get('prompt_tokens', 0):,}` / 输出 `{usage.get('completion_tokens', 0):,}` tokens"
+                  )
+              lines.extend(["", "| 源 | 状态 | 条目数 |", "| --- | --- | ---: |"])
+              for key, info in sources.items():
+                  if isinstance(info, dict):
+                      lines.append(f"| `{key}` | {info.get('status', '-')} | {info.get('count', '-')} |")
+
+          with open(summary_path, "a", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          PY

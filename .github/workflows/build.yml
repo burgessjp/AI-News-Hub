@@ -3,9 +3,20 @@ name: Build Debug APK
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'AGENTS.md'
   pull_request:
     branches: [ main ]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'AGENTS.md'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 # 同一 ref 快速连推时取消在跑的旧构建
 concurrency:
@@ -29,11 +40,17 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest
+      - name: Run unit tests and build debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug
+      - name: Upload unit test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # 流水线脚本回归(fetch 继承语义等,见 docs/agents/pipeline.md「测试」)。
   # 刻意放 build.yml 而非 fetch-data.yml:每日批跑的是 main HEAD,push/PR 时已在此
@@ -48,7 +65,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
+          python-version: '3.12'
           cache: pip
           cache-dependency-path: |
             scripts/requirements.txt
