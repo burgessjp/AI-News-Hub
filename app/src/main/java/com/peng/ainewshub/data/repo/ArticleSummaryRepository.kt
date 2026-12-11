@@ -48,6 +48,26 @@ internal data class PreparedSummaryInput(
     val truncated: Boolean
 )
 
+/**
+ * 流式增量解析出的部分结构化总结：未闭合的字段随 SSE 吐字实时更新，
+ * 让 UI 直接复用正式排版渲染，实现边生成边可读、结束零跳变。
+ */
+internal data class PartialArticleSummary(
+    val tldr: String = "",
+    val keyPoints: List<String> = emptyList(),
+    val contextNotes: List<String> = emptyList(),
+    val fallbackText: String = "",
+    val activeField: ActiveField = ActiveField.NONE
+) {
+    enum class ActiveField { NONE, TLDR, KEY_POINTS, CONTEXT_NOTES, FALLBACK }
+
+    val hasVisibleContent: Boolean
+        get() = tldr.isNotBlank() ||
+            keyPoints.isNotEmpty() ||
+            contextNotes.isNotEmpty() ||
+            fallbackText.isNotBlank()
+}
+
 /** 归一化总结语言键，保证 `article_summaries` 复合主键一致。 */
 internal fun normalizeSummaryLang(lang: String): String =
     lang.trim().lowercase().ifEmpty { "zh" }
@@ -436,6 +456,270 @@ private fun extractJsonObjectSlice(text: String): String? {
     val end = text.lastIndexOf('}')
     if (start < 0 || end <= start) return null
     return text.substring(start, end + 1)
+}
+
+/**
+ * 容错增量解析 SSE 吐出中的半成品 JSON 总结：
+ * - 支持可选 Markdown 代码围栏前缀；
+ * - 未闭合的 `tldr` 字符串及 `key_points` / `context_notes` 数组尾项均可实时提取；
+ * - 末尾不完整转义符（如孤立 `\` 或截断的 `\u4e`）暂缓输出，避免 UI 闪烁乱码；
+ * - 若模型明显未输出 JSON（前 20+ 字符无 `{` 且非围栏），安全降级为流式纯文本。
+ */
+internal fun parseStreamingSummary(raw: String): PartialArticleSummary {
+    if (raw.isBlank()) return PartialArticleSummary()
+    val trimmedStart = raw.trimStart()
+    val body = if (trimmedStart.startsWith("```")) {
+        val newlineIdx = trimmedStart.indexOf('\n')
+        if (newlineIdx < 0) return PartialArticleSummary()
+        trimmedStart.substring(newlineIdx + 1)
+    } else {
+        trimmedStart
+    }
+
+    val openBrace = body.indexOf('{')
+    if (openBrace < 0) {
+        val trimmed = body.trim()
+        return if (trimmed.length >= 20 && !trimmed.startsWith("`")) {
+            PartialArticleSummary(
+                fallbackText = body.trimStart(),
+                activeField = PartialArticleSummary.ActiveField.FALLBACK
+            )
+        } else {
+            PartialArticleSummary()
+        }
+    }
+
+    var tldr = ""
+    val keyPoints = mutableListOf<String>()
+    val contextNotes = mutableListOf<String>()
+    var activeField = PartialArticleSummary.ActiveField.NONE
+
+    var i = openBrace + 1
+    while (i < body.length) {
+        i = skipJsonWsAndCommas(body, i)
+        if (i >= body.length || body[i] == '}') break
+        if (body[i] != '"') break
+
+        val keyRes = readPartialJsonString(body, i)
+        if (!keyRes.closed) break
+        i = skipJsonWs(body, keyRes.nextIndex)
+        if (i >= body.length || body[i] != ':') break
+        i = skipJsonWs(body, i + 1)
+        if (i >= body.length) break
+
+        when (keyRes.value) {
+            "tldr" -> {
+                if (body[i] == '"') {
+                    val valRes = readPartialJsonString(body, i)
+                    tldr = if (valRes.closed) valRes.value.trim() else valRes.value.trimStart()
+                    i = valRes.nextIndex
+                    if (!valRes.closed) {
+                        activeField = PartialArticleSummary.ActiveField.TLDR
+                        break
+                    }
+                } else {
+                    val skipped = skipJsonValue(body, i)
+                    if (!skipped.closed) break
+                    i = skipped.nextIndex
+                }
+            }
+            "key_points", "keyPoints" -> {
+                if (body[i] == '[') {
+                    val arrRes = readPartialJsonStringArray(body, i)
+                    keyPoints.addAll(arrRes.items)
+                    i = arrRes.nextIndex
+                    if (!arrRes.closed) {
+                        activeField = PartialArticleSummary.ActiveField.KEY_POINTS
+                        break
+                    }
+                } else {
+                    val skipped = skipJsonValue(body, i)
+                    if (!skipped.closed) break
+                    i = skipped.nextIndex
+                }
+            }
+            "context_notes", "contextNotes" -> {
+                if (body[i] == '[') {
+                    val arrRes = readPartialJsonStringArray(body, i)
+                    contextNotes.addAll(arrRes.items)
+                    i = arrRes.nextIndex
+                    if (!arrRes.closed) {
+                        activeField = PartialArticleSummary.ActiveField.CONTEXT_NOTES
+                        break
+                    }
+                } else {
+                    val skipped = skipJsonValue(body, i)
+                    if (!skipped.closed) break
+                    i = skipped.nextIndex
+                }
+            }
+            else -> {
+                val skipped = skipJsonValue(body, i)
+                if (!skipped.closed) break
+                i = skipped.nextIndex
+            }
+        }
+    }
+
+    return PartialArticleSummary(
+        tldr = tldr,
+        keyPoints = keyPoints,
+        contextNotes = contextNotes,
+        activeField = activeField
+    )
+}
+
+private data class PartialStringResult(val value: String, val closed: Boolean, val nextIndex: Int)
+private data class PartialArrayResult(val items: List<String>, val closed: Boolean, val nextIndex: Int)
+private data class SkipResult(val closed: Boolean, val nextIndex: Int)
+
+private fun skipJsonWs(src: String, start: Int): Int {
+    var i = start
+    while (i < src.length && src[i].isWhitespace()) i++
+    return i
+}
+
+private fun skipJsonWsAndCommas(src: String, start: Int): Int {
+    var i = start
+    while (i < src.length && (src[i].isWhitespace() || src[i] == ',')) i++
+    return i
+}
+
+/** 从开引号 [startQuote] 起读取 JSON 字符串；流未闭合时暂缓不完整转义序列。 */
+private fun readPartialJsonString(src: String, startQuote: Int): PartialStringResult {
+    val sb = StringBuilder()
+    var i = startQuote + 1
+    while (i < src.length) {
+        val ch = src[i]
+        if (ch == '"') {
+            return PartialStringResult(sb.toString(), closed = true, nextIndex = i + 1)
+        }
+        if (ch == '\\') {
+            if (i + 1 >= src.length) {
+                return PartialStringResult(sb.toString(), closed = false, nextIndex = src.length)
+            }
+            when (val esc = src[i + 1]) {
+                '"', '\\', '/' -> {
+                    sb.append(esc)
+                    i += 2
+                }
+                'n' -> {
+                    sb.append('\n')
+                    i += 2
+                }
+                'r' -> {
+                    sb.append('\r')
+                    i += 2
+                }
+                't' -> {
+                    sb.append('\t')
+                    i += 2
+                }
+                'b' -> {
+                    sb.append('\b')
+                    i += 2
+                }
+                'f' -> {
+                    sb.append('\u000C')
+                    i += 2
+                }
+                'u' -> {
+                    if (i + 6 > src.length) {
+                        return PartialStringResult(sb.toString(), closed = false, nextIndex = src.length)
+                    }
+                    val code = src.substring(i + 2, i + 6).toIntOrNull(16)
+                    if (code != null) {
+                        sb.append(code.toChar())
+                        i += 6
+                    } else {
+                        sb.append(esc)
+                        i += 2
+                    }
+                }
+                else -> {
+                    sb.append(esc)
+                    i += 2
+                }
+            }
+        } else {
+            sb.append(ch)
+            i++
+        }
+    }
+    return PartialStringResult(sb.toString(), closed = false, nextIndex = src.length)
+}
+
+/** 从开括号 `[` 起读取字符串数组；最后一项未闭合且已有可读文字时实时纳入。 */
+private fun readPartialJsonStringArray(src: String, startBracket: Int): PartialArrayResult {
+    val items = mutableListOf<String>()
+    var i = startBracket + 1
+    while (i < src.length) {
+        i = skipJsonWsAndCommas(src, i)
+        if (i >= src.length) return PartialArrayResult(items, closed = false, nextIndex = i)
+        if (src[i] == ']') return PartialArrayResult(items, closed = true, nextIndex = i + 1)
+        if (src[i] == '"') {
+            val strRes = readPartialJsonString(src, i)
+            i = strRes.nextIndex
+            if (strRes.closed) {
+                val clean = strRes.value.trim()
+                if (clean.isNotEmpty()) items.add(clean)
+            } else {
+                val clean = strRes.value.trimStart()
+                // 避免刚吐出 "*" 或 "**" 时渲染出空心孤立圆点
+                if (clean.isNotEmpty() && !clean.all { it == '*' || it.isWhitespace() }) {
+                    items.add(clean)
+                }
+                return PartialArrayResult(items, closed = false, nextIndex = i)
+            }
+        } else {
+            val skipped = skipJsonValue(src, i)
+            if (!skipped.closed) return PartialArrayResult(items, closed = false, nextIndex = skipped.nextIndex)
+            i = skipped.nextIndex
+        }
+    }
+    return PartialArrayResult(items, closed = false, nextIndex = i)
+}
+
+/** 跳过未知字段的任意 JSON 值（字符串 / 嵌套对象 / 嵌套数组 / 原始字面量）。 */
+private fun skipJsonValue(src: String, start: Int): SkipResult {
+    if (start >= src.length) return SkipResult(closed = false, nextIndex = start)
+    return when (src[start]) {
+        '"' -> {
+            val res = readPartialJsonString(src, start)
+            SkipResult(closed = res.closed, nextIndex = res.nextIndex)
+        }
+        '{', '[' -> {
+            var depth = 0
+            var i = start
+            while (i < src.length) {
+                when (src[i]) {
+                    '"' -> {
+                        val res = readPartialJsonString(src, i)
+                        if (!res.closed) return SkipResult(closed = false, nextIndex = res.nextIndex)
+                        i = res.nextIndex
+                    }
+                    '{', '[' -> {
+                        depth++
+                        i++
+                    }
+                    '}', ']' -> {
+                        depth--
+                        i++
+                        if (depth == 0) return SkipResult(closed = true, nextIndex = i)
+                    }
+                    else -> i++
+                }
+            }
+            SkipResult(closed = false, nextIndex = src.length)
+        }
+        else -> {
+            var i = start
+            while (i < src.length && src[i] != ',' && src[i] != '}' && src[i] != ']' && !src[i].isWhitespace()) {
+                i++
+            }
+            SkipResult(closed = i < src.length, nextIndex = i)
+        }
+    }
 }
 
 private fun JSONArray?.toTrimmedStrings(): List<String> {

@@ -3,6 +3,7 @@ package com.peng.ainewshub.data.repo
 import androidx.compose.ui.text.font.FontWeight
 import com.peng.ainewshub.data.db.ArticleSummaryEntity
 import com.peng.ainewshub.ui.webview.renderInlineBold
+import com.peng.ainewshub.ui.webview.renderStreamingInlineBold
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -144,5 +145,86 @@ class ArticleSummaryRepositoryTest {
         assertEquals("high", summary.reasoningEffort)
         assertTrue(summary.truncated)
         assertEquals(1_700_000_000_000L, summary.generatedAtMs)
+    }
+
+    @Test
+    fun `流式增量解析在首段未闭合前即可提取 tldr 且屏蔽围栏与不完整转义`() {
+        // 仅收到代码围栏或未闭合 key 时不展示半截噪音
+        assertFalse(parseStreamingSummary("```json").hasVisibleContent)
+        assertFalse(parseStreamingSummary("```json\n{\"tl").hasVisibleContent)
+
+        // tldr 正在吐字且末尾截断在转义斜杠或半截 \u 序列上
+        val midTldr = """```json
+            |{"tldr": "发布 \"v2\" 版本，支持\u4e2d\u6587，延迟\u4e""".trimMargin()
+        val p1 = parseStreamingSummary(midTldr)
+        assertTrue(p1.hasVisibleContent)
+        assertEquals("发布 \"v2\" 版本，支持中文，延迟", p1.tldr)
+        assertEquals(PartialArticleSummary.ActiveField.TLDR, p1.activeField)
+
+        val trailingSlash = """{"tldr": "第一行\n第二行\"""
+        val p2 = parseStreamingSummary(trailingSlash)
+        assertEquals("第一行\n第二行", p2.tldr)
+    }
+
+    @Test
+    fun `流式增量解析逐条吐出要点与洞察并跳过空白与孤立星号前缀`() {
+        // 第二条刚吐出开头的 "**" 时尚未形成可读文字，避免出现空圆点
+        val onlyStars = """{"tldr": "一句话结论", "key_points": ["**要点一**：内容一", "**"""
+        val pStars = parseStreamingSummary(onlyStars)
+        assertEquals("一句话结论", pStars.tldr)
+        assertEquals(listOf("**要点一**：内容一"), pStars.keyPoints)
+        assertEquals(PartialArticleSummary.ActiveField.KEY_POINTS, pStars.activeField)
+
+        // 出现正文文字后立即纳入，同时兼容未知字段与 camelCase 键
+        val growing = """{
+            "meta": {"lang": "zh", "tags": ["ai"]},
+            "tldr": "一句话结论",
+            "keyPoints": ["**要点一**：内容一", "**要点二**：正在"],
+            "contextNotes": ["**洞察**：对移动端"""
+        val pGrowing = parseStreamingSummary(growing)
+        assertEquals("一句话结论", pGrowing.tldr)
+        assertEquals(listOf("**要点一**：内容一", "**要点二**：正在"), pGrowing.keyPoints)
+        assertEquals(listOf("**洞察**：对移动端"), pGrowing.contextNotes)
+        assertEquals(PartialArticleSummary.ActiveField.CONTEXT_NOTES, pGrowing.activeField)
+
+        // 完整闭合后 activeField 归零
+        val done = """{"tldr":"结论","key_points":["a"],"context_notes":["b"]}"""
+        val pDone = parseStreamingSummary(done)
+        assertEquals(PartialArticleSummary.ActiveField.NONE, pDone.activeField)
+        assertEquals("结论", pDone.tldr)
+        assertEquals(listOf("a"), pDone.keyPoints)
+        assertEquals(listOf("b"), pDone.contextNotes)
+    }
+
+    @Test
+    fun `流式增量解析在非 JSON 长文本响应时安全降级为纯文本流`() {
+        // 短文本先等待，避免误判带前缀说明的 JSON
+        assertFalse(parseStreamingSummary("正在分析：").hasVisibleContent)
+
+        val plain = "这是一段模型忽略 JSON 约束直接输出的纯文本总结内容，应当能流式展示。"
+        val parsed = parseStreamingSummary(plain)
+        assertTrue(parsed.hasVisibleContent)
+        assertEquals(plain, parsed.fallbackText)
+        assertEquals(PartialArticleSummary.ActiveField.FALLBACK, parsed.activeField)
+    }
+
+    @Test
+    fun `流式行内加粗提前渲染未闭合小标题且不闪烁孤立星号`() {
+        val unclosed = renderStreamingInlineBold("**推理提速")
+        assertEquals("推理提速", unclosed.text)
+        assertEquals(1, unclosed.spanStyles.size)
+        assertEquals(0, unclosed.spanStyles[0].start)
+        assertEquals(4, unclosed.spanStyles[0].end)
+        assertEquals(FontWeight.SemiBold, unclosed.spanStyles[0].item.fontWeight)
+
+        val halfClosing = renderStreamingInlineBold("**推理提速*")
+        assertEquals("推理提速", halfClosing.text)
+        assertEquals(1, halfClosing.spanStyles.size)
+
+        val closed = renderStreamingInlineBold("**推理提速**：延迟下降 50%")
+        assertEquals("推理提速：延迟下降 50%", closed.text)
+        assertEquals(1, closed.spanStyles.size)
+        assertEquals(0, closed.spanStyles[0].start)
+        assertEquals(4, closed.spanStyles[0].end)
     }
 }

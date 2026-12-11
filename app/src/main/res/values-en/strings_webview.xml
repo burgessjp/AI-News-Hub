@@ -127,6 +127,10 @@
 
     <!-- ===== Streaming summary / Selection AI explain / Continue translation ===== -->
     <string name="webview_summary_streaming_writing">Organizing takeaways…</string>
+    <string name="webview_summary_thinking_live">Thinking · %1$s</string>
+    <string name="webview_summary_thinking_done">Thought for %1$s</string>
+    <string name="webview_summary_thinking_expand">Expand</string>
+    <string name="webview_summary_thinking_collapse">Collapse</string>
     <string name="webview_selection_ai_explain">AI Explain</string>
     <string name="webview_explain_sheet_title">AI Explain</string>
     <string name="webview_explain_loading">Explaining…</string>

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,7 +55,7 @@ internal fun AiExplainSheet(
     onCancel: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     AppBottomSheet(
         onDismissRequest = onDismiss,
@@ -127,6 +128,7 @@ internal fun AiExplainSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 200.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -163,6 +165,7 @@ internal fun AiExplainSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 200.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
                         Text(

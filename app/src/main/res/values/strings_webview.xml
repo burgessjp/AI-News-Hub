@@ -132,6 +132,10 @@
 
     <!-- ===== 流式总结 / 划词 AI 解释 / 长文继续翻译 ===== -->
     <string name="webview_summary_streaming_writing">正在整理要点…</string>
+    <string name="webview_summary_thinking_live">正在深度思考 · %1$s</string>
+    <string name="webview_summary_thinking_done">已深度思考 · %1$s</string>
+    <string name="webview_summary_thinking_expand">展开</string>
+    <string name="webview_summary_thinking_collapse">收起</string>
     <string name="webview_selection_ai_explain">AI 解释</string>
     <string name="webview_explain_sheet_title">AI 解释</string>
     <string name="webview_explain_loading">正在解读…</string>

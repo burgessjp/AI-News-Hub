@@ -107,10 +107,12 @@ import com.peng.ainewshub.data.repo.ArticleSummary
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
+import com.peng.ainewshub.data.repo.PartialArticleSummary
 import com.peng.ainewshub.data.repo.ReadLaterRepository
 import com.peng.ainewshub.data.repo.ShortContentException
 import com.peng.ainewshub.data.repo.TranslationRepository
 import com.peng.ainewshub.data.repo.formatSummaryForCopy
+import com.peng.ainewshub.data.repo.parseStreamingSummary
 import com.peng.ainewshub.data.repo.stripHtmlToPlainText
 import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.LoadingState
@@ -696,7 +698,20 @@ fun WebViewScreen(
                     return@launch
                 }
             }
-            summaryState = AiSummaryUiState.Loading(aiConfig.summaryThinkingEnabled)
+            val startedAtMs = System.currentTimeMillis()
+            val summaryModel = aiConfig.effectiveSummaryModel
+            val thinkingEnabled = aiConfig.summaryThinkingEnabled
+            val reasoningEffort = if (thinkingEnabled) {
+                aiConfig.summaryReasoningEffort.effectiveFor(aiConfig.provider).apiValue
+            } else {
+                null
+            }
+            summaryState = AiSummaryUiState.Loading(
+                model = summaryModel,
+                thinkingEnabled = thinkingEnabled,
+                reasoningEffort = reasoningEffort,
+                startedAtMs = startedAtMs
+            )
             val text = extractTextForSummary(targetUrl)
             if (text.isNullOrBlank()) {
                 summaryState = AiSummaryUiState.Error(
@@ -706,6 +721,11 @@ fun WebViewScreen(
                 return@launch
             }
             var lastUiPushMs = 0L
+            var thinkingDurationMs: Long? = null
+            var hadReasoning = false
+            var hadVisibleContent = false
+            var lastPushedReasoning = ""
+            var lastPushedPartial = PartialArticleSummary()
             val result = summaryRepo.summarize(
                 url = targetUrl,
                 title = targetTitle,
@@ -716,14 +736,35 @@ fun WebViewScreen(
                 forceRefresh = forceRefresh,
                 onStreamProgress = { reasoning, content ->
                     val now = System.currentTimeMillis()
-                    if (now - lastUiPushMs >= 80L || (content.isNotEmpty() && lastUiPushMs == 0L)) {
+                    val partial = if (content.isNotEmpty()) {
+                        parseStreamingSummary(content)
+                    } else {
+                        PartialArticleSummary()
+                    }
+                    if (thinkingDurationMs == null && partial.hasVisibleContent && reasoning.isNotEmpty()) {
+                        thinkingDurationMs = (now - startedAtMs).coerceAtLeast(100L)
+                    }
+                    val firstReasoning = !hadReasoning && reasoning.isNotEmpty()
+                    val firstVisibleContent = !hadVisibleContent && partial.hasVisibleContent
+                    val changed = reasoning != lastPushedReasoning || partial != lastPushedPartial
+                    if (changed && (firstReasoning || firstVisibleContent || now - lastUiPushMs >= 110L)) {
                         lastUiPushMs = now
+                        if (reasoning.isNotEmpty()) hadReasoning = true
+                        if (partial.hasVisibleContent) hadVisibleContent = true
+                        lastPushedReasoning = reasoning
+                        lastPushedPartial = partial
+                        val frozenThinkingMs = thinkingDurationMs
                         scope.launch {
-                            if (currentUrl == targetUrl && summaryState is AiSummaryUiState.Loading) {
+                            val currentLoading = summaryState as? AiSummaryUiState.Loading
+                            if (currentUrl == targetUrl && currentLoading?.startedAtMs == startedAtMs) {
                                 summaryState = AiSummaryUiState.Loading(
-                                    thinkingEnabled = aiConfig.summaryThinkingEnabled,
+                                    model = summaryModel,
+                                    thinkingEnabled = thinkingEnabled,
+                                    reasoningEffort = reasoningEffort,
+                                    startedAtMs = startedAtMs,
+                                    thinkingDurationMs = frozenThinkingMs,
                                     streamingReasoning = reasoning,
-                                    streamingContentChars = content.length
+                                    partial = partial
                                 )
                             }
                         }
