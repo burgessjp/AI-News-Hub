@@ -127,11 +127,27 @@ fun SettingsScreen(
     // 缓存占用:首次进入设置页才递归统计 cacheDir(全目录 walk 是重活,不随冷启动白做);
     // 每次进入重算保证清理后/隔天进入看到的都是真实占用
     var cacheSizeBytes by remember { mutableStateOf(0L) }
+    var isClearingCache by remember { mutableStateOf(false) }
+    val clearedDoneMsg = stringResource(R.string.settings_clear_done)
     LaunchedEffect(Unit) { cacheSizeBytes = CacheManager.sizeBytes(context) }
     val onClearCache: (Boolean, Boolean) -> Unit = { includeTranslations, includeBrowseHistory ->
-        scope.launch {
-            CacheManager.clear(context, browseHistoryRepo, settingsStore, includeTranslations, includeBrowseHistory)
-            cacheSizeBytes = CacheManager.sizeBytes(context)
+        if (!isClearingCache) {
+            isClearingCache = true
+            scope.launch {
+                try {
+                    CacheManager.clear(
+                        context,
+                        browseHistoryRepo,
+                        settingsStore,
+                        includeTranslations,
+                        includeBrowseHistory
+                    )
+                    com.peng.ainewshub.ui.UiToasts.show(clearedDoneMsg)
+                    cacheSizeBytes = CacheManager.sizeBytes(context)
+                } finally {
+                    isClearingCache = false
+                }
+            }
         }
     }
 
@@ -314,7 +330,6 @@ private fun GroupLabel(text: String) {
 @Composable
 private fun CacheSection(cacheSizeBytes: Long, onClearCache: (Boolean, Boolean) -> Unit) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    val clearedDoneMsg = stringResource(R.string.settings_clear_done)
     SettingsRow(
         title = stringResource(R.string.settings_clear_data_title),
         subtitle = stringResource(R.string.settings_clear_data_subtitle, CacheManager.formatSize(cacheSizeBytes)),
@@ -332,7 +347,6 @@ private fun CacheSection(cacheSizeBytes: Long, onClearCache: (Boolean, Boolean) 
             confirmText = stringResource(R.string.settings_clear_action),
             onConfirm = {
                 onClearCache(includeTranslations, includeHistory)
-                com.peng.ainewshub.ui.UiToasts.show(clearedDoneMsg)
                 confirmClear = false
             },
             dismissText = stringResource(R.string.common_cancel),

@@ -38,8 +38,8 @@ import kotlin.coroutines.coroutineContext
  */
 object UpdateDownloader {
 
-    /** APK 直链下载目标目录(cacheDir 下,FileProvider 经 cache-path 暴露)。 */
-    private const val UPDATE_DIR = "updates"
+    /** APK 直链下载目标目录(cacheDir 下,FileProvider 经 cache-path 暴露;CacheManager 引用防漂移)。 */
+    internal const val UPDATE_DIR = "updates"
 
     /** 下载专用 client:仅放宽 callTimeout,其余(连接池/UA 策略同 base)不变。 */
     private val downloadClient: OkHttpClient by lazy {

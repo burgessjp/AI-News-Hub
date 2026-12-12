@@ -217,6 +217,24 @@ class TranslationRepository private constructor(context: Context) {
      */
     suspend fun flush() = flushCache()
 
+    /**
+     * 清空进程内翻译缓存并删除磁盘缓存文件(供 [com.peng.ainewshub.data.CacheManager.clear] 调用)。
+     *
+     * 在 [cacheMutex] 锁内取消挂起的延迟落盘任务、清空内存副本、重置 [dirty] 并删盘,
+     * 避免清理后延迟落盘或后续新翻译把旧内存副本重新全量写回磁盘导致旧译文复活。
+     */
+    suspend fun clearCache() {
+        cacheMutex.withLock {
+            flushJob?.cancel()
+            flushJob = null
+            memCache?.clear()
+            dirty = false
+            withContext(Dispatchers.IO) {
+                runCatching { TranslationCache.file(cacheDir)?.delete() }
+            }
+        }
+    }
+
     private fun sha256Short(text: String): String {
         val md = MessageDigest.getInstance("SHA-256")
         val bytes = md.digest(text.toByteArray(Charsets.UTF_8))
