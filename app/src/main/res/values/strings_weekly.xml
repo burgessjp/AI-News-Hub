@@ -26,4 +26,9 @@
     </plurals>
     <string name="weekly_latest_badge">最新</string>
     <string name="weekly_jump_latest">回到最新</string>
+    <!-- 板块编者按标签与单板块篇数 -->
+    <string name="weekly_editor_note">编者按</string>
+    <plurals name="weekly_section_count">
+        <item quantity="other">%1$d 篇</item>
+    </plurals>
 </resources>

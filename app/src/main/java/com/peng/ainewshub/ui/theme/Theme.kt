@@ -44,11 +44,11 @@ fun AiNewsHubTheme(
     // 浅/深色切换做 300ms 柔和色彩过渡(常态 target 不变零动画开销),告别切换时的生硬闪变
     val colorScheme = animateColorScheme(targetColors)
 
-    // 纸墨宋体 + lining 数字 + 字号缩放同源应用:fontScale = 1 时 TextStyle.scaled 原样返回,零开销
+    // 纸墨混排(标题/正文 Serif + 元信息/控件 SansSerif)+ lining 数字 + 字号缩放同源应用
     val typography = remember(fontScale) {
-        AppTypography.withFontFamily(FontFamily.Serif).withLiningNumerals().withFontScale(fontScale)
+        AppTypography.withEditorialFontFamilies().withLiningNumerals().withFontScale(fontScale)
     }
-    // 语义字号层:与 typography 同源,同用纸墨宋体
+    // 语义字号层:与 typography 同源,标题/正文走 Serif,短评/元信息走 SansSerif
     val appTextStyles = remember(fontScale) {
         AppTextStyles(fontScale = fontScale)
     }
@@ -96,27 +96,26 @@ private fun TextStyle.withLnum(): TextStyle =
     if (fontFeatureSettings == "lnum") this else copy(fontFeatureSettings = "lnum")
 
 /**
- * 将一个 [Typography] 里每个 [TextStyle] 的 fontFamily 统一替换为 [family]。
- *
- * 字号 / 行高 / 字重 / 字距全部保留,只换字体族 —— 纸墨宋体全局应用只改字形,
- * 不破坏 Type.kt 里精调的排版参数。
+ * 纸墨混排字体分配:展示/标题/正文与摘要短评([display*]/[headline*]/[title*]/[body*])
+ * 统一用纸墨宋体([FontFamily.Serif])保持阅读书卷感;仅极小标签与元信息控件
+ * ([labelLarge]/[labelMedium]/[labelSmall])用无衬线([FontFamily.SansSerif])提升屏显清晰度。
  */
-private fun Typography.withFontFamily(family: FontFamily): Typography = copy(
-    displayLarge = displayLarge.copy(fontFamily = family),
-    displayMedium = displayMedium.copy(fontFamily = family),
-    displaySmall = displaySmall.copy(fontFamily = family),
-    headlineLarge = headlineLarge.copy(fontFamily = family),
-    headlineMedium = headlineMedium.copy(fontFamily = family),
-    headlineSmall = headlineSmall.copy(fontFamily = family),
-    titleLarge = titleLarge.copy(fontFamily = family),
-    titleMedium = titleMedium.copy(fontFamily = family),
-    titleSmall = titleSmall.copy(fontFamily = family),
-    bodyLarge = bodyLarge.copy(fontFamily = family),
-    bodyMedium = bodyMedium.copy(fontFamily = family),
-    bodySmall = bodySmall.copy(fontFamily = family),
-    labelLarge = labelLarge.copy(fontFamily = family),
-    labelMedium = labelMedium.copy(fontFamily = family),
-    labelSmall = labelSmall.copy(fontFamily = family)
+private fun Typography.withEditorialFontFamilies(): Typography = copy(
+    displayLarge = displayLarge.copy(fontFamily = FontFamily.Serif),
+    displayMedium = displayMedium.copy(fontFamily = FontFamily.Serif),
+    displaySmall = displaySmall.copy(fontFamily = FontFamily.Serif),
+    headlineLarge = headlineLarge.copy(fontFamily = FontFamily.Serif),
+    headlineMedium = headlineMedium.copy(fontFamily = FontFamily.Serif),
+    headlineSmall = headlineSmall.copy(fontFamily = FontFamily.Serif),
+    titleLarge = titleLarge.copy(fontFamily = FontFamily.Serif),
+    titleMedium = titleMedium.copy(fontFamily = FontFamily.Serif),
+    titleSmall = titleSmall.copy(fontFamily = FontFamily.Serif),
+    bodyLarge = bodyLarge.copy(fontFamily = FontFamily.Serif),
+    bodyMedium = bodyMedium.copy(fontFamily = FontFamily.Serif),
+    bodySmall = bodySmall.copy(fontFamily = FontFamily.Serif),
+    labelLarge = labelLarge.copy(fontFamily = FontFamily.SansSerif),
+    labelMedium = labelMedium.copy(fontFamily = FontFamily.SansSerif),
+    labelSmall = labelSmall.copy(fontFamily = FontFamily.SansSerif)
 )
 
 /**

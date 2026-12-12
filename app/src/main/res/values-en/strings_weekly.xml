@@ -18,4 +18,9 @@
     </plurals>
     <string name="weekly_latest_badge">Latest</string>
     <string name="weekly_jump_latest">Latest</string>
+    <string name="weekly_editor_note">Editor\'s Note</string>
+    <plurals name="weekly_section_count">
+        <item quantity="one">%1$d story</item>
+        <item quantity="other">%1$d stories</item>
+    </plurals>
 </resources>

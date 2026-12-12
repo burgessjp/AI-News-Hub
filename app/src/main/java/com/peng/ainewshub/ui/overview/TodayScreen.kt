@@ -9,15 +9,16 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,10 +30,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GridView
@@ -46,7 +44,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,8 +72,6 @@ import com.peng.ainewshub.ui.SummaryViewModel
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.anim.sharedSearchBounds
-import com.peng.ainewshub.ui.components.AppCard
-import com.peng.ainewshub.ui.components.AppClickableCard
 import com.peng.ainewshub.ui.components.BrandWordmark
 import com.peng.ainewshub.ui.components.FloatingBlock
 import com.peng.ainewshub.ui.components.FloatingBlockCell
@@ -88,22 +82,22 @@ import com.peng.ainewshub.ui.components.ShimmerBox
 import com.peng.ainewshub.ui.components.ShimmerHost
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.components.rememberReadUrls
-import com.peng.ainewshub.ui.summary.hasUnseenDigest
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import com.peng.ainewshub.ui.theme.TrackingWide
 import com.peng.ainewshub.ui.weekly.WeeklyViewModel
 import kotlinx.coroutines.launch
 
 /**
- * 「今天」根页(唯一根页)—— 现代编辑杂志风。
+ * 「今天」根页(唯一根页)—— 现代报刊社论流(方案 A)。
  *
  * 结构自上而下:
- *  1. 精简报头:左置品牌字标 + 刊期副标,右置「搜索」「更多」图标按钮;
- *  2. AI 今日综述轻卡片(折叠 3 行,可展开);
- *  3. 「今日头条」Breaking 专属焦卡片(单条通栏,≥2 条吸附横滑轮播);
- *  4. 「今日重点」按条独立轻卡片(含阅读进度 + 仅看未读轻筛选);
- *  5. 「分源速览」吸附式横向轮播卡片 ×8(每卡 3 条双行预览,点开弹 [SourceListSheet],区块头可直达全部源);
- *  6. 本周 AI 周刊杂志卡片(最新一期就绪时渲染)。
+ *  1. 精简报头:左置品牌字标 + 刊期副标,右置「搜索」「稍后读」「更多」胶囊按钮;
+ *  2. AI 今日综述社论引文带(去卡片化左红竖线,折叠 3 行可展开);
+ *  3. 头版 Breaking 焦区(顶部 2dp 墨黑刊线 + 20sp 大标题 + 次条紧凑副头条);
+ *  4. 「今日重点」无框纸面编排流(发丝线分隔 + 阅读进度 + 仅看未读轻筛选);
+ *  5. 「分源速览」顶部 2dp 墨黑刊线 + 源目录芯片切换条 + 原地 3 条预览面板;
+ *  6. 本周 AI 周刊封底反色墨卡(最新一期就绪时渲染)。
  *
  * 右下角仅在滚过一屏后浮现回顶按钮,常态零遮挡。
  */
@@ -203,7 +197,6 @@ fun TodayScreen(
             }
 
             // 回顶浮块:仅滚过首屏后轻巧浮现,常态不遮挡内容
-            // 阴影余量(12dp)留在 AnimatedVisibility 内部,避免 fadeIn/fadeOut 离屏合成时把 4dp 圆形投影裁成矩形
             AnimatedVisibility(
                 visible = showBackToTop,
                 enter = fadeIn(tween(Motion.SHORT, easing = Motion.EmphasizedDecel)) +
@@ -366,7 +359,7 @@ private fun TodayMasthead(
 }
 
 /**
- * 首页杂志主体:综述卡片 → Breaking 头条焦卡片 → 今日重点分组卡 → 分源横向轮播 → 周刊卡 → 落款。
+ * 首页主体:综述引文带 → 头版 Breaking 焦区 → 今日重点无框纸面流 → 分源芯片切换器 → 周刊反色封底卡。
  */
 @Composable
 private fun TodayContent(
@@ -392,8 +385,6 @@ private fun TodayContent(
     val cs = MaterialTheme.colorScheme
     val readUrls = rememberReadUrls()
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
-    val breakingRowState = rememberLazyListState()
-    val deckState = rememberLazyListState()
 
     // Top10 稳定 key:url 优先,重复/空以出现序号消歧
     val topKeys = remember(overviewState) {
@@ -418,46 +409,27 @@ private fun TodayContent(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            top = 4.dp,
-            // 底部预留回顶浮块高度,滚到底部时周刊卡片完整露出不遮挡
+            top = 2.dp,
+            // 底部预留回顶浮块高度,滚到底部时周刊封底卡完整露出不遮挡
             bottom = 84.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         )
     ) {
-        // ===== 总览段:AI 综述卡 + Breaking 头条卡 + 今日重点分组卡 =====
+        // ===== 总览段:AI 综述引文带 + 头版 Breaking 焦区 + 今日重点无框纸面流 =====
         when (overviewState) {
             is OverviewState.Loading -> {
                 item(key = "hero_skeleton", contentType = "skeleton") {
-                    AppCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        ShimmerHost {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                            ) {
-                                ShimmerBox(modifier = Modifier.size(84.dp, 10.dp), cornerRadius = 4.dp)
-                                Spacer(Modifier.height(12.dp))
-                                ShimmerBox(modifier = Modifier.fillMaxWidth(0.95f).height(12.dp))
-                                Spacer(Modifier.height(6.dp))
-                                ShimmerBox(modifier = Modifier.fillMaxWidth(0.88f).height(12.dp))
-                                Spacer(Modifier.height(6.dp))
-                                ShimmerBox(modifier = Modifier.fillMaxWidth(0.62f).height(12.dp))
-                            }
-                        }
-                    }
+                    EditorialLeadSkeleton()
                 }
                 item(key = "focus_head_skeleton", contentType = "focus-head") {
                     Spacer(Modifier.height(6.dp))
                     SectionHeader(
                         title = stringResource(R.string.today_focus_section),
+                        showAccent = false,
                         large = true
                     )
                 }
-                items(count = 4, key = { "focus_skeleton_$it" }, contentType = { "skeleton" }) {
-                    FocusCardSkeleton()
+                items(count = 4, key = { "focus_skeleton_$it" }, contentType = { "skeleton" }) { idx ->
+                    FocusRowSkeleton(showTopDivider = idx > 0)
                 }
             }
             is OverviewState.NoData -> item(key = "overview_empty", contentType = "notice") {
@@ -492,86 +464,39 @@ private fun TodayContent(
                 val breakingEntries = indexedItems.filter { it.second.breaking }
                 val regularEntries = indexedItems.filterNot { it.second.breaking }
 
-                // Breaking 头条区块:单条通栏焦卡片;2 条及以上改为吸附式横向轮播,避免挤压首屏
+                // 头版 Breaking 焦区:2dp 墨黑刊线 + 首条大标题 + 次条紧凑副头条
                 if (breakingEntries.isNotEmpty()) {
-                    item(key = "breaking_head", contentType = "section-head") {
-                        SectionHeader(
-                            title = stringResource(R.string.today_breaking_section),
-                            large = true
-                        )
-                    }
-                    if (breakingEntries.size == 1) {
-                        val (idx, entry) = breakingEntries.first()
-                        item(
-                            key = "breaking-${topKeys[idx]}",
-                            contentType = "breaking-card"
-                        ) {
-                            BreakingHeroCard(
-                                entry = entry,
-                                isRead = entry.url in readUrls,
-                                isFresh = topKeys[idx] in freshTopKeys,
-                                onClick = {
-                                    onOpenUrl(entry.url, entry.title, SummaryRepository.titleOf(context, entry.source))
-                                },
-                                onLongClick = {
-                                    onLongClickItem(
-                                        entry.url,
-                                        entry.title,
-                                        SummaryRepository.titleOf(context, entry.source)
-                                    )
-                                },
-                                modifier = Modifier.animateItem()
-                            )
-                        }
-                    } else {
-                        item(key = "breaking_carousel", contentType = "breaking-carousel") {
-                            LazyRow(
-                                state = breakingRowState,
-                                flingBehavior = rememberSnapFlingBehavior(lazyListState = breakingRowState),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                itemsIndexed(
-                                    items = breakingEntries,
-                                    key = { _, (idx, _) -> "breaking-${topKeys[idx]}" },
-                                    contentType = { _, _ -> "breaking-card" }
-                                ) { pos, (idx, entry) ->
-                                    BreakingHeroCard(
-                                        entry = entry,
-                                        isRead = entry.url in readUrls,
-                                        isFresh = topKeys[idx] in freshTopKeys,
-                                        positionLabel = "${pos + 1}/${breakingEntries.size}",
-                                        cardPadding = PaddingValues(0.dp),
-                                        onClick = {
-                                            onOpenUrl(
-                                                entry.url,
-                                                entry.title,
-                                                SummaryRepository.titleOf(context, entry.source)
-                                            )
-                                        },
-                                        onLongClick = {
-                                            onLongClickItem(
-                                                entry.url,
-                                                entry.title,
-                                                SummaryRepository.titleOf(context, entry.source)
-                                            )
-                                        },
-                                        modifier = Modifier.width(312.dp)
-                                    )
-                                }
+                    item(key = "breaking_editorial", contentType = "breaking-editorial") {
+                        BreakingEditorialSection(
+                            entries = breakingEntries.map { it.second },
+                            readUrls = readUrls,
+                            freshFlags = breakingEntries.map { (idx, _) -> topKeys[idx] in freshTopKeys },
+                            onClickEntry = { entry ->
+                                onOpenUrl(
+                                    entry.url,
+                                    entry.title,
+                                    SummaryRepository.titleOf(context, entry.source)
+                                )
+                            },
+                            onLongClickEntry = { entry ->
+                                onLongClickItem(
+                                    entry.url,
+                                    entry.title,
+                                    SummaryRepository.titleOf(context, entry.source)
+                                )
                             }
-                        }
+                        )
                     }
                 }
 
-                // 今日重点:按条独立轻卡片懒加载 + 阅读进度 + 仅看未读轻筛选
+                // 今日重点:无框纸面编排流 + 发丝线分隔 + 阅读进度 + 仅看未读轻筛选
                 if (regularEntries.isNotEmpty()) {
                     val readCount = regularEntries.count { (_, e) ->
                         e.url.isNotBlank() && e.url in readUrls
                     }
-                    // 保留在今日重点内的连续编号(1..N),避免 Breaking 拆出导致首条从 3 起跳
-                    val regularWithRank = regularEntries.mapIndexed { pos, pair -> Triple(pos + 1, pair.first, pair.second) }
+                    val regularWithRank = regularEntries.mapIndexed { pos, pair ->
+                        Triple(pos + 1, pair.first, pair.second)
+                    }
                     val displayedEntries = if (unreadOnly) {
                         regularWithRank.filterNot { (_, _, e) -> e.url.isNotBlank() && e.url in readUrls }
                     } else {
@@ -581,11 +506,12 @@ private fun TodayContent(
                         Spacer(Modifier.height(6.dp))
                         SectionHeader(
                             title = stringResource(R.string.today_focus_section),
+                            showAccent = false,
                             large = true,
                             trailing = {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
                                         text = stringResource(
@@ -596,16 +522,21 @@ private fun TodayContent(
                                         style = AppText.caption,
                                         color = cs.onSurfaceVariant
                                     )
+                                    val filterShape = MaterialTheme.shapes.extraSmall
                                     Text(
                                         text = stringResource(R.string.today_focus_unread_only),
-                                        style = AppText.bodySmall,
-                                        fontWeight = if (unreadOnly) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (unreadOnly) cs.onPrimary else cs.onSurfaceVariant,
+                                        style = AppText.caption,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (unreadOnly) cs.surface else cs.onSurfaceVariant,
                                         modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(if (unreadOnly) cs.primary else cs.surfaceContainerHigh)
+                                            .clip(filterShape)
+                                            .background(if (unreadOnly) cs.onSurface else cs.surface)
+                                            .then(
+                                                if (unreadOnly) Modifier
+                                                else Modifier.border(1.dp, cs.outlineVariant, filterShape)
+                                            )
                                             .clickable { unreadOnly = !unreadOnly }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .padding(horizontal = 9.dp, vertical = 5.dp)
                                     )
                                 }
                             }
@@ -613,54 +544,45 @@ private fun TodayContent(
                     }
                     if (displayedEntries.isEmpty()) {
                         item(key = "focus_all_read", contentType = "focus-empty") {
-                            AppCard(
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .padding(horizontal = 18.dp, vertical = 6.dp)
+                                    .clip(MaterialTheme.shapes.small)
+                                    .background(cs.surfaceContainerLow)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Text(
+                                    text = stringResource(R.string.today_focus_all_read_title),
+                                    style = AppText.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = stringResource(R.string.today_focus_show_all),
+                                    style = AppText.caption,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.primary,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.today_focus_all_read_title),
-                                        style = AppText.bodySmall,
-                                        color = cs.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.today_focus_show_all),
-                                        style = AppText.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = cs.primary,
-                                        modifier = Modifier
-                                            .clip(MaterialTheme.shapes.small)
-                                            .clickable { unreadOnly = false }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
+                                        .clip(MaterialTheme.shapes.extraSmall)
+                                        .clickable { unreadOnly = false }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
                             }
                         }
                     } else {
-                        items(
+                        itemsIndexed(
                             items = displayedEntries,
-                            key = { (_, origIdx, _) -> topKeys[origIdx] },
-                            contentType = { "focus-row" }
-                        ) { (displayRank, origIdx, entry) ->
-                            AppCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    .animateItem()
-                            ) {
+                            key = { _, (_, origIdx, _) -> topKeys[origIdx] },
+                            contentType = { _, _ -> "focus-row" }
+                        ) { pos, (displayRank, origIdx, entry) ->
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 TopEntryRow(
                                     rank = displayRank,
                                     entry = entry,
                                     isRead = entry.url in readUrls,
                                     isFresh = topKeys[origIdx] in freshTopKeys,
-                                    horizontalPadding = 14.dp,
                                     onClick = {
                                         onOpenUrl(
                                             entry.url,
@@ -676,6 +598,9 @@ private fun TodayContent(
                                         )
                                     }
                                 )
+                                if (pos < displayedEntries.lastIndex) {
+                                    HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                                }
                             }
                         }
                     }
@@ -686,69 +611,60 @@ private fun TodayContent(
         // ===== 分源速览段与 AI 周刊:总览首屏骨架态不提前露出,避免数据到位后把底部顶飞抖动 =====
         if (overviewState !is OverviewState.Loading) {
             item(key = "sources_head", contentType = "section-head") {
-                Spacer(Modifier.height(10.dp))
-                SectionHeader(
-                    title = stringResource(R.string.today_sources_section),
-                    large = true,
-                    trailing = {
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.today_sources_all,
-                                sourceKeys.size,
-                                sourceKeys.size
-                            ) + " ›",
-                            style = AppText.caption,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.primary,
-                            modifier = Modifier
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable(onClick = onOpenSources)
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
-                    }
-                )
-            }
-            item(key = "sources_deck", contentType = "sources-deck") {
-                LazyRow(
-                    state = deckState,
-                    flingBehavior = rememberSnapFlingBehavior(lazyListState = deckState),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(
-                        items = sourceKeys,
-                        key = { "deck-$it" },
-                        contentType = { "source-card" }
-                    ) { key ->
-                        val state = sourceStates[key] ?: UiState.Loading
-                        // 卡片进入视口即写入该源当前指纹(未读圆点熄灭)
-                        val fingerprint = (state as? UiState.Success)?.data?.fetchedAtMs
-                        if (fingerprint != null && seen[key] != fingerprint) {
-                            LaunchedEffect(key, fingerprint) { onSeen(key, fingerprint) }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp)
+                            .height(2.dp)
+                            .background(cs.onSurface)
+                    )
+                    SectionHeader(
+                        title = stringResource(R.string.today_sources_section),
+                        showAccent = false,
+                        large = true,
+                        trailing = {
+                            Text(
+                                text = pluralStringResource(
+                                    R.plurals.today_sources_all,
+                                    sourceKeys.size,
+                                    sourceKeys.size
+                                ) + " ›",
+                                style = AppText.caption,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.primary,
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.extraSmall)
+                                    .clickable(onClick = onOpenSources)
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
                         }
-                        SourcePreviewCard(
-                            source = key,
-                            state = state,
-                            hasUnseen = hasUnseenDigest(state, seen[key]),
-                            readUrls = readUrls,
-                            onOpen = {
-                                val content = (state as? UiState.Success)?.data?.content
-                                val openInSheet = when (content) {
-                                    is SummaryContent.Structured -> content.items.isNotEmpty()
-                                    is SummaryContent.Plain -> content.text.lines().any { it.isNotBlank() }
-                                    else -> false
-                                }
-                                if (openInSheet) onOpenSourceSheet(key) else onOpenSource(key)
-                            },
-                            onRetry = { onRetrySource(key) },
-                            onOpenUrl = onOpenUrl
-                        )
-                    }
+                    )
                 }
             }
+            item(key = "sources_switcher", contentType = "sources-switcher") {
+                SourceDeckSwitcher(
+                    sourceKeys = sourceKeys,
+                    sourceStates = sourceStates,
+                    readUrls = readUrls,
+                    seen = seen,
+                    onSeen = onSeen,
+                    onOpenSheetOrSource = { key ->
+                        val content = (sourceStates[key] as? UiState.Success)?.data?.content
+                        val openInSheet = when (content) {
+                            is SummaryContent.Structured -> content.items.isNotEmpty()
+                            is SummaryContent.Plain -> content.text.lines().any { it.isNotBlank() }
+                            else -> false
+                        }
+                        if (openInSheet) onOpenSourceSheet(key) else onOpenSource(key)
+                    },
+                    onRetry = onRetrySource,
+                    onOpenUrl = onOpenUrl
+                )
+            }
 
-            // ===== 本周 AI 周刊杂志横幅卡(最新一期就绪时展示) =====
+            // ===== 本周 AI 周刊封底反色墨卡(最新一期就绪时展示) =====
             if (weeklyDigest != null) {
                 item(key = "weekly_banner", contentType = "weekly-banner") {
                     WeeklyBannerCard(
@@ -762,111 +678,128 @@ private fun TodayContent(
 }
 
 /**
- * 本周 AI 周刊杂志卡片 —— 替代旧版报头角落小字,展示期号/周期与综述预览,点击进入周刊页。
+ * 本周 AI 周刊封底反色墨卡 —— 采用 inverseSurface / inverseOnSurface 在暖纸白底部压住重心,
+ * 营造杂志周末特刊的封底仪式感,点击进入周刊页。
  */
 @Composable
 private fun WeeklyBannerCard(
     weekly: WeeklyDigest,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
     val preview = weekly.digest.ifBlank {
         weekly.sections.firstOrNull()?.title.orEmpty()
     }
-    AppClickableCard(
-        onClick = onClick,
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
+            .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 6.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(cs.inverseSurface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.weekly_page_title),
-                        style = AppText.caption,
-                        fontWeight = FontWeight.Bold,
-                        color = cs.primary,
-                        modifier = Modifier
-                            .clip(MaterialTheme.shapes.extraSmall)
-                            .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.weekly_issue_label, weekly.issueNo) +
-                            " · " +
-                            stringResource(R.string.weekly_entry_range, weekly.weekStart, weekly.weekEnd),
-                        style = AppText.caption,
-                        color = cs.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (preview.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = preview,
-                        style = AppText.bodySmall,
-                        color = cs.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(Modifier.width(10.dp))
             Text(
-                text = "›",
-                style = MaterialTheme.typography.titleLarge,
-                color = cs.primary
+                text = stringResource(R.string.weekly_page_title) +
+                    " · " +
+                    stringResource(R.string.weekly_issue_label, weekly.issueNo),
+                style = AppText.caption,
+                fontWeight = FontWeight.Bold,
+                color = cs.inversePrimary,
+                letterSpacing = TrackingWide,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.weekly_entry_range, weekly.weekStart, weekly.weekEnd) + " ›",
+                style = AppText.caption,
+                color = cs.inverseOnSurface.copy(alpha = AppAlpha.barOverlay),
+                maxLines = 1
+            )
+        }
+        if (preview.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = preview,
+                style = AppText.titleCompact,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.inverseOnSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
-/** 回顶按钮出现阈值:滚过综述与头条区域后显示。 */
+/** 回顶按钮出现阈值:滚过综述与头版区域后显示。 */
 private const val SHOW_BACK_TO_TOP_FROM_INDEX = 3
 
-/** 与「今日重点」真实卡片同构的骨架卡:序号槽 + 2 行标题 + 2 行短评 + 底行源与指标占位。 */
+/** 与新版左红线社论引文带同构的综述骨架。 */
 @Composable
-private fun FocusCardSkeleton() {
-    AppCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-    ) {
+private fun EditorialLeadSkeleton() {
+    val cs = MaterialTheme.colorScheme
+    ShimmerHost {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 12.dp)
+                .height(IntrinsicSize.Min)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .background(cs.outlineVariant)
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                ShimmerBox(modifier = Modifier.size(84.dp, 10.dp), cornerRadius = 4.dp)
+                Spacer(Modifier.height(10.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.96f).height(13.dp))
+                Spacer(Modifier.height(7.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.88f).height(13.dp))
+                Spacer(Modifier.height(7.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.62f).height(13.dp))
+            }
+        }
+    }
+}
+
+/** 与无框纸面流 [TopEntryRow] 同构的骨架行:眉行占位 + 2 行标题 + 2 行短评。 */
+@Composable
+private fun FocusRowSkeleton(showTopDivider: Boolean) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (showTopDivider) {
+            HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+        }
         ShimmerHost {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
             ) {
-                ShimmerBox(modifier = Modifier.size(20.dp, 18.dp), cornerRadius = 4.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.92f).height(14.dp))
-                    Spacer(Modifier.height(6.dp))
-                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.68f).height(14.dp))
-                    Spacer(Modifier.height(10.dp))
-                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.96f).height(11.dp))
-                    Spacer(Modifier.height(5.dp))
-                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.78f).height(11.dp))
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        ShimmerBox(modifier = Modifier.size(86.dp, 10.dp), cornerRadius = 4.dp)
-                        ShimmerBox(modifier = Modifier.size(72.dp, 14.dp), cornerRadius = 4.dp)
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    ShimmerBox(modifier = Modifier.size(116.dp, 10.dp), cornerRadius = 4.dp)
+                    ShimmerBox(modifier = Modifier.size(72.dp, 10.dp), cornerRadius = 4.dp)
                 }
+                Spacer(Modifier.height(8.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.94f).height(15.dp))
+                Spacer(Modifier.height(6.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.68f).height(15.dp))
+                Spacer(Modifier.height(8.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.92f).height(11.dp))
+                Spacer(Modifier.height(5.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.74f).height(11.dp))
             }
         }
     }

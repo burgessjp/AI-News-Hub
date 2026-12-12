@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 @Immutable
 class AppTextStyles(
     fontFamily: FontFamily = FontFamily.Serif,
+    uiFontFamily: FontFamily = FontFamily.SansSerif,
     fontScale: Float = 1f
 ) {
 
@@ -120,26 +121,24 @@ class AppTextStyles(
         fontFeatureSettings = LINING_NUMERALS
     )
 
-    /** 辅助正文 —— 译文、摘要。对齐 Type.kt bodySmall(12/18/Normal)。
-     *  Type.kt 的 bodySmall 用 Default(MD3 默认 12/16),此处显式 18sp 行高
-     *  (产品决策:摘要需更舒展行距)。 */
+    /** 辅助正文 —— 译文、摘要、短评。保持纸墨宋体以延续阅读书卷感,18sp 舒展行高。 */
     val bodySmall: TextStyle = TextStyle(
         fontFamily = fontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp * fontScale,
         lineHeight = 18.sp * fontScale,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.3.sp,
         fontFeatureSettings = LINING_NUMERALS
     )
 
-    /** 极小字 —— meta、时间。对齐 Type.kt labelSmall(11/16/Medium)。 */
+    /** 极小字 —— meta、时间、指标、徽章。无衬线 + 等宽等高数字(tnum lnum),小字屏显更利落。 */
     val caption: TextStyle = TextStyle(
-        fontFamily = fontFamily,
+        fontFamily = uiFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp * fontScale,
         lineHeight = 16.sp * fontScale,
-        letterSpacing = 0.5.sp,
-        fontFeatureSettings = LINING_NUMERALS
+        letterSpacing = 0.3.sp,
+        fontFeatureSettings = "tnum $LINING_NUMERALS"
     )
 
     /** 日报大节头 —— 「今日重点」等版面栏目标题(17/24/SemiBold)。

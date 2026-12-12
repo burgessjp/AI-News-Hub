@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -64,7 +63,6 @@ import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.SummaryArchiveViewModel
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.components.AppBottomSheet
-import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.HairlineDivider
@@ -75,12 +73,12 @@ import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.TopBarIconButton
 import com.peng.ainewshub.ui.components.rememberReadUrls
 import com.peng.ainewshub.ui.components.weekdayLabel
-import com.peng.ainewshub.ui.overview.BreakingHeroCard
+import com.peng.ainewshub.ui.overview.BreakingEditorialSection
 import com.peng.ainewshub.ui.overview.OverviewArchiveViewModel
 import com.peng.ainewshub.ui.overview.OverviewFooter
 import com.peng.ainewshub.ui.overview.OverviewLead
+import com.peng.ainewshub.ui.overview.SourceDeckSwitcher
 import com.peng.ainewshub.ui.overview.SourceListSheet
-import com.peng.ainewshub.ui.overview.SourcePreviewCard
 import com.peng.ainewshub.ui.overview.TopEntryRow
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
@@ -534,25 +532,17 @@ private fun IssueDayContent(
                 val regularEntries = indexedItems.filterNot { it.second.breaking }
 
                 if (breakingEntries.isNotEmpty()) {
-                    item(key = "breaking_head", contentType = "section-head") {
-                        SectionHeader(
-                            title = stringResource(R.string.today_breaking_section),
-                            large = true
-                        )
-                    }
-                    items(
-                        items = breakingEntries,
-                        key = { (idx, _) -> "breaking-${topKeys[idx]}" },
-                        contentType = { "breaking-card" }
-                    ) { (_, entry) ->
-                        BreakingHeroCard(
-                            entry = entry,
-                            isRead = entry.url in readUrls,
-                            onClick = {
+                    item(key = "breaking_editorial", contentType = "breaking-editorial") {
+                        BreakingEditorialSection(
+                            entries = breakingEntries.map { it.second },
+                            readUrls = readUrls,
+                            onClickEntry = { entry ->
                                 onOpenUrl(entry.url, entry.title, SummaryRepository.titleOf(context, entry.source))
                             },
-                            onLongClick = onQuickAction?.let { act ->
-                                { act(entry.url, entry.title, SummaryRepository.titleOf(context, entry.source)) }
+                            onLongClickEntry = onQuickAction?.let { act ->
+                                { entry ->
+                                    act(entry.url, entry.title, SummaryRepository.titleOf(context, entry.source))
+                                }
                             }
                         )
                     }
@@ -561,23 +551,25 @@ private fun IssueDayContent(
                 if (regularEntries.isNotEmpty()) {
                     item(key = "focus_head", contentType = "focus-head") {
                         Spacer(Modifier.height(6.dp))
-                        SectionHeader(title = stringResource(R.string.history_hub_focus_section), large = true)
+                        SectionHeader(
+                            title = stringResource(R.string.history_hub_focus_section),
+                            showAccent = false,
+                            large = true
+                        )
                     }
                     itemsIndexed(
                         items = regularEntries,
                         key = { _, (origIdx, _) -> "hist-focus-${topKeys[origIdx]}" },
-                        contentType = { _, _ -> "focus-card" }
+                        contentType = { _, _ -> "focus-row" }
                     ) { pos, (_, entry) ->
-                        AppCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 5.dp)
-                        ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (pos > 0) {
+                                HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                            }
                             TopEntryRow(
                                 rank = pos + 1,
                                 entry = entry,
                                 isRead = entry.url in readUrls,
-                                horizontalPadding = 14.dp,
                                 onClick = {
                                     onOpenUrl(
                                         entry.url,
@@ -601,50 +593,42 @@ private fun IssueDayContent(
             }
         }
 
-        // ===== 分源速览段(横向轮播,对齐今天页):仅当该日在 31 天摘要归档窗口内 =====
+        // ===== 分源速览段(源芯片目录切换,对齐今天页):仅当该日在 31 天摘要归档窗口内 =====
         if (summaryAvailable) {
             item(key = "sources_head", contentType = "section-head") {
                 Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .height(2.dp)
+                        .background(cs.onSurface)
+                )
                 SectionHeader(
                     title = stringResource(R.string.today_sources_section),
+                    showAccent = false,
                     large = true
                 )
             }
-            item(key = "sources_deck", contentType = "sources-deck") {
-                val deckState = rememberLazyListState()
-                LazyRow(
-                    state = deckState,
-                    flingBehavior = rememberSnapFlingBehavior(lazyListState = deckState),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(
-                        items = SummaryRepository.SOURCE_KEYS,
-                        key = { "hist-deck-$it" },
-                        contentType = { "source-card" }
-                    ) { key ->
-                        val state = summaryStates[key] ?: UiState.Loading
-                        SourcePreviewCard(
-                            source = key,
-                            state = state,
-                            hasUnseen = false,
-                            readUrls = readUrls,
-                            showFullListAction = false,
-                            onOpen = {
-                                val content = (state as? UiState.Success)?.data?.content
-                                val hasItems = when (content) {
-                                    is SummaryContent.Structured -> content.items.isNotEmpty()
-                                    is SummaryContent.Plain -> content.text.lines().any { it.isNotBlank() }
-                                    else -> false
-                                }
-                                if (hasItems) sheetSource = key
-                            },
-                            onRetry = { onRetrySource(key) },
-                            onOpenUrl = onOpenUrl
-                        )
-                    }
-                }
+            item(key = "sources_switcher", contentType = "sources-switcher") {
+                SourceDeckSwitcher(
+                    sourceKeys = SummaryRepository.SOURCE_KEYS,
+                    sourceStates = summaryStates,
+                    readUrls = readUrls,
+                    showFullListAction = false,
+                    onOpenSheetOrSource = { key ->
+                        val state = summaryStates[key]
+                        val content = (state as? UiState.Success)?.data?.content
+                        val hasItems = when (content) {
+                            is SummaryContent.Structured -> content.items.isNotEmpty()
+                            is SummaryContent.Plain -> content.text.lines().any { it.isNotBlank() }
+                            else -> false
+                        }
+                        if (hasItems) sheetSource = key
+                    },
+                    onRetry = onRetrySource,
+                    onOpenUrl = onOpenUrl
+                )
             }
         } else if (summaryWindowKnown) {
             // 窗口已知、该日不在 31 天摘要归档内:总览照常,分源段以一行注记说明
