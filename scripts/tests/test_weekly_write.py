@@ -46,11 +46,17 @@ def ai_ready(monkeypatch):
 
     def fake_call(system, user, base, model, key, **kw):
         calls.append((system, user))
+        if system == wd.DIGEST_SYSTEM_PROMPT:
+            if fake_call.aligned_error:
+                raise RuntimeError("二次综述超时")
+            return {"digest": fake_call.aligned_digest}
         pool = fake_call.pool
         return _ai_ok(pool)
 
     fake_call.pool = []
     fake_call.calls = calls
+    fake_call.aligned_digest = "二次对齐综述：本周核心主线全面收束，开源权重与智能体工程同步推进，行业进入可验证交付期。" * 2
+    fake_call.aligned_error = False
     monkeypatch.setattr(wd.ai_client, "call_llm", fake_call)
     return fake_call
 
@@ -70,7 +76,8 @@ def test_write_weekly_成功三件套齐写(repo_with_week, ai_ready, monkeypatc
     weekly = json.loads(arc.read_text(encoding="utf-8"))
     assert weekly["weekStart"] == MONDAY
     assert weekly["issueNo"] == 4
-    assert 3 <= len(weekly["sections"]) <= 6
+    assert 3 <= len(weekly["sections"]) <= wd.SECTION_MAX
+    assert weekly["digest"] == ai_ready.aligned_digest
 
     history = json.loads((repo_with_week / "weekly_history.json").read_text(encoding="utf-8"))
     assert history == {MONDAY: rel}
@@ -169,6 +176,39 @@ def test_write_weekly_索引超52期截断(repo_with_week, ai_ready, monkeypatch
     history = json.loads((repo_with_week / "weekly_history.json").read_text(encoding="utf-8"))
     assert len(history) == 52
     assert list(history)[0] == MONDAY  # 最新在前
+
+
+def test_write_weekly_二次综述失败回退首次草稿(repo_with_week, ai_ready, monkeypatch):
+    monkeypatch.setattr(wd, "now_cst", lambda: FROZEN)
+    ai_ready.pool = wd._load_week_input(repo_with_week, WEEK[0], WEEK[6])["pool"]
+    ai_ready.aligned_error = True
+    assert wd.write_weekly(repo_with_week) is True
+    root = json.loads((repo_with_week / "weekly.json").read_text(encoding="utf-8"))
+    assert root["digest"] == _ai_ok(ai_ready.pool)["digest"]
+
+
+def test_write_weekly_重跑历史期不覆盖根级weekly_json(repo_with_week, ai_ready, monkeypatch):
+    # 仓库里已有更新的一期(2026-10-19)作为根级 weekly.json
+    newer_week = "2026-10-19"
+    newer_payload = {"weekStart": newer_week, "issueNo": 5, "digest": "最新期综述", "sections": []}
+    (repo_with_week / "weekly.json").write_text(
+        json.dumps(newer_payload, ensure_ascii=False), encoding="utf-8")
+    (repo_with_week / "weekly_history.json").write_text(
+        json.dumps({
+            newer_week: f"{newer_week}/08-00-data.json",
+            MONDAY: f"{MONDAY}/08-00-data.json",
+        }, ensure_ascii=False), encoding="utf-8")
+
+    monkeypatch.setattr(wd, "now_cst", lambda: FROZEN)
+    ai_ready.pool = wd._load_week_input(repo_with_week, WEEK[0], WEEK[6])["pool"]
+    assert wd.write_weekly(repo_with_week, force=True, week=MONDAY) is True
+
+    # 历史归档与索引已更新,但根级 weekly.json 仍保持最新期不被覆盖
+    history = json.loads((repo_with_week / "weekly_history.json").read_text(encoding="utf-8"))
+    assert history[MONDAY] == f"{MONDAY}/08-30-data.json"
+    assert list(history)[0] == newer_week
+    root = json.loads((repo_with_week / "weekly.json").read_text(encoding="utf-8"))
+    assert root == newer_payload
 
 
 def timedelta_weeks(n):

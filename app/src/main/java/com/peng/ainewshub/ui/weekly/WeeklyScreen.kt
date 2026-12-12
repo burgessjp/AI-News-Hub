@@ -793,7 +793,7 @@ private fun WeeklyIssueContent(
 
 /**
  * 精选条目行 —— 对齐首页 [com.peng.ainewshub.ui.overview.TopEntryRow] 的无框纸面编排:
- * 眉行(可选朱红「头条」标 + 6dp 源色点 + 源名 · 日期 + 右置纯文本指标)+
+ * 眉行(6dp 源色点 + 源名 · 日期 + 右置纯文本指标)+
  * 全宽 16sp 衬线标题 + 2 行纸墨宋体短评。
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -819,24 +819,12 @@ private fun WeeklyItemRow(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
-        // 第 1 行:眉行(突发标 + 源色点 + 源名 · 日期 | 右置指标)
+        // 第 1 行:眉行(源色点 + 源名 · 日期 | 右置指标)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (item.breaking) {
-                Text(
-                    text = stringResource(R.string.overview_breaking_tag),
-                    style = AppText.caption,
-                    fontWeight = FontWeight.Bold,
-                    color = cs.onPrimary,
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.extraSmall)
-                        .background(cs.primary)
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                )
-            }
             Box(
                 modifier = Modifier
                     .size(6.dp)

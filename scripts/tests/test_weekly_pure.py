@@ -257,18 +257,21 @@ def test_validate_and_build_digest缺失失败(tmp_path):
         wd._validate_and_build(ai, got, datetime(2026, 10, 19, 8, 0, tzinfo=BEIJING_TZ))
 
 
-def test_validate_and_build_digest超长从宽到1_5倍(tmp_path):
+def test_validate_and_build_digest超长句界截断_超1_5倍失败(tmp_path):
     got = _full_week_input(tmp_path)
     ai = _ai_ok(got["pool"])
-    ai["digest"] = "长" * int(wd.DIGEST_MAX_CHARS * 1.5)  # 恰在上限内:放行
+    # 在 (400, 600] 区间内:按句界截断放行
+    sentence = "甲" * 109 + "。"  # 110 字
+    ai["digest"] = sentence * 4 + "乙" * 60 + "。"  # 501 字
     weekly = wd._validate_and_build(ai, got, datetime(2026, 10, 19, 8, 0, tzinfo=BEIJING_TZ))
-    assert weekly["digest"] == ai["digest"]
-    ai["digest"] = "长" * int(wd.DIGEST_MAX_CHARS * 1.5 + 1)  # 超限:失败
+    assert weekly["digest"] == sentence * 4
+    # 超过 1.5 倍上限:整体失败
+    ai["digest"] = "长" * int(wd.DIGEST_MAX_CHARS * 1.5 + 1)
     with pytest.raises(RuntimeError):
         wd._validate_and_build(ai, got, datetime(2026, 10, 19, 8, 0, tzinfo=BEIJING_TZ))
 
 
-def test_validate_and_build_板块超6截断_ref超6截断(tmp_path):
+def test_validate_and_build_板块超上限截断_ref超上限截断(tmp_path):
     got = _full_week_input(tmp_path)
     # 造 7 板块 × 7 ref 的极胖输出(候选池要够:补足 49 条独立 url)
     for i in range(49):
@@ -282,8 +285,8 @@ def test_validate_and_build_板块超6截断_ref超6截断(tmp_path):
         for i in range(7)
     ]}
     weekly = wd._validate_and_build(ai, got, datetime(2026, 10, 19, 8, 0, tzinfo=BEIJING_TZ))
-    assert len(weekly["sections"]) == 6
-    assert all(len(s["items"]) <= 6 for s in weekly["sections"])
+    assert len(weekly["sections"]) == wd.SECTION_MAX
+    assert all(len(s["items"]) <= wd.ITEMS_PER_SECTION_MAX for s in weekly["sections"])
 
 
 def test_validate_and_build_板块title超长或summary空被丢弃(tmp_path):
@@ -392,3 +395,97 @@ def test_load_week_input_跨源同事件标题去重(tmp_path):
     urls = [it["url"] for it in got["pool"]]
     assert not ("https://hn.dev/1" in urls and "https://aihot.dev/1" in urls)
     assert "https://aihot.dev/1" in urls  # 日期更近的保留
+    # 跨源合并后 daysSeen=2, sourcesCount=2
+    kept = next(it for it in got["pool"] if it["url"] == "https://aihot.dev/1")
+    assert kept["daysSeen"] == 2
+    assert kept["sourcesCount"] == 2
+
+
+def test_load_week_input_跨源合并保留breaking信号(tmp_path):
+    # 旧条(hackernews)为 breaking=True,新条(aihot)为 breaking=False:合并后保留 breaking=True
+    _mk_repo_day(tmp_path, WEEK[0], [
+        _mk_item("https://hn.dev/glm", title="GLM-5.3", source="hackernews", breaking=True),
+    ])
+    _mk_repo_day(tmp_path, WEEK[1], [
+        _mk_item("https://aihot.dev/glm", title="GLM-5.3 正式发布开源", source="aihot-featured", breaking=False),
+    ])
+    for i, d in enumerate(WEEK[2:5]):
+        _mk_repo_day(tmp_path, d, [_mk_item(f"https://x/{i}", title=f"Unrelated story {i}")])
+    _mk_history(tmp_path, {d: f"{d}/08-00-data.json" for d in WEEK[:5]})
+    got = wd._load_week_input(tmp_path, WEEK[0], WEEK[6])
+    kept = next(it for it in got["pool"] if it["url"] == "https://aihot.dev/glm")
+    assert kept["breaking"] is True
+    assert kept["daysSeen"] == 2
+    assert kept["sourcesCount"] == 2
+
+
+def test_load_week_input_跨周冷却过滤上期已选条目(tmp_path):
+    got_base = _full_week_input(tmp_path)  # 14 条独立条目
+    prev_monday = "2026-10-05"
+    prev_rel = f"{prev_monday}/08-00-data.json"
+    prev_arc = tmp_path / "weekly" / prev_rel
+    prev_arc.parent.mkdir(parents=True, exist_ok=True)
+    # 上期已刊发了 WEEK[0] 的两条 URL
+    prev_arc.write_text(json.dumps({
+        "weekStart": prev_monday,
+        "sections": [{
+            "title": "旧板块",
+            "summary": "旧短评。",
+            "items": [
+                {"url": "https://x/0", "title": "条目 https://x/0", "source": "hackernews"},
+                {"url": "https://x/b0", "title": "条目 https://x/b0", "source": "hackernews"},
+            ],
+        }],
+    }, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "weekly_history.json").write_text(
+        json.dumps({prev_monday: prev_rel}, ensure_ascii=False), encoding="utf-8")
+
+    got = wd._load_week_input(tmp_path, WEEK[0], WEEK[6])
+    urls = {it["url"] for it in got["pool"]}
+    assert "https://x/0" not in urls
+    assert "https://x/b0" not in urls
+    assert len(got["pool"]) == len(got_base["pool"]) - 2
+
+
+def test_build_prompts_透传breaking与sourcesCount(tmp_path):
+    got = _full_week_input(tmp_path)
+    got["pool"][0]["breaking"] = True
+    got["pool"][0]["breakingReason"] = "两家头部实验室联合发布"
+    got["pool"][0]["sourcesCount"] = 3
+    _, user = wd._build_prompts(got)
+    assert '"breaking": true' in user
+    assert "两家头部实验室联合发布" in user
+    assert '"sourcesCount": 3' in user
+
+
+def test_validate_and_build_塌陷板块不污染全局去重集合(tmp_path):
+    got = _full_week_input(tmp_path)
+    refs = [it["url"] for it in got["pool"][:9]]
+    # 第 1 个板块只含 2 条真 ref + 1 条假 ref → 塌陷丢弃;
+    # 后续板块再次引用这 2 条真 ref 应被放行,不被塌陷板块污染
+    ai = {
+        "digest": "本周主线明确。" * 8,
+        "sections": [
+            {"title": "塌陷板块", "summary": "短评。" * 4,
+             "refs": [refs[0], refs[1], "https://fake/invalid"]},
+            {"title": "模型发布", "summary": "这条线本周快速演进。" * 4,
+             "refs": refs[0:3]},
+            {"title": "开源生态", "summary": "开源社区动作频频。" * 4,
+             "refs": refs[3:6]},
+            {"title": "安全治理", "summary": "安全议题加速落地。" * 4,
+             "refs": refs[6:9]},
+        ],
+    }
+    weekly = wd._validate_and_build(ai, got, datetime(2026, 10, 19, 8, 0, tzinfo=BEIJING_TZ))
+    assert [s["title"] for s in weekly["sections"]] == ["模型发布", "开源生态", "安全治理"]
+    assert [it["url"] for it in weekly["sections"][0]["items"]] == refs[0:3]
+
+
+def test_validate_and_build_旁白清洗(tmp_path):
+    got = _full_week_input(tmp_path)
+    ai = _ai_ok(got["pool"])
+    ai["digest"] = "开源模型本周完成代际跃迁。输入未提及具体训练成本。"
+    ai["sections"][0]["summary"] = "新旗舰落地开源社区。标题未说明具体授权协议。"
+    weekly = wd._validate_and_build(ai, got, datetime(2026, 10, 19, 8, 0, tzinfo=BEIJING_TZ))
+    assert "输入未提及" not in weekly["digest"]
+    assert "标题未说明" not in weekly["sections"][0]["summary"]
