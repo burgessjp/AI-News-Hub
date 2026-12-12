@@ -1,9 +1,11 @@
-"""数据源 openai-anthropic-news —— OpenAI x Anthropic 厂商动态(四子源合并)。
+"""数据源 openai-anthropic-news —— 头部 AI 厂商官方动态(八子源合并)。
 
-OpenAI RSS + Anthropic /news + Claude Blog + Anthropic Engineering 分别抓取
-合并,任一子源失败不阻断其余(全部失败才抛异常触发源级重试)。
-items 字段:rank / title / url / summary / vendor(OpenAI|Anthropic)/ category /
-publishedAt(OpenAI 为 ISO 带时区,Anthropic 三家为纯日期)。
+OpenAI RSS + Anthropic /news + Claude Blog + Anthropic Engineering +
+Google DeepMind RSS + Google AI RSS + HuggingFace Blog RSS + Cloudflare AI RSS
+分别抓取合并,任一子源失败不阻断其余(全部失败才抛异常触发源级重试)。
+items 字段:rank / title / url / summary / vendor(OpenAI|Anthropic|Google|
+HuggingFace|Cloudflare)/ category / publishedAt(RSS 源为 ISO 带时区,
+Anthropic 三家为纯日期)。
 meta:{feedTitle, subsourceStatus(各子源 ok / error,落进快照顶层供排查)};时间窗口
 硬过滤 VENDOR_NEWS_MAX_AGE_DAYS 天,窗口内可无新文 → 正常返回空列表(在
 sources.EMPTY_OK_SOURCES 豁免);抓取器契约见 sources/__init__.py。
@@ -19,19 +21,24 @@ from common import now_cst
 
 from .httpio import fetch_text
 
-# ===== 数据源 9:OpenAI x Anthropic 厂商动态(OpenAI RSS + Anthropic HTML 合并源) =====
+# ===== 数据源 9:头部 AI 厂商官方动态(OpenAI / Anthropic / Google / HuggingFace / Cloudflare) =====
 
-# OpenAI RSS + Anthropic HTML 列表页 + Claude Blog + Anthropic Engineering 四子源合并。
-# 两家头部 AI 厂商的官方动态,用户最关心的「发版/研究/政策」第一手来源,补齐现有源
-# 无厂商一方的缺口。Claude Blog(claude.com/blog)覆盖 Claude 产品公告,Anthropic
-# Engineering(anthropic.com/engineering)覆盖技术深度文章——与 follow-builders 思路一致。
+# 八子源合并:保留原 SOURCE_KEY='openai-anthropic-news' 以零改 App 端兼容,
+# App 端 VendorBadge 直接渲染 vendor 字符串,新增厂商无需发版即可展示。
 OPENAI_RSS_URL = "https://openai.com/news/rss.xml"
 ANTHROPIC_NEWS_URL = "https://www.anthropic.com/news"
 CLAUDE_BLOG_URL = "https://claude.com/blog"
 ANTHROPIC_ENGINEERING_URL = "https://www.anthropic.com/engineering"
+DEEPMIND_RSS_URL = "https://deepmind.google/blog/rss.xml"
+GOOGLE_AI_RSS_URL = "https://blog.google/technology/ai/rss/"
+HUGGINGFACE_BLOG_RSS_URL = "https://huggingface.co/blog/feed.xml"
+CLOUDFLARE_AI_RSS_URL = "https://blog.cloudflare.com/tag/ai/rss/"
 
 # 合并后保留的最新条目数(用户确认:最多 20 条)
 VENDOR_NEWS_MAX = 20
+# 单个子源在时间窗口内最多贡献的条目数,防止高频子源(如 HuggingFace 社区博客)
+# 单日集中发帖把其他厂商挤出前 20
+_SUBSOURCE_WINDOW_MAX = 6
 # 只保留最近 N 天的条目(用户确认:硬过滤 2 天)。以 CST 当天为基准,纯日期 publishedAt
 # 也按日期比较。过滤后整源可能为空(尤其 Claude Blog/Engineering 是月级更新),此时不抛
 # 异常,正常返回空列表,index 继承兜底让 App 拿到上次成功快照。
@@ -81,16 +88,39 @@ def _anthropic_date_to_iso(s):
     return f"{int(m.group(3)):04d}-{mon:02d}-{int(m.group(2)):02d}"
 
 
-def _fetch_openai_rss_items():
-    """拉 OpenAI RSS,返回 item dict 列表(未编号)。失败抛异常,交由重试机制处理。"""
+_RSS_HEADERS = {
+    "Accept": "application/rss+xml,application/xml,text/xml",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+
+def _clean_rss_summary(raw):
+    """清洗 RSS description:剥离 HTML 标签(如 Google AI RSS 中的 <img>)并压缩空白。"""
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    if "<" in text and ">" in text:
+        soup = BeautifulSoup(text, "html.parser")
+        for img in soup.find_all("img"):
+            img.decompose()
+        text = soup.get_text(" ", strip=True)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _pick_rss_category(item_el, default_category="", skip_categories=()):
+    """从 RSS <item> 中提取分类标签;可跳过泛标签(如 Cloudflare 的 'AI')。"""
+    skip = {s.lower() for s in skip_categories}
+    cats = [c.get_text(strip=True) for c in item_el.find_all("category") if c.get_text(strip=True)]
+    for c in cats:
+        if c.lower() not in skip:
+            return c
+    return cats[0] if cats else default_category
+
+
+def _fetch_rss_items(url, vendor, default_category="", skip_categories=()):
+    """通用 RSS 2.0 子源抓取,返回 item dict 列表(未编号)。失败抛异常。"""
     from email.utils import parsedate_to_datetime
-    xml = fetch_text(
-        OPENAI_RSS_URL,
-        extra_headers={
-            "Accept": "application/rss+xml,application/xml,text/xml",
-            "Accept-Language": "en-US,en;q=0.9",
-        },
-    )
+    xml = fetch_text(url, extra_headers=_RSS_HEADERS)
     soup = BeautifulSoup(xml, "xml")
     items = []
     for it in soup.find_all("item"):
@@ -99,9 +129,10 @@ def _fetch_openai_rss_items():
         if not title or not link:
             continue
         desc = it.find("description")
-        summary = desc.get_text(strip=True) if desc else ""
-        cat = it.find("category")
-        category = cat.get_text(strip=True) if cat else ""
+        summary = _clean_rss_summary(desc.get_text(strip=True) if desc else "")
+        category = _pick_rss_category(
+            it, default_category=default_category, skip_categories=skip_categories,
+        )
         pub = it.find("pubDate")
         pub_text = pub.get_text(strip=True) if pub else ""
         published_at = ""
@@ -116,11 +147,41 @@ def _fetch_openai_rss_items():
             "title": title,
             "url": link,
             "summary": summary,
-            "vendor": "OpenAI",
+            "vendor": vendor,
             "category": category,
             "publishedAt": published_at,
         })
     return items
+
+
+def _fetch_openai_rss_items():
+    """拉 OpenAI RSS,返回 item dict 列表(未编号)。失败抛异常,交由重试机制处理。"""
+    return _fetch_rss_items(OPENAI_RSS_URL, vendor="OpenAI")
+
+
+def _fetch_deepmind_rss_items():
+    """拉 Google DeepMind 官方博客 RSS。vendor 归 'Google',category 默认 'DeepMind'。"""
+    return _fetch_rss_items(DEEPMIND_RSS_URL, vendor="Google", default_category="DeepMind")
+
+
+def _fetch_google_ai_rss_items():
+    """拉 Google AI 官方博客 RSS。vendor 归 'Google',与 DeepMind 同 vendor 便于跨站同 slug 去重。"""
+    return _fetch_rss_items(GOOGLE_AI_RSS_URL, vendor="Google", default_category="AI")
+
+
+def _fetch_huggingface_blog_rss_items():
+    """拉 Hugging Face 官方博客 RSS(工程实战、开源模型发布长文,与 HF Papers 互补)。"""
+    return _fetch_rss_items(HUGGINGFACE_BLOG_RSS_URL, vendor="HuggingFace", default_category="Blog")
+
+
+def _fetch_cloudflare_ai_rss_items():
+    """拉 Cloudflare AI 标签 RSS(边缘推理、Agent 基础设施、工程复盘)。"""
+    return _fetch_rss_items(
+        CLOUDFLARE_AI_RSS_URL,
+        vendor="Cloudflare",
+        default_category="AI",
+        skip_categories=("AI",),
+    )
 
 
 # ===== Anthropic 列表页通用抽取(/news 与 /engineering 同栈,2026-11 改版后的结构) =====
@@ -242,7 +303,7 @@ def _fetch_anthropic_html_items():
     """抓 Anthropic 新闻列表页 HTML,返回 item dict 列表(未编号)。
 
     页面结构见本节注释;列表行带描述与分类,精选卡只作补充。解析出 0 条视为
-    源站改版,由 fetch_openai_anthropic_news 按子源失败处理。失败抛异常。
+    源站改版,由 fetch_ai_labs 按子源失败处理。失败抛异常。
     """
     html = fetch_text(ANTHROPIC_NEWS_URL, extra_headers=_HTML_HEADERS)
     soup = BeautifulSoup(html, "lxml")
@@ -351,32 +412,38 @@ def _parse_engineering_date(s):
     return s if _looks_like_iso_date(s) else ""
 
 
-# 四个子源:标签 / 抓取函数(合并层的失败语义与 meta.subsourceStatus 都按这份清单走)
+# 八个子源:标签 / 抓取函数(合并层的失败语义与 meta.subsourceStatus 都按这份清单走)
 _SUB_SOURCES = (
     ("OpenAI", _fetch_openai_rss_items),
     ("Anthropic", _fetch_anthropic_html_items),
     ("Claude Blog", _fetch_claude_blog_items),
     ("Anthropic Eng", _fetch_anthropic_engineering_items),
+    ("DeepMind", _fetch_deepmind_rss_items),
+    ("Google AI", _fetch_google_ai_rss_items),
+    ("HuggingFace", _fetch_huggingface_blog_rss_items),
+    ("Cloudflare AI", _fetch_cloudflare_ai_rss_items),
 )
 
 
-def fetch_openai_anthropic_news():
+def fetch_ai_labs():
     """
-    合并源:OpenAI RSS + Anthropic /news + Claude Blog + Anthropic Engineering 四子源。
+    合并源:OpenAI + Anthropic(/news、Claude Blog、Engineering) + Google(DeepMind、
+    Google AI) + HuggingFace Blog + Cloudflare AI 八子源。
     对齐 App 端 OpenAiAnthropicNews.fromJson 与 OverviewRepository 的 when 分支。
 
-    四家无官方聚合 feed,此处分别抓取后合并;任一失败不影响其他家(各自独立 try,
+    八家无官方聚合 feed,此处分别抓取后合并;任一失败不影响其他家(各自独立 try,
     失败的记 stderr 警告后跳过,全部失败才抛异常触发源级重试)。
-    「失败」含解析出 0 条(_SUBSOURCE_MIN_ITEMS):这些列表页恒有内容,空结果只可能是
+    「失败」含解析出 0 条(_SUBSOURCE_MIN_ITEMS):这些列表页 / RSS 恒有内容,空结果只可能是
     改版后选择器失效 —— 此前空结果静默当成「窗口内无新文」,Anthropic 侧断供一个月无人知。
 
-    vendor 保持二元 {OpenAI, Anthropic}:Claude Blog / Engineering 都是 Anthropic 旗下,
-    用 category 区分子频道——这样 App 端 vendor 枚举与 ai_summary 的 system prompt 均无需改动。
+    vendor 标识厂商(OpenAI / Anthropic / Google / HuggingFace / Cloudflare),
+    同一厂商下不同频道用 category 区分(如 DeepMind / AI / Claude / Engineering),
+    App 端 VendorBadge 直接渲染字符串,零改动兼容。
 
-    合并后按 publishedAt 倒序、取最新 20 条,统一编号 rank(对齐用户确认的上限)。
-    时间窗口:只保留最近 VENDOR_NEWS_MAX_AGE_DAYS 天(用户确认硬过滤 2 天)的条目,
-    无 publishedAt 或超期的丢弃——对齐用户「只看最新动态」的诉求。过滤后整源可能
-    为空(尤其 Claude Blog/Engineering 月级更新),此时正常返回空列表,index 继承兜底;
+    时间窗口:只保留最近 VENDOR_NEWS_MAX_AGE_DAYS 天(硬过滤 2 天)的条目,
+    无 publishedAt 或超期的丢弃;每个子源在窗口内最多保留 _SUBSOURCE_WINDOW_MAX 条,
+    防止单一高频子源刷屏挤出其他厂商。合并后按 publishedAt 倒序、取最新 20 条编号 rank。
+    过滤后整源可能为空,此时正常返回空列表,index 继承兜底;
     但「有子源失败 且 过滤后为空」按整源失败处理(抛异常走重试,最终由 index 继承上一次
     latest)——否则一次改版会让 App 的这个源直接显示成空页。
 
@@ -385,55 +452,56 @@ def fetch_openai_anthropic_news():
     字段命名 camelCase,对齐 App 端 model 与总览页 ItemView 映射:
       rank / title / url / summary / vendor / category / publishedAt
     """
-    merged = []
+    cutoff_date = (now_cst() - timedelta(days=VENDOR_NEWS_MAX_AGE_DAYS)).strftime("%Y-%m-%d")
+    # 去重:key = vendor|slug,防跨子源 slug 撞库(如 Claude Blog 与 Anthropic /news、
+    # DeepMind 与 Google AI 可能共享同一文章的 slug);同 vendor 内重复 slug 也合并。
+    # 用 vendor 前缀而非纯 slug 是为了极端情况下不同厂商撞通用 slug 不被误判重复。
+    # App 列表以 url 为 key,重复会崩,所以 url 本身也去重。
+    seen_keys, seen_urls = set(), set()
+    filtered = []
     errors = []
     status = {}
+    dropped_old = 0
     for label, fetcher in _SUB_SOURCES:
         try:
             items = fetcher()
             if len(items) < _SUBSOURCE_MIN_ITEMS:
                 raise RuntimeError("列表页解析出 0 条(疑似源站改版,选择器失效)")
-            merged.extend(items)
             status[label] = "ok"
         except Exception as e:  # 单家失败不阻断其他家
             reason = f"{type(e).__name__}: {e}"
             print(f"[WARN] {label} 抓取或解析失败,跳过:{reason}", file=sys.stderr)
             errors.append(label)
             status[label] = f"error: {reason[:200]}"
-
-    if not merged:
-        # 全部失败 → 抛异常让 fetch_with_retry 重试(最终落盘走 index 继承兜底)
-        raise RuntimeError(f"四个子源均抓取失败:{', '.join(errors) or '未知错误'}")
-
-    # 去重:key = vendor|slug,防跨子源 slug 撞库(如 Claude Blog 与 Anthropic /news 可能共享
-    # 同一文章的 slug);同 vendor 内重复 slug 也合并。用 vendor 前缀而非纯 slug 是为了
-    # 极端情况下不同厂商撞通用 slug(如 'introducing-codex')不被误判重复。
-    # App 列表以 url 为 key,重复会崩,所以 url 本身也去重。
-    seen_keys, seen_urls = set(), set()
-    deduped = []
-    for it in merged:
-        slug = it["url"].rstrip("/").rsplit("/", 1)[-1]
-        key = f'{it.get("vendor", "")}|{slug}'
-        if key in seen_keys or it["url"] in seen_urls:
             continue
-        seen_keys.add(key)
-        seen_urls.add(it["url"])
-        deduped.append(it)
 
-    # 时间窗口过滤:只保留最近 VENDOR_NEWS_MAX_AGE_DAYS 天的条目。
-    # publishedAt 有两种格式:OpenAI 是 ISO 带时区(2026-07-23T00:00:00Z),
-    # Anthropic 三家是纯日期(2026-07-24)。统一取前 10 位 YYYY-MM-DD 与 cutoff 日期串比较——
-    # 字典序 == 时间序,无需解析时区。无 publishedAt 或早于 cutoff 的丢弃(硬过滤)。
-    cutoff_date = (now_cst() - timedelta(days=VENDOR_NEWS_MAX_AGE_DAYS)).strftime("%Y-%m-%d")
-    filtered = []
-    for it in deduped:
-        pub = (it.get("publishedAt") or "")[:10]
-        if pub and pub >= cutoff_date:
+        in_window = [
+            it for it in items
+            if (it.get("publishedAt") or "")[:10] >= cutoff_date
+        ]
+        dropped_old += len(items) - len(in_window)
+        in_window.sort(key=lambda x: x.get("publishedAt") or "", reverse=True)
+        added = 0
+        for it in in_window:
+            if added >= _SUBSOURCE_WINDOW_MAX:
+                break
+            slug = it["url"].rstrip("/").rsplit("/", 1)[-1]
+            key = f'{it.get("vendor", "")}|{slug}'
+            if key in seen_keys or it["url"] in seen_urls:
+                continue
+            seen_keys.add(key)
+            seen_urls.add(it["url"])
             filtered.append(it)
-    dropped = len(deduped) - len(filtered)
-    if dropped > 0:
-        print(f"[INFO] openai-anthropic-news 丢弃 {dropped} 条超过 {VENDOR_NEWS_MAX_AGE_DAYS} 天的旧条目",
+            added += 1
+
+    if len(errors) == len(_SUB_SOURCES):
+        # 全部失败 → 抛异常让 fetch_with_retry 重试(最终落盘走 index 继承兜底)
+        raise RuntimeError(f"全部子源均抓取失败:{', '.join(errors) or '未知错误'}")
+
+    if dropped_old > 0:
+        print(f"[INFO] openai-anthropic-news 丢弃 {dropped_old} 条超过 {VENDOR_NEWS_MAX_AGE_DAYS} 天的旧条目",
               file=sys.stderr)
+
     if not filtered and errors:
         raise RuntimeError(
             f"窗口内无新条目,且子源失败:{', '.join(errors)}(按整源失败处理,不由空快照覆盖 latest)")
@@ -454,7 +522,7 @@ def fetch_openai_anthropic_news():
             "category": it.get("category", ""),
             "publishedAt": it.get("publishedAt", ""),
         })
-    return items, {"feedTitle": "OpenAI x Anthropic 官方动态", "subsourceStatus": status}
+    return items, {"feedTitle": "AI 厂商官方动态", "subsourceStatus": status}
 
 
 # ===== 源身份与下游适配配置(2026-10 收口:fetch_data/ai_summary/
@@ -463,13 +531,13 @@ def fetch_openai_anthropic_news():
 SOURCE_KEY = "openai-anthropic-news"
 
 # 注册表统一入口别名(sources/__init__.SOURCES 经它组装)
-fetch = fetch_openai_anthropic_news
+fetch = fetch_ai_labs
 
 # 五键契约(缺失会被 test_sources_registry 的适配契约测试当场红):
 #   display_title 总览 prompt 源段标题 / empty_ok 空结果是否合法 /
 #   min_items 抓取健康哨兵下限 / top_n 摘要喂 AI 条数 / has_metrics 热度档位有无真实指标
 META = {
-    "display_title": "OpenAI × Anthropic",
+    "display_title": "AI Labs",
     "empty_ok": True,
     "min_items": 0,
     "top_n": 15,

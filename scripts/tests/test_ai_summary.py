@@ -441,7 +441,7 @@ def test_builder_rundown_每行带发布日期_不再带副标题():
 
 
 def test_prompt_v5_口径落到位():
-    assert asm.PROMPT_VERSION == 5
+    assert asm.PROMPT_VERSION == 6
     # 防旁白规则进共享段(八份 prompt 都带)
     for text in asm.SYSTEM_PROMPTS.values():
         assert "不要写「输入未提及」「标题里没有」" in text

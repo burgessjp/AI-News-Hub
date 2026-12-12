@@ -3,7 +3,7 @@
 钉住 fetch_<name>() 的多子源编排语义 —— 哪些失败只告警降级、哪些必须抛异常交
 fetch_with_retry 重试、meta 里落什么供排查。纯解析函数的用例在 test_fetch_pure:
  - rundown_ai:RSS 主路径 + /articles 卡片补作者封面 / RSS 失败退 DOM 兜底;
- - openai_anthropic_news:四子源合并 + 子源解析 0 条即失败 + Claude Blog 卡片。
+ - ai_labs:八子源合并 + 子源解析 0 条即失败 + Claude Blog 卡片。
 """
 
 from datetime import datetime
@@ -12,7 +12,7 @@ import pytest
 import requests
 
 from common import BEIJING_TZ
-from sources import openai_anthropic_news as vendor
+from sources import ai_labs as vendor
 from sources import rundown_ai as rundown
 from test_fetch_pure import ANTHROPIC_ENGINEERING_HTML, ANTHROPIC_NEWS_HTML, RUNDOWN_RSS
 
@@ -107,7 +107,7 @@ def test_fetch_rundown_健康哨兵能分辨兜底():
     assert rundown.RUNDOWN_MAX_ITEMS >= rundown.META["min_items"] > 8
 
 
-# ===== openai_anthropic_news:四子源合并 + 子源解析 0 条即失败 =====
+# ===== ai_labs:八子源合并 + 子源解析 0 条即失败 =====
 #
 # 2026-10 改版后 Anthropic 三个子源解析出 0 条且不报错(「空列表不算失败」+
 # min_items=0 豁免),断供一个月无人知;期间 5 个全空快照还盖掉了 index.latest。
@@ -150,22 +150,60 @@ CLAUDE_BLOG_HTML = """
 <a href="/resources/articles/linked-billing"><h3>重复卡应被去重</h3></a>
 """
 
+DEEPMIND_RSS = """<?xml version="1.0"?><rss version="2.0"><channel><title>DeepMind</title>
+<item><title>Gemini 3 Research</title><link>https://deepmind.google/blog/gemini-3-research/</link>
+<pubDate>Fri, 20 Nov 2026 08:00:00 +0000</pubDate><description>DeepMind paper summary.</description></item>
+<item><title>Old DeepMind post</title><link>https://deepmind.google/blog/old-dm/</link>
+<pubDate>Mon, 02 Nov 2026 08:00:00 +0000</pubDate></item>
+</channel></rss>"""
+
+GOOGLE_AI_RSS = """<?xml version="1.0"?><rss version="2.0"><channel><title>Google AI</title>
+<item><title>Gemini 3 Research (cross-post)</title><link>https://blog.google/technology/ai/gemini-3-research/</link>
+<pubDate>Fri, 20 Nov 2026 07:00:00 +0000</pubDate>
+<description>&lt;img src="https://example.com/a.png" /&gt; &lt;p&gt;HTML &lt;b&gt;summary&lt;/b&gt; cleaned.&lt;/p&gt;</description>
+<category>AI</category></item>
+<item><title>SynthID Update</title><link>https://blog.google/technology/ai/synthid-update/</link>
+<pubDate>Thu, 19 Nov 2026 12:00:00 +0000</pubDate>
+<description>&lt;img src="https://example.com/b.png" /&gt; Watermarking update.</description>
+<category>AI</category></item>
+</channel></rss>"""
+
+HUGGINGFACE_BLOG_RSS = """<?xml version="1.0"?><rss version="2.0"><channel><title>HF Blog</title>
+<item><title>Open Inference Engine</title><link>https://huggingface.co/blog/open-inference</link>
+<pubDate>Thu, 19 Nov 2026 00:00:00 GMT</pubDate></item>
+</channel></rss>"""
+
+CLOUDFLARE_AI_RSS = """<?xml version="1.0"?><rss version="2.0"><channel><title>Cloudflare AI</title>
+<item><title>Open-sourcing Infire</title><link>https://blog.cloudflare.com/open-sourcing-infire/</link>
+<pubDate>Thu, 19 Nov 2026 14:00:00 GMT</pubDate>
+<description>Rust inference engine.</description>
+<category>AI</category><category>Engineering</category></item>
+</channel></rss>"""
+
 _VENDOR_URLS = {
     "OpenAI": vendor.OPENAI_RSS_URL,
     "Anthropic": vendor.ANTHROPIC_NEWS_URL,
     "Claude Blog": vendor.CLAUDE_BLOG_URL,
     "Anthropic Eng": vendor.ANTHROPIC_ENGINEERING_URL,
+    "DeepMind": vendor.DEEPMIND_RSS_URL,
+    "Google AI": vendor.GOOGLE_AI_RSS_URL,
+    "HuggingFace": vendor.HUGGINGFACE_BLOG_RSS_URL,
+    "Cloudflare AI": vendor.CLOUDFLARE_AI_RSS_URL,
 }
 
 
 def _vendor_pages(requests_mock, monkeypatch, now=VENDOR_NOW, **overrides):
-    """四个子源各返回一份正常页面;overrides 用 标签=正文 或 标签=("exc", 异常) 覆盖。"""
+    """八个子源各返回一份正常页面;overrides 用 标签=正文 或 标签=("exc", 异常) 覆盖。"""
     monkeypatch.setattr(vendor, "now_cst", lambda: now)
     bodies = {
         "OpenAI": OPENAI_RSS,
         "Anthropic": ANTHROPIC_NEWS_HTML,
         "Claude Blog": CLAUDE_BLOG_HTML,
         "Anthropic Eng": ANTHROPIC_ENGINEERING_HTML,
+        "DeepMind": DEEPMIND_RSS,
+        "Google AI": GOOGLE_AI_RSS,
+        "HuggingFace": HUGGINGFACE_BLOG_RSS,
+        "Cloudflare AI": CLOUDFLARE_AI_RSS,
         **overrides,
     }
     for label, url in _VENDOR_URLS.items():
@@ -193,29 +231,55 @@ def test_fetch_vendor_claude_blog_卡片字段与话题标签(requests_mock, mon
     assert old["publishedAt"] == "2026-06-18" and old["category"] == "Claude"  # 全月名日期;无标签用默认
 
 
-def test_fetch_vendor_四子源正常_合并排序编号并记录子源状态(requests_mock, monkeypatch):
+def test_fetch_vendor_八子源正常_合并排序编号并记录子源状态(requests_mock, monkeypatch):
     _vendor_pages(requests_mock, monkeypatch)
-    items, meta = vendor.fetch_openai_anthropic_news()
+    items, meta = vendor.fetch_ai_labs()
     assert meta["subsourceStatus"] == {label: "ok" for label in _VENDOR_URLS}
     assert meta["feedTitle"]
-    # 窗口(cutoff 11-19)内只剩 OpenAI 的 GPT-6(RSS 里重复出现,去重后一条)与
-    # Anthropic 的 IPO 新闻;按发布时间倒序、统一编号
+    # 窗口(cutoff 11-19)内:OpenAI 重复项去重、Google DeepMind 与 Google AI 同 slug
+    # (gemini-3-research)跨站去重,其余各厂条目按 publishedAt 倒序统一编号
     assert [(it["rank"], it["vendor"], it["title"]) for it in items] == [
         (1, "OpenAI", "Introducing GPT-6"),
-        (2, "Anthropic", "Anthropic announces closing of IPO"),
+        (2, "Google", "Gemini 3 Research"),
+        (3, "Anthropic", "Anthropic announces closing of IPO"),
+        (4, "Cloudflare", "Open-sourcing Infire"),
+        (5, "Google", "SynthID Update"),
+        (6, "HuggingFace", "Open Inference Engine"),
     ]
     assert items[0]["category"] == "Release"
-    assert items[1]["summary"].startswith("Today Anthropic")
+    assert items[1]["category"] == "DeepMind"
+    assert items[2]["summary"].startswith("Today Anthropic")
+    # Cloudflare 跳过泛标签 'AI' 取具体标签 'Engineering'
+    assert items[3]["category"] == "Engineering"
+    # Google AI 的 HTML description 已剥离 <img>
+    assert items[4]["summary"] == "Watermarking update."
+    assert items[5]["category"] == "Blog"
+
+
+def test_fetch_vendor_单子源窗口内上限防刷屏(requests_mock, monkeypatch):
+    many_hf = "<?xml version='1.0'?><rss version='2.0'><channel>" + "".join(
+        f"<item><title>HF Post {i}</title><link>https://huggingface.co/blog/p-{i}</link>"
+        f"<pubDate>Fri, 20 Nov 2026 0{i % 9}:00:00 GMT</pubDate></item>"
+        for i in range(10)
+    ) + "</channel></rss>"
+    _vendor_pages(requests_mock, monkeypatch, HuggingFace=many_hf)
+    items, _meta = vendor.fetch_ai_labs()
+    hf_items = [it for it in items if it["vendor"] == "HuggingFace"]
+    assert len(hf_items) == vendor._SUBSOURCE_WINDOW_MAX
+    # 其他厂商仍正常保留
+    assert any(it["vendor"] == "OpenAI" for it in items)
+    assert any(it["vendor"] == "Anthropic" for it in items)
 
 
 def test_fetch_vendor_子源返回无卡片页面_按失败告警并记状态_其余照常(
         requests_mock, monkeypatch, capsys):
     # HTTP 200 但结构全变:解析 0 条 = 子源失败,不再被当成「窗口内无新文」
     _vendor_pages(requests_mock, monkeypatch, Anthropic=NO_CARDS_HTML)
-    items, meta = vendor.fetch_openai_anthropic_news()
+    items, meta = vendor.fetch_ai_labs()
     assert meta["subsourceStatus"]["Anthropic"].startswith("error: RuntimeError: 列表页解析出 0 条")
     assert meta["subsourceStatus"]["OpenAI"] == "ok"
-    assert [it["title"] for it in items] == ["Introducing GPT-6"]  # 其余子源照常
+    assert [it["vendor"] for it in items].count("Anthropic") == 0
+    assert any(it["title"] == "Introducing GPT-6" for it in items)  # 其余子源照常
     err = capsys.readouterr().err
     assert "[WARN] Anthropic 抓取或解析失败" in err
 
@@ -223,7 +287,7 @@ def test_fetch_vendor_子源返回无卡片页面_按失败告警并记状态_�
 def test_fetch_vendor_子源HTTP失败_只告警并记状态(requests_mock, monkeypatch, capsys):
     _vendor_pages(requests_mock, monkeypatch,
                   **{"Claude Blog": ("exc", requests.exceptions.ConnectTimeout())})
-    _items, meta = vendor.fetch_openai_anthropic_news()
+    _items, meta = vendor.fetch_ai_labs()
     assert meta["subsourceStatus"]["Claude Blog"].startswith("error: ConnectTimeout")
     assert "[WARN] Claude Blog 抓取或解析失败" in capsys.readouterr().err
 
@@ -232,14 +296,14 @@ def test_fetch_vendor_全部子源失败_抛异常交重试(requests_mock, monke
     exc = requests.exceptions.ConnectionError()
     _vendor_pages(requests_mock, monkeypatch,
                   **{label: ("exc", exc) for label in _VENDOR_URLS})
-    with pytest.raises(RuntimeError, match="四个子源均抓取失败"):
-        vendor.fetch_openai_anthropic_news()
+    with pytest.raises(RuntimeError, match="全部子源均抓取失败"):
+        vendor.fetch_ai_labs()
 
 
 def test_fetch_vendor_窗口内无新文且无子源失败_正常返回空(requests_mock, monkeypatch):
     # 四个子源都健康,只是最近 2 天没发新文:合法的空结果(EMPTY_OK 豁免)
     _vendor_pages(requests_mock, monkeypatch, now=VENDOR_QUIET_NOW)
-    items, meta = vendor.fetch_openai_anthropic_news()
+    items, meta = vendor.fetch_ai_labs()
     assert items == []
     assert set(meta["subsourceStatus"].values()) == {"ok"}
 
@@ -250,7 +314,7 @@ def test_fetch_vendor_有子源失败且窗口内无新条目_按整源失败处
     _vendor_pages(requests_mock, monkeypatch, now=VENDOR_QUIET_NOW,
                   **{"Anthropic Eng": ("exc", requests.exceptions.ConnectionError())})
     with pytest.raises(RuntimeError, match="窗口内无新条目,且子源失败"):
-        vendor.fetch_openai_anthropic_news()
+        vendor.fetch_ai_labs()
 
 
 # ===== producthunt:utm_* 跟踪参数剥离 =====

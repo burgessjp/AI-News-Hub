@@ -116,7 +116,7 @@
     <!-- ===== 8 source titles/subtitles ===== -->
     <string name="source_title_hackernews">HackerNews</string>
     <string name="source_title_github_trending">GitHub Trending</string>
-    <string name="source_title_openai_anthropic">OpenAI x Anthropic</string>
+    <string name="source_title_openai_anthropic">AI Labs</string>
     <string name="source_title_huggingface">HuggingFace Paper Trending</string>
     <string name="source_title_producthunt">Product Hunt</string>
     <string name="source_title_rundown">The Rundown AI</string>
@@ -124,7 +124,7 @@
     <string name="source_title_stormzhang">stormzhang AI News</string>
     <string name="source_subtitle_hackernews">HackerNews top stories</string>
     <string name="source_subtitle_github_trending">Trending GitHub repos</string>
-    <string name="source_subtitle_openai_anthropic">OpenAI + Anthropic updates</string>
+    <string name="source_subtitle_openai_anthropic">Official updates from top AI labs</string>
     <string name="source_subtitle_huggingface">Trending AI papers</string>
     <string name="source_subtitle_producthunt">New products, daily</string>
     <string name="source_subtitle_rundown">Daily AI newsletter</string>

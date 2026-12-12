@@ -57,11 +57,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from . import (
+    ai_labs,
     aihot_featured,
     github_trending,
     hackernews,
     huggingface_papers,
-    openai_anthropic_news,
     producthunt,
     rundown_ai,
     stormzhang_ai,
@@ -78,7 +78,7 @@ SOURCE_MODULES = {m.SOURCE_KEY: m for m in (
     producthunt,
     rundown_ai,
     aihot_featured,
-    openai_anthropic_news,
+    ai_labs,
 )}
 # name → 抓取函数(旧注册表语义不变,顺序 = SOURCE_MODULES 序)
 SOURCES = {k: m.fetch for k, m in SOURCE_MODULES.items()}

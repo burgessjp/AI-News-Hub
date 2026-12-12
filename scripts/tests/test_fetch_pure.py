@@ -2,7 +2,7 @@
 
 覆盖:parse_count(sources/github_trending)/ rundown RSS 主路径与 DOM 卡片
 (sources/rundown_ai:RSS 解析、pubDate 换算、DOM 卡片字段)/ 厂商新闻日期解析与
-Anthropic 列表页通用抽取(sources/openai_anthropic_news)/ 索引结构清洗 /
+Anthropic 列表页通用抽取(sources/ai_labs)/ 索引结构清洗 /
 _retain_recent 历史合并矩阵(仍在 fetch_data 的索引层)。抓取器编排层(RSS 失败退
 兜底、子源失败语义、Claude Blog 卡片)在 test_sources_fetch。
 _retain_recent 是 history.json 与 overview_history.json 继承语义的唯一实现点,
@@ -11,7 +11,7 @@ _retain_recent 是 history.json 与 overview_history.json 继承语义的唯一�
 
 import fetch_data as fd
 from sources import github_trending as gh
-from sources import openai_anthropic_news as vendor
+from sources import ai_labs as vendor
 from sources import rundown_ai as rundown
 
 

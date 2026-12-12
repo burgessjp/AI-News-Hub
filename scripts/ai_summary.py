@@ -98,7 +98,7 @@ SOURCE_TOP_N = {k: m["top_n"] for k, m in SOURCE_META.items()}
 # v4 = 2026-12 聚合源照抄闸防误杀(允许事实保留+增量分析,并设保底保留条数防 20 条砍剩 1 条);
 # v3 = 2026-11 聚合源改口径 + 防旁白 + rundown 去副标题带日期(见模块头 prompt v3);
 # v2 = 2026-09-30 防幻觉与答案前置规则(借鉴 AIHOT);v1 = titleEcho 轮的隐式版本。
-PROMPT_VERSION = 5
+PROMPT_VERSION = 6
 MAX_SUMMARY_ITEMS = 10  # 分源摘要输出条数硬上限(防模型偶发返回 14-15 条撑爆卡片区)
 
 # 摘要继承的快照年龄上限(分钟):上一期快照 fetched_at_ms 距本次运行超过它即不继承。
@@ -347,11 +347,11 @@ def _spec_aihot_featured():
 
 def _spec_openai_anthropic_news():
     return _compose_prompt(
-        intro="你是一位资深 AI 厂商动态观察者。请把用户提供的 OpenAI 与 Anthropic 近期官方动态，整理成一份中文厂商动态简报。",
-        background="这是两家头部 AI 公司的官方博客/新闻（OpenAI 与 Anthropic 各自标注 vendor），输入含标题、英文摘要、分类（如 Product/Research/Announcements/Engineering/Claude）。Anthropic 旗下含 Claude 产品公告（category=Claude）与工程深度文（category=Engineering）两个子频道，均为一手官方信息。请基于标题与摘要归纳，不要臆测细节。",
-        language="必须输出简体中文。公司名、产品名、模型名（如 GPT、Claude、Codex）、人名等专有名词保留原文，不要音译。",
-        output_fields_spec='{"title": "事件标题", "desc": "第一句 30-70 字直接交代哪家厂商（OpenAI/Anthropic）做了什么、关键结果；后补 1-2 句影响，必要时在末尾标注厂商（如「（OpenAI）」）", "ref": 对应输入条目的编号, "titleEcho": "该条输入行标题部分的前10个字符原文"}',
-        content_rules="- 按重要性排序：新模型发布、重大产品更新、融资/政策放前面，常规案例、活动、教程靠后；\n- 抓住硬事实（谁发布了什么），不要展开没有依据的推测；\n- 同一厂商的多条动态可按主题合并；\n- 两家厂商对比性动态（如同期发布竞品模型）可合并成一条对比。",
+        intro="你是一位资深 AI 厂商动态观察者。请把用户提供的头部 AI 厂商（OpenAI、Anthropic、Google、HuggingFace、Cloudflare 等）近期官方动态，整理成一份中文厂商动态简报。",
+        background="这是多家头部 AI 厂商与基础设施团队的官方博客/新闻（每条均标注 vendor，如 OpenAI / Anthropic / Google / HuggingFace / Cloudflare），输入含标题、英文摘要与分类（如 Product/Research/DeepMind/Engineering/Claude/Blog 等），均为一手官方信息。请基于标题与摘要归纳，不要臆测细节。",
+        language="必须输出简体中文。公司名、产品名、模型名（如 GPT、Claude、Gemini、Codex）、人名等专有名词保留原文，不要音译。",
+        output_fields_spec='{"title": "事件标题", "desc": "第一句 30-70 字直接交代哪家厂商做了什么、关键结果；后补 1-2 句影响，必要时在末尾标注厂商（如「（OpenAI）」「（Google）」）", "ref": 对应输入条目的编号, "titleEcho": "该条输入行标题部分的前10个字符原文"}',
+        content_rules="- 按重要性排序：新模型发布、重大产品更新、开源权重/推理引擎发布、融资/政策放前面，常规案例、活动、合作 PR 靠后；\n- 抓住硬事实（谁发布了什么），不要展开没有依据的推测；\n- 同一厂商的多条动态可按主题合并；\n- 多家厂商的对比性动态（如同期发布竞品模型或同赛道更新）可合并成一条对比。",
         prohibitions="不要输出英文正文；不要逐字翻译摘要；不要输出 markdown 代码块标记或解释性文字；不要「以上是…」「希望对你有帮助」等套话；不要输出前后缀（如「以下是今日…简报」这类引导句）。直接给出 JSON 数组。",
     )
 
@@ -516,7 +516,7 @@ def _fmt_openai_anthropic_news(items):
         prefix = f"[{vendor}] " if vendor else ""
         tail = (f"（{category}）" if category else "") + (f"：{summary}" if summary else "")
         _emit(lines, anchors, i, prefix, title, tail)
-    return "以下是近期 OpenAI / Anthropic 的官方动态（按发布时间倒序）：\n" + "\n".join(lines), anchors
+    return "以下是近期头部 AI 厂商的官方动态（按发布时间倒序）：\n" + "\n".join(lines), anchors
 
 
 USER_PROMPT_BUILDERS = {
